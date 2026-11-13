@@ -223,8 +223,10 @@ func (h *OIDCHandler) authenticateSPIFFE(c echo.Context, method string) (string,
 
 // Enforce the selected grant before dispatch to wallet/device/federation handlers,
 // some of which intentionally have independent authorization-grant semantics.
+// A registered SPIFFE ID in the legacy sa_ client namespace also cannot fall
+// through to the separate service-account secret-authentication path.
 func (h *OIDCHandler) spiffeGrantBoundary(c echo.Context, grant string) error {
-	if grant == "client_credentials" {
+	if grant == "client_credentials" && !strings.HasPrefix(c.FormValue("client_id"), "sa_") {
 		return nil
 	}
 	if c.FormValue("client_assertion_type") == spiffe.AssertionType {

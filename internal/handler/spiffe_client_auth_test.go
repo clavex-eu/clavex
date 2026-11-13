@@ -421,3 +421,20 @@ func TestPublicOAuthCredentialClosedAdmission(t *testing.T) {
 	require.False(t, oauthCredentialAdmitted(c, org, "client"))
 	require.Nil(t, middleware.GetClaims(c))
 }
+
+// The public service-account namespace is a separate credential path. A trusted
+// registration collision must not turn a SPIFFE client into a secret principal.
+func TestPublicSPIFFEReservedServiceAccountNamespaceDenied(t *testing.T) {
+	f := newSPIFFEHTTPFixture(t)
+	for _, method := range []string{spiffe.Method, spiffe.X509Method} {
+		cid := f.register(t, method, "spiffe://r1.invalid/service/test")
+		reserved := "sa_" + uuid.NewString()
+		_, err := f.h.pool.Exec(context.Background(), `UPDATE identity.oidc_clients SET client_id=$1 WHERE client_id=$2`, reserved, cid)
+		require.NoError(t, err)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/token", strings.NewReader(url.Values{"grant_type": {"client_credentials"}, "client_id": {reserved}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		c := echo.New().NewContext(req, rec)
+		require.Error(t, f.h.spiffeGrantBoundary(c, "client_credentials"))
+	}
+}

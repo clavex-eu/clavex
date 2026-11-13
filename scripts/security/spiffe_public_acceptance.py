@@ -20,7 +20,7 @@ def signed(key,claims):
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--revision',required=True);p.add_argument('--root',required=True,type=Path);p.add_argument('--binaries',required=True,type=Path);p.add_argument('--baseline-binaries',required=True,type=Path);p.add_argument('--spire-binaries',required=True,type=Path);p.add_argument('--current',required=True,type=Path);p.add_argument('--next',required=True,type=Path);p.add_argument('--project',required=True);p.add_argument('--evidence',required=True,type=Path)
-a=p.parse_args();root=a.root.resolve();root.mkdir(mode=0o700,parents=True,exist_ok=False)
+a=p.parse_args();assert re.fullmatch(r'[0-9a-f]{40}',a.revision),'exact source SHA required';root=a.root.resolve();root.mkdir(mode=0o700,parents=True,exist_ok=False)
 assert a.project=='clavex-r1','only the explicitly created disposable project is eligible'
 names=['r1-a','r1-b'];host='clavex-r1.lab.invalid';base='https://'+host+':8443';issuer=base+'/r1'
 summary={'result':'FAIL','scope':'public schema195, no-license single-org, genuine SPIRE, two independent VM processes','private_binary_used':False,'project':a.project}

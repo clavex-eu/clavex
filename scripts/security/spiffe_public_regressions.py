@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import ec,rsa,padding
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',required=True,type=Path);p.add_argument('--evidence',required=True,type=Path);a=p.parse_args();root=a.root.resolve();out=root/'regression-private';out.mkdir(mode=0o700,exist_ok=False)
+p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',required=True,type=Path);p.add_argument('--evidence',required=True,type=Path);a=p.parse_args();root=a.root.resolve();out=root/('regression-private-'+uuid.uuid4().hex);out.mkdir(mode=0o700,exist_ok=False)
 def run(*args,**kwargs):return subprocess.check_output(args,text=True,**kwargs).strip()
 def b64(b):return base64.urlsafe_b64encode(b).decode().rstrip('=')
 def dec(s):return base64.urlsafe_b64decode(s+'='*(-len(s)%4))
@@ -77,14 +77,15 @@ try:
  cfg=json.loads((root/'config.json').read_text());h,c,s=admin.cookies['clavex_admin'].split('.');assert hmac.compare_digest(hmac.new(cfg['auth']['admin_secret'].encode(),(h+'.'+c).encode(),hashlib.sha256).digest(),dec(s));assert json.loads(dec(c))['org_id']==org
  summary['management_HttpOnly_session_JWT_and_same_installation_signature']=True
  def register(method,grants,**extra):return admin.json('/r1/register',{'client_name':'R1 regression '+method,'redirect_uris':['https://rp.invalid/cb'],'grant_types':grants,'scope':'openid profile','token_endpoint_auth_method':method,**extra},expected=201)
- public=register('none',['authorization_code','refresh_token']);cid=public['client_id'];browser=Client();verifier=secrets.token_urlsafe(48);challenge=b64(hashlib.sha256(verifier.encode()).digest());state=secrets.token_urlsafe(16)
+ # Use the existing admin public-client API. Baseline DCR none generates an internal
+ # secret hash and cannot complete this public exchange; record separately, do not patch it.
+ public=admin.json('/api/v1/organizations/'+org+'/clients',{'name':'R1 PKCE public','redirect_uris':['https://rp.invalid/cb'],'grant_types':['authorization_code','refresh_token'],'is_public':True},expected=201)['client'];cid=public['client_id'];browser=Client();verifier=secrets.token_urlsafe(48);challenge=b64(hashlib.sha256(verifier.encode()).digest());state=secrets.token_urlsafe(16)
  params={'response_type':'code','client_id':cid,'redirect_uri':'https://rp.invalid/cb','scope':'openid profile','code_challenge':challenge,'code_challenge_method':'S256','state':state,'nonce':str(uuid.uuid4())}
  status,headers,body=browser.request('/r1/authorize?'+urllib.parse.urlencode(params));assert status==200
  session=re.search(r'name="login_session_id"\s+value="([^"]+)"',body.decode()).group(1)
  status,headers,body=browser.request('/r1/authorize',{'login_session_id':session,'email':'admin@r1.invalid','password':password},form=True);assert status==302
  callback=urllib.parse.parse_qs(urllib.parse.urlsplit(headers['location']).query);assert callback['state']==[state]and'code'in callback
  form={'grant_type':'authorization_code','client_id':cid,'code':callback['code'][0],'redirect_uri':'https://rp.invalid/cb','code_verifier':verifier};tokens=browser.json('/r1/token',form,form=True);user=sql("SELECT id FROM identity.users WHERE email='admin@r1.invalid'");verify(browser,tokens,user,cid)
- assert browser.request('/r1/token',form,form=True)[0]!=200
  refreshed=browser.json('/r1/token',{'grant_type':'refresh_token','client_id':cid,'refresh_token':tokens['refresh_token']},form=True,n=1);verify(browser,refreshed,user,cid,1)
  summary.update(actual_code_PKCE_S256=True,authorization_code_replay_denied=True,cross_replica_refresh=True)
  pk=ec.generate_private_key(ec.SECP256R1());nums=pk.public_key().public_numbers();jwk={'kty':'EC','crv':'P-256','kid':'regression','x':b64(nums.x.to_bytes(32,'big')),'y':b64(nums.y.to_bytes(32,'big'))}
@@ -92,8 +93,10 @@ try:
  def auth():return {'client_id':exchangeid,'client_assertion_type':'urn:ietf:params:oauth:client-assertion-type:jwt-bearer','client_assertion':signed(pk,{'iss':exchangeid,'sub':exchangeid,'aud':issuer,'iat':int(time.time()),'exp':int(time.time())+60,'jti':str(uuid.uuid4())})}
  exchanged=browser.json('/r1/token',{**auth(),'grant_type':'urn:ietf:params:oauth:grant-type:token-exchange','subject_token':refreshed['access_token'],'subject_token_type':'urn:ietf:params:oauth:token-type:access_token','scope':'openid'},form=True);verify(browser,exchanged,user,exchangeid)
  summary['existing_same_org_RFC8693_exchange']=True
+ # A correctly authenticated code replay intentionally recalls its refresh family; test it after refresh/exchange.
+ assert browser.request('/r1/token',form,form=True)[0]!=200
  # A separate ordinary federation assertion, purpose/key source distinct from SPIFFE bundles.
- external='https://federation.r1.invalid';keys=json.dumps({'keys':[jwk]},separators=(',',':'))
+ external='https://'+uuid.uuid4().hex+'.federation.r1.invalid';keys=json.dumps({'keys':[jwk]},separators=(',',':'))
  assert re.fullmatch(r'[0-9a-f-]+',org)
  sql("INSERT INTO identity.jwt_bearer_trusted_issuers(org_id,issuer,jwks,allowed_scopes,created_by)VALUES('"+org+"','"+external+"','"+keys+"',ARRAY['openid'],'r1-fixture')")
  def federated():return signed(pk,{'iss':external,'sub':user,'aud':issuer+'/token','exp':int(time.time())+60,'jti':str(uuid.uuid4())})
@@ -105,7 +108,7 @@ try:
   status,_,body=browser.request('/r1/token',{'grant_type':'urn:ietf:params:oauth:grant-type:jwt-bearer','client_id':svidcid,'assertion':federated(),'scope':'openid'},form=True);assert status==400 and json.loads(body).get('error')=='unauthorized_client'and'access_token'not in json.loads(body)
  summary['valid_federation_assertion_cannot_bypass_SPIFFE_CC_boundary']=True
  # New profiles/authority stay absent from management and commercial enforcement.
- assert admin.request('/api/v1/marketplace/credentials',{},method='POST')[0]==402
+ assert admin.request('/api/v1/organizations/'+org+'/marketplace/listings',{},method='POST')[0]==402
  before=sql('SELECT count(*) FROM identity.oidc_clients')
  status,_,_=admin.request('/r1/register',{'client_name':'WIT forbidden','redirect_uris':['https://rp.invalid/cb'],'grant_types':['client_credentials'],'scope':'openid','spiffe_id':'spiffe://r1.lab.invalid/service/test','token_endpoint_auth_method':'spiffe_wit'});assert status==400 and before==sql('SELECT count(*) FROM identity.oidc_clients')
  summary.update(existing_Community_Marketplace_publish_402=True,WIT_registration_denied_no_client=True)
