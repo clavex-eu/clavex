@@ -1908,6 +1908,12 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 	orgSlug := c.Param("org_slug")
 
 	grantType := c.FormValue("grant_type")
+	if err := h.spiffeGrantBoundary(c, grantType); err != nil {
+		if err == echo.ErrServiceUnavailable {
+			return err
+		}
+		return tokenError(c, "unauthorized_client", "SPIFFE profiles support client_credentials only")
+	}
 
 	ctx, span := tracing.Tracer("clavex/handler").Start(ctx, "handler.token")
 	defer span.End()

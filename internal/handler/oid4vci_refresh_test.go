@@ -99,14 +99,14 @@ func decodeWalletTokens(t *testing.T, rec *httptest.ResponseRecorder) walletToke
 func startWallet(t *testing.T, f vciIssuanceFixture, offer *models.CredentialOffer) walletTokens {
 	t.Helper()
 	// Exercise the actual discovered OAuth endpoint, including anonymous refresh dispatch.
-	h := &OIDCHandler{vciH: f.h}
+	h := &OIDCHandler{vciH: f.h, clients: repository.NewClientRepository(f.pool)}
 	rec := walletHTTP(t, f, h.Token, "token", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:pre-authorized_code"}, "pre-authorized_code": {offer.PreAuthCode}}, nil, "", "", nil)
 	return decodeWalletTokens(t, rec)
 }
 
 func refreshWallet(t *testing.T, f vciIssuanceFixture, refresh string) *httptest.ResponseRecorder {
 	t.Helper()
-	h := &OIDCHandler{vciH: f.h}
+	h := &OIDCHandler{vciH: f.h, clients: repository.NewClientRepository(f.pool)}
 	return walletHTTP(t, f, h.Token, "token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}}, nil, "", "", nil)
 }
 
@@ -310,7 +310,7 @@ func TestVCIRefreshDPoPBindingAndResourceATH(t *testing.T) {
 	key := vciTestHolder(t)
 	other := vciTestHolder(t)
 	endpoint := "https://issuer.example/" + f.org.Slug + "/token"
-	oidcH := &OIDCHandler{vciH: f.h}
+	oidcH := &OIDCHandler{vciH: f.h, clients: repository.NewClientRepository(f.pool)}
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:pre-authorized_code"}, "pre-authorized_code": {offer.PreAuthCode}}
 	proof := walletDPoP(t, key, endpoint, "", false)
 	tokens := decodeWalletTokens(t, walletHTTP(t, f, oidcH.Token, "token", form, nil, "", proof, nil))
@@ -567,7 +567,7 @@ func TestVCIRefreshDiscoveryAdvertisesWorkingAnonymousTokenEndpoint(t *testing.T
 	f := vciFixture(t)
 	cfg := &config.Config{}
 	cfg.Auth.IssuerBase = "https://issuer.example"
-	h := &OIDCHandler{vciH: f.h, orgs: f.h.orgs, cfg: cfg}
+	h := &OIDCHandler{vciH: f.h, orgs: f.h.orgs, clients: repository.NewClientRepository(f.pool), cfg: cfg}
 	rec := f.request(t, h.Discovery, "", nil)
 	require.Equal(t, 200, rec.Code, rec.Body.String())
 	var metadata map[string]any

@@ -366,3 +366,58 @@ func TestPublicSPIFFEX509DirectTLSHTTPAndIsolation(t *testing.T) {
 	require.NoError(t, err)
 	deny(client, valid(), nil)
 }
+
+// A real valid independent federation assertion must not let a SPIFFE-registered
+// client bypass the CC boundary through a grant that has no client-auth dispatch.
+func TestPublicSPIFFERejectsValidIndependentFederationGrant(t *testing.T) {
+	f := newSPIFFEHTTPFixture(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	public, err := jwk.FromRaw(&key.PublicKey)
+	require.NoError(t, err)
+	require.NoError(t, public.Set(jwk.KeyIDKey, "federation"))
+	keys, err := json.Marshal(map[string]any{"keys": []any{public}})
+	require.NoError(t, err)
+	rawKeys := json.RawMessage(keys)
+	_, err = f.h.jwtBearerIssuers.Create(context.Background(), f.org.ID, "https://federation.r1.invalid", &rawKeys, nil, nil, []string{"openid"}, "r1-test")
+	require.NoError(t, err)
+	assertion := func() string {
+		token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"iss": "https://federation.r1.invalid", "sub": "external-test-subject", "aud": "https://issuer.example/" + f.org.Slug + "/token", "exp": time.Now().Add(time.Minute).Unix(), "jti": uuid.NewString()})
+		token.Header["kid"] = "federation"
+		signed, err := token.SignedString(key)
+		require.NoError(t, err)
+		return signed
+	}
+	endpoint := f.server.URL + "/" + f.org.Slug + "/token"
+	// Existing generic authorization-grant behavior remains supported.
+	legacy, _, err := f.h.clients.RegisterClient(context.Background(), repository.RegisterClientParams{OrgID: f.org.ID, TokenEndpointAuthMethod: "client_secret_basic", GrantTypes: []string{"urn:ietf:params:oauth:grant-type:jwt-bearer"}, RedirectURIs: []string{"https://rp.invalid/cb"}})
+	require.NoError(t, err)
+	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "client_id": {legacy.ClientID}, "assertion": {assertion()}, "scope": {"openid"}}
+	code, data := spiffeForm(t, f.server.Client(), endpoint, form, nil)
+	require.Equal(t, 200, code)
+	require.Contains(t, data, "access_token")
+	for _, method := range []string{spiffe.Method, spiffe.X509Method} {
+		cid := f.register(t, method, "spiffe://r1.invalid/service/test")
+		form.Set("client_id", cid)
+		form.Set("assertion", assertion())
+		before := f.authority(t)
+		code, data = spiffeForm(t, f.server.Client(), endpoint, form, nil)
+		require.Equal(t, 400, code)
+		require.Equal(t, "unauthorized_client", data["error"])
+		require.NotContains(t, data, "access_token")
+		require.Equal(t, before, f.authority(t))
+	}
+}
+
+func TestPublicOAuthCredentialClosedAdmission(t *testing.T) {
+	e := echo.New()
+	c := e.NewContext(httptest.NewRequest("POST", "/r1/token", nil), httptest.NewRecorder())
+	org := uuid.New()
+	require.False(t, oauthCredentialAdmitted(c, org, "client"))
+	require.False(t, admitOAuthCredential(c, &spiffe.Evidence{}, jwtSVIDCredential, org, "client", strings.Repeat("a", 64)))
+	require.False(t, admitOAuthCredential(c, &spiffe.X509Evidence{}, jwtSVIDCredential, org, "client", strings.Repeat("a", 64)))
+	forged := &oauthCredential{kind: 255, clientID: "client", organization: org, authority: "forged", workloadID: "spiffe://r1.invalid/test", keyReference: "forged", policyDigest: strings.Repeat("a", 64), expiresAt: time.Now().Add(time.Minute)}
+	c.SetRequest(c.Request().WithContext(context.WithValue(c.Request().Context(), oauthCredentialKey{}, forged)))
+	require.False(t, oauthCredentialAdmitted(c, org, "client"))
+	require.Nil(t, middleware.GetClaims(c))
+}

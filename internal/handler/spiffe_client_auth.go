@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"mime"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/nhi/spiffe"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 )
 
@@ -217,4 +219,38 @@ func (h *OIDCHandler) authenticateSPIFFE(c echo.Context, method string) (string,
 		return "", echo.ErrUnauthorized
 	}
 	return clientID, nil
+}
+
+// Enforce the selected grant before dispatch to wallet/device/federation handlers,
+// some of which intentionally have independent authorization-grant semantics.
+func (h *OIDCHandler) spiffeGrantBoundary(c echo.Context, grant string) error {
+	if grant == "client_credentials" {
+		return nil
+	}
+	if c.FormValue("client_assertion_type") == spiffe.AssertionType {
+		return echo.ErrUnauthorized
+	}
+	clientID := c.FormValue("client_id")
+	if clientID == "" {
+		if id, _, ok := c.Request().BasicAuth(); ok {
+			clientID = id
+		}
+	}
+	if clientID == "" {
+		return nil
+	}
+	if h.clients == nil {
+		return echo.ErrServiceUnavailable
+	}
+	client, err := h.clients.GetByClientID(c.Request().Context(), clientID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return echo.ErrServiceUnavailable
+	}
+	if strings.HasPrefix(client.TokenEndpointAuthMethod, "spiffe_") {
+		return echo.ErrUnauthorized
+	}
+	return nil
 }
