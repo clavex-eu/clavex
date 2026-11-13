@@ -385,6 +385,10 @@ type RedisConfig struct {
 }
 
 type AuthConfig struct {
+	// Optional bounded SPIFFE JWT/X509 client policy. Empty means disabled.
+	SPIFFEClientAuthFile   string `mapstructure:"spiffe_client_auth_file"`
+	SPIFFEClientAuthSHA256 string `mapstructure:"spiffe_client_auth_sha256"`
+
 	// RSA private key PEM path for signing JWTs / OIDC tokens
 	SigningKeyFile string `mapstructure:"signing_key_file"`
 	// Issuer base URL (e.g. https://clavex.eu)
@@ -585,6 +589,8 @@ func LoadFrom(path string) (*Config, error) {
 		{"redis.tls_enabled", "CLAVEX_REDIS_TLS_ENABLED"},
 		{"auth.signing_key_file", "CLAVEX_AUTH_SIGNING_KEY_FILE"},
 		{"auth.issuer_base", "CLAVEX_AUTH_ISSUER_BASE"},
+		{"auth.spiffe_client_auth_file", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_FILE"},
+		{"auth.spiffe_client_auth_sha256", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_SHA256"},
 		{"auth.access_token_ttl", "CLAVEX_AUTH_ACCESS_TOKEN_TTL"},
 		{"auth.refresh_token_ttl", "CLAVEX_AUTH_REFRESH_TOKEN_TTL"},
 		{"auth.admin_secret", "CLAVEX_AUTH_ADMIN_SECRET"},

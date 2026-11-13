@@ -51,13 +51,24 @@ func main() {
 	serverPath := flag.String("server", "internal/server/server.go", "path to server.go")
 	update := flag.Bool("update", false, "scaffold stubs for missing routes into the spec (idempotent)")
 	enrich := flag.Bool("enrich", false, "replace placeholder (TODO) summaries/tags with derived values in-place")
+	canonical := flag.Bool("canonical", false, "resolve complete Echo group prefixes; read-only coverage, no scaffolding")
 	flag.Parse()
+	if *canonical && (*update || *enrich) {
+		fmt.Fprintln(os.Stderr, "canonical mode is read-only")
+		os.Exit(2)
+	}
 
 	// ── Parse routes from server.go ──────────────────────────────────────────
 	routes, err := parseRoutes(*serverPath)
+	if *canonical {
+		routes, err = parseCanonicalRoutes(*serverPath)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "speccheck: read %s: %v\n", *serverPath, err)
 		os.Exit(2)
+	}
+	if *canonical {
+		fmt.Printf("speccheck: canonical inventory contains %d routes\n", len(routes))
 	}
 	byKey := map[string]route{}
 	for _, r := range routes {
@@ -93,7 +104,11 @@ func main() {
 	for path, v := range specPaths {
 		if methods, ok := v.(map[string]interface{}); ok {
 			for method := range methods {
-				inSpec[routeKey{strings.ToUpper(method), path}] = true
+				keyPath := path
+				if *canonical {
+					keyPath = coveragePath(path)
+				}
+				inSpec[routeKey{strings.ToUpper(method), keyPath}] = true
 			}
 		}
 	}
@@ -101,7 +116,11 @@ func main() {
 	type missingRoute struct{ method, path string }
 	var missing []missingRoute
 	for _, r := range routes {
-		if !inSpec[routeKey{r.method, r.path}] {
+		keyPath := r.path
+		if *canonical {
+			keyPath = coveragePath(r.path)
+		}
+		if !inSpec[routeKey{r.method, keyPath}] {
 			missing = append(missing, missingRoute{r.method, r.path})
 		}
 	}

@@ -1,0 +1,35 @@
+{
+  "org": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "dirty": false,
+  "client": {
+    "grants": [
+      "client_credentials"
+    ],
+    "method": "spiffe_jwt",
+    "org_id": "00000000-0000-4000-8000-000000000001",
+    "scopes": [
+      "openid"
+    ],
+    "spiffe_id": "spiffe://r1.invalid/workload/test"
+  },
+  "objects": [
+    {
+      "name": "oidc_clients",
+      "owner": "clavex"
+    },
+    {
+      "name": "organizations",
+      "owner": "clavex"
+    }
+  ],
+  "version": 195,
+  "result": "SCHEMA195_STORAGE_FEASIBLE",
+  "before_source_changes": true,
+  "postgres_restart_persistence": true,
+  "activation_authority": "operator-controlled SQL tenant pin plus immutable process/file pin; DCR alone cannot authorize a binding",
+  "implementation_required": "explicit SPIFFEID/registered scope persistence and input validation in DCR; private OAuth evidence adapter",
+  "private_guarded_dependencies_required": false
+}

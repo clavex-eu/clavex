@@ -32,6 +32,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/metrics"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
+	"github.com/clavex-eu/clavex/internal/nhi/spiffe"
 	"github.com/clavex-eu/clavex/internal/oid4w"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/policy"
@@ -654,7 +655,7 @@ func (h *OIDCHandler) Discovery(c echo.Context) error {
 		// by HAIP 1.0.  §10.1 mandates two companion alg fields:
 		//   client_attestation_signing_alg_values_supported     — client attestation JWT
 		//   client_attestation_pop_signing_alg_values_supported — attestation PoP JWT
-		"token_endpoint_auth_methods_supported":               []string{"client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth", "attest_jwt_client_auth", "none"},
+		"token_endpoint_auth_methods_supported":               h.tokenAuthenticationMethods(org),
 		"token_endpoint_auth_signing_alg_values_supported":    []string{"RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256"},
 		"client_attestation_signing_alg_values_supported":     []string{"ES256", "PS256"},
 		"client_attestation_pop_signing_alg_values_supported": []string{"ES256", "PS256"},
@@ -835,6 +836,7 @@ type dcrRequest struct {
 	GrantTypes              []string        `json:"grant_types"`
 	ResponseTypes           []string        `json:"response_types"`
 	TokenEndpointAuthMethod string          `json:"token_endpoint_auth_method"`
+	SPIFFEID                string          `json:"spiffe_id"`
 	PostLogoutRedirectURIs  []string        `json:"post_logout_redirect_uris"`
 	JWKSUri                 string          `json:"jwks_uri"`
 	JWKS                    json.RawMessage `json:"jwks"`
@@ -870,6 +872,9 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		})
 	}
 
+	if err := validateSPIFFERegistration(req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata", "error_description": "invalid SPIFFE method, identity, grant, scope or composite profile"})
+	}
 	if err := validateClientDisplayMetadata(req.LogoURI, req.PolicyURI, req.TosURI); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata", "error_description": err.Error()})
 	}
@@ -918,6 +923,10 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		}
 	}
 
+	var spiffeScopes []string
+	if spiffeMethod(req.TokenEndpointAuthMethod) {
+		spiffeScopes = strings.Split(req.Scope, " ")
+	}
 	client, secret, err := h.clients.RegisterClient(ctx, repository.RegisterClientParams{
 		LogoURI: req.LogoURI, PolicyURI: req.PolicyURI, TosURI: req.TosURI,
 		OrgID:                          org.ID,
@@ -927,6 +936,8 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		GrantTypes:                     req.GrantTypes,
 		ResponseTypes:                  req.ResponseTypes,
 		TokenEndpointAuthMethod:        req.TokenEndpointAuthMethod,
+		SPIFFEID:                       req.SPIFFEID,
+		Scopes:                         spiffeScopes,
 		JWKSUri:                        jwksUriPtr,
 		JWKS:                           jwksPtr,
 		IDTokenSignedResponseAlg:       req.IDTokenSignedResponseAlg,
@@ -959,8 +970,12 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		}
 	}
 
+	if spiffeMethod(client.TokenEndpointAuthMethod) {
+		resp["spiffe_id"] = client.Metadata["spiffe_id"]
+		resp["scope"] = strings.Join(client.Scopes, " ")
+	}
 	// RFC 7591 §3.2.1: MUST NOT return client_secret for non-secret auth methods.
-	if client.TokenEndpointAuthMethod != "private_key_jwt" &&
+	if !spiffeMethod(client.TokenEndpointAuthMethod) && client.TokenEndpointAuthMethod != "private_key_jwt" &&
 		client.TokenEndpointAuthMethod != "tls_client_auth" &&
 		client.TokenEndpointAuthMethod != "none" {
 		resp["client_secret"] = secret
@@ -2146,6 +2161,9 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		return c.JSON(http.StatusOK, ts)
 
 	case "client_credentials":
+		if strings.HasPrefix(c.FormValue("client_id"), "sa_") && c.FormValue("client_assertion_type") == spiffe.AssertionType {
+			return tokenError(c, "invalid_client", "SPIFFE requires a registered OAuth client")
+		}
 		// Check if this is a service account (client_id prefix "sa_").
 		ccClientID := c.FormValue("client_id")
 		if h.serviceAccounts != nil && strings.HasPrefix(ccClientID, "sa_") {
@@ -2189,7 +2207,18 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 			if err := h.applyOrgOverrides(ctx, tc, ccOrg, ccCl); err != nil {
 				return echo.ErrServiceUnavailable
 			}
+			credential, _ := c.Request().Context().Value(oauthCredentialKey{}).(*oauthCredential)
+			if credential != nil || spiffeMethod(ccCl.TokenEndpointAuthMethod) {
+				if ccOrg == nil || !ccOrg.IsActive || !ccCl.IsActive || ccCl.OrgID != ccOrg.ID || !spiffeMethod(ccCl.TokenEndpointAuthMethod) || !oauthCredentialAdmitted(c, ccOrg.ID, clientID) || (credential.kind == jwtSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.Method) || (credential.kind == x509SVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.X509Method) {
+					return tokenError(c, "invalid_client", "SPIFFE positive admission required")
+				}
+				// Authentication only: existing RFC8705/DPoP token binding is a separate profile.
+				mtls = nil
+				dpop = nil
+			}
 			ccScope = oidc.FilterScope(ccScope, ccCl.Scopes)
+		} else if c.Request().Context().Value(oauthCredentialKey{}) != nil {
+			return echo.ErrServiceUnavailable
 		}
 		te, err := oidc.ExchangeClientCredentials(ctx, clientID, ccScope, tc, dpop, mtls)
 		if err != nil {
@@ -2800,6 +2829,19 @@ func (h *OIDCHandler) CheckSession(c echo.Context) error {
 // client assertion (draft-ietf-oauth-attestation-based-client-auth).
 // Returns (clientID, clientSecret, error).
 func (h *OIDCHandler) authenticateClient(c echo.Context) (string, string, string, error) {
+	// SPIFFE profiles have their own transport/verifier and positive admission.
+	if c.FormValue("client_assertion_type") == spiffe.AssertionType {
+		id, err := h.authenticateSPIFFE(c, spiffe.Method)
+		return id, "", "", err
+	}
+	if h.cfg.Auth.SPIFFEClientAuthFile != "" && c.FormValue("client_id") != "" {
+		client, err := h.clients.GetByClientID(c.Request().Context(), c.FormValue("client_id"))
+		if err == nil && spiffeMethod(client.TokenEndpointAuthMethod) {
+			id, err := h.authenticateSPIFFE(c, client.TokenEndpointAuthMethod)
+			return id, "", "", err
+		}
+	}
+
 	switch c.FormValue("client_assertion_type") {
 	// private_key_jwt: client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
 	case "urn:ietf:params:oauth:client-assertion-type:jwt-bearer":
@@ -2861,6 +2903,11 @@ func (h *OIDCHandler) authenticateClient(c echo.Context) (string, string, string
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "attestation client_assertion required")
 	case "tls_client_auth":
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "mTLS certificate required")
+	case spiffe.Method, spiffe.X509Method:
+		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "SPIFFE profile verification required")
+	}
+	if strings.HasPrefix(client.TokenEndpointAuthMethod, "spiffe_") {
+		return "", "", "", echo.ErrUnauthorized
 	}
 
 	// Public clients have no secret

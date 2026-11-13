@@ -293,6 +293,9 @@ func (r *ClientRepository) RotateSecret(ctx context.Context, clientID string, wa
 
 // RegisterClientParams holds RFC 7591 metadata for dynamic client registration.
 type RegisterClientParams struct {
+	SPIFFEID string
+	Scopes   []string
+
 	LogoURI                   string
 	PolicyURI                 string
 	TosURI                    string
@@ -344,7 +347,15 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 	// still generate a hash internally but never return the plain-text secret
 	// to the caller — the handler decides whether to include it in the response.
 
-	metadata, err := json.Marshal(map[string]string{"policy_uri": p.PolicyURI, "tos_uri": p.TosURI})
+	values := map[string]string{"policy_uri": p.PolicyURI, "tos_uri": p.TosURI}
+	if p.TokenEndpointAuthMethod == "spiffe_jwt" || p.TokenEndpointAuthMethod == "spiffe_x509" {
+		values["spiffe_id"] = p.SPIFFEID
+	}
+	// Preserve schema195 defaults for all existing registration callers.
+	if p.Scopes == nil {
+		p.Scopes = []string{"openid", "profile", "email"}
+	}
+	metadata, err := json.Marshal(values)
 	if err != nil {
 		return nil, "", err
 	}
@@ -356,8 +367,8 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 			grant_types, response_types,
 			client_secret_hash, token_endpoint_auth_method,
 			jwks_uri, jwks, id_token_signed_response_alg, userinfo_signed_response_alg,
-			dpop_bound_access_tokens, tls_client_certificate_bound_access_tokens, request_object_signing_alg, logo_url, metadata
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'',$16,$17)
+			dpop_bound_access_tokens, tls_client_certificate_bound_access_tokens, request_object_signing_alg, logo_url, metadata, scopes
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'',$16,$17,$18)
 		RETURNING client_id, org_id, name, redirect_uris, post_logout_redirect_uris,
 		          grant_types, response_types, scopes,
 		          token_endpoint_auth_method, logo_url,
@@ -369,7 +380,7 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 		p.GrantTypes, p.ResponseTypes,
 		hash, p.TokenEndpointAuthMethod,
 		p.JWKSUri, p.JWKS, p.IDTokenSignedResponseAlg, p.UserInfoSignedResponseAlg,
-		p.DpopBoundAccessTokens, p.TLSClientCertBoundAccessTokens, nullStr(p.LogoURI), metadata,
+		p.DpopBoundAccessTokens, p.TLSClientCertBoundAccessTokens, nullStr(p.LogoURI), metadata, p.Scopes,
 	).Scan(
 		&client.ClientID, &client.OrgID, &client.Name,
 		&client.RedirectURIs, &client.PostLogoutRedirectURIs,

@@ -64,6 +64,12 @@ redis:
 auth:
   signing_key_file: "/etc/clavex/keys/signing.pem"
   issuer_base: "https://clavex.eu"
+  # Optional JWT/X509 SPIFFE OAuth authentication, disabled when omitted.
+  # Operator-reviewed file AND process SHA256 pin AND matching tenant SQL pin
+  # are required. See docs/release/CLAVEX_R1_PUBLIC_SPIFFE_ADAPTATION.md.
+  # spiffe_client_auth_file: "/etc/clavex/spiffe-policy.json"
+  # spiffe_client_auth_sha256: "<sha256-of-reviewed-policy-bytes>"
+
   access_token_ttl: 3600       # 1 ora
   refresh_token_ttl: 2592000   # 30 giorni
   # REQUIRED: set a strong random secret for admin console JWTs.

@@ -1,0 +1,37 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/5d15e3ee8782e205048d1f206fbf944e075f7bae/standards/JWT-SVID.md",
+    "sha256": "ee07b4e725221331e4e88f897067474b62703383da9587d994d0a47f53287dff",
+    "bytes": 12058
+  },
+  {
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/5d15e3ee8782e205048d1f206fbf944e075f7bae/standards/X509-SVID.md",
+    "sha256": "a7dc93995458b750ad6622b3520e91aba21ff9712fa9ec3d16cefce234c9176e",
+    "bytes": 14412
+  },
+  {
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/5d15e3ee8782e205048d1f206fbf944e075f7bae/standards/SPIFFE-ID.md",
+    "sha256": "7b6b4f2fe6dc4866faa8846481ae3493b2482b82fe1ba31840169a1cad16938e",
+    "bytes": 21044
+  },
+  {
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/5d15e3ee8782e205048d1f206fbf944e075f7bae/standards/SPIFFE_Trust_Domain_and_Bundle.md",
+    "sha256": "7ec9fc5e639be1a950615f865e0f9a5abfe9f0385dbb5c02bada53f5f2a16327",
+    "bytes": 21221
+  },
+  {
+    "url": "https://raw.githubusercontent.com/spiffe/spiffe/5d15e3ee8782e205048d1f206fbf944e075f7bae/standards/SPIFFE_Workload_API.md",
+    "sha256": "87450640b9f93a45a11aeb69b5093c574169621e5c6ebf36a6ad07c3ff6a96fb",
+    "bytes": 35324
+  },
+  {
+    "url": "https://www.ietf.org/archive/id/draft-ietf-oauth-spiffe-client-auth-03.txt",
+    "sha256": "426645e28e7272522ab8991f1a9022d7a50af689789262661a7ddfd6c28482a7",
+    "bytes": 63788
+  },
+  {
+    "url": "https://www.rfc-editor.org/rfc/rfc8705.txt",
+    "sha256": "6e45a1ee94c6a6a177a4cb077fe67d74bd70c1218c9362f2db2f153239612414",
+    "bytes": 60285
+  }
+]

@@ -10558,9 +10558,9 @@
               }
             },
             "application/jwt": {
-              "description": "Encrypted request to the issuer. Required when providing credential_response_encryption; the response uses these freshly supplied parameters.",
               "schema": {
-                "type": "string"
+                "type": "string",
+                "description": "Encrypted request to the issuer. Required when providing credential_response_encryption; the response uses these freshly supplied parameters."
               }
             }
           },
@@ -11721,13 +11721,63 @@
                     "type": "string"
                   },
                   "token_endpoint_auth_method": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Existing methods plus opt-in spiffe_jwt and spiffe_x509; WIT is unsupported. Registration alone does not enable authentication."
                   },
                   "userinfo_signed_response_alg": {
                     "type": "string"
+                  },
+                  "spiffe_id": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "Exact canonical SPIFFE ID for spiffe_jwt/spiffe_x509; an operator authority/client/tenant binding and policy pins are separately required."
                   }
                 },
-                "type": "object"
+                "type": "object",
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "token_endpoint_auth_method"
+                      ],
+                      "properties": {
+                        "token_endpoint_auth_method": {
+                          "enum": [
+                            "spiffe_jwt",
+                            "spiffe_x509"
+                          ]
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "spiffe_id",
+                        "grant_types",
+                        "scope"
+                      ],
+                      "properties": {
+                        "grant_types": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 1,
+                          "items": {
+                            "const": "client_credentials"
+                          }
+                        },
+                        "scope": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "dpop_bound_access_tokens": {
+                          "const": false
+                        },
+                        "tls_client_certificate_bound_access_tokens": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
+                ]
               }
             }
           },
@@ -11736,12 +11786,19 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "201": {
+            "description": "Registered client metadata. SPIFFE responses include client_id, spiffe_id, exact scope and authentication method, without client_secret."
+          },
+          "400": {
+            "description": "Invalid client or SPIFFE profile metadata."
           }
         },
         "summary": "Register",
         "tags": [
           "OIDC"
-        ]
+        ],
+        "description": "Existing RFC7591 registration. SPIFFE methods require an exact SPIFFE ID, explicit client_credentials-only grant and nonempty registered scope. No client_secret is returned for SPIFFE. Tenant ownership is persisted independently; only operator policy activation supplies trust."
       }
     },
     "/reset-password": {
@@ -17145,7 +17202,7 @@
     },
     "/{org_slug}/token": {
       "post": {
-        "description": "Supports: authorization_code, refresh_token, client_credentials, urn:ietf:params:oauth:grant-type:device_code, urn:ietf:params:oauth:grant-type:jwt-bearer. DPoP binding (RFC 9449) supported via DPoP header.",
+        "description": "Supports: authorization_code, refresh_token, client_credentials, urn:ietf:params:oauth:grant-type:device_code, urn:ietf:params:oauth:grant-type:jwt-bearer. DPoP binding (RFC 9449) supported via DPoP header. Optional spiffe_jwt uses client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-spiffe and a JWT-SVID with sole configured AS issuer audience. Optional spiffe_x509 requires the actual direct TLS peer certificate. Both require explicit client_id, client_credentials and registered scope, independent tenant/policy binding; they are authentication-only and do not add cnf. Forwarded certificate/identity headers are not proof. Other grants, composite DPoP/certificate-bound modes and WIT are unsupported for these methods.",
         "operationId": "oidcToken",
         "parameters": [
           {
@@ -17177,6 +17234,19 @@
                   },
                   "refresh_token": {
                     "type": "string"
+                  },
+                  "scope": {
+                    "type": "string",
+                    "description": "Required nonempty subset of registered scopes for SPIFFE profiles."
+                  },
+                  "client_assertion_type": {
+                    "type": "string",
+                    "description": "SPIFFE JWT method requires urn:ietf:params:oauth:client-assertion-type:jwt-spiffe. Existing assertion methods keep their own identifiers. Must be absent for spiffe_x509."
+                  },
+                  "client_assertion": {
+                    "type": "string",
+                    "maxLength": 16384,
+                    "description": "JWT-SVID for spiffe_jwt; not an ordinary private_key_jwt. Absent for spiffe_x509."
                   }
                 },
                 "required": [
@@ -17222,6 +17292,12 @@
               }
             },
             "description": "Token response"
+          },
+          "400": {
+            "description": "OAuth invalid_client/invalid_scope or invalid grant request; no access token."
+          },
+          "503": {
+            "description": "Mandatory verification material or service unavailable; no access token."
           }
         },
         "security": [],
@@ -18716,6 +18792,158 @@
         "summary": "Vault profiles",
         "tags": [
           "mdoc Issuer"
+        ]
+      }
+    },
+    "/{org_slug}/register": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "client_name": {
+                    "type": "string"
+                  },
+                  "dpop_bound_access_tokens": {
+                    "type": "boolean"
+                  },
+                  "grant_types": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "id_token_signed_response_alg": {
+                    "type": "string"
+                  },
+                  "jwks": {},
+                  "jwks_uri": {
+                    "type": "string"
+                  },
+                  "logo_uri": {
+                    "description": "Client application logo URL; displayed separately from tenant branding.",
+                    "format": "uri",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "policy_uri": {
+                    "description": "Client privacy policy URL displayed on the login page.",
+                    "format": "uri",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "post_logout_redirect_uris": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "redirect_uris": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "response_types": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "tls_client_certificate_bound_access_tokens": {
+                    "type": "boolean"
+                  },
+                  "tos_uri": {
+                    "description": "Client terms of service URL displayed on the login page.",
+                    "format": "uri",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "token_endpoint_auth_method": {
+                    "type": "string",
+                    "description": "Existing methods plus opt-in spiffe_jwt and spiffe_x509; WIT is unsupported. Registration alone does not enable authentication."
+                  },
+                  "userinfo_signed_response_alg": {
+                    "type": "string"
+                  },
+                  "spiffe_id": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "Exact canonical SPIFFE ID for spiffe_jwt/spiffe_x509; an operator authority/client/tenant binding and policy pins are separately required."
+                  }
+                },
+                "type": "object",
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "token_endpoint_auth_method"
+                      ],
+                      "properties": {
+                        "token_endpoint_auth_method": {
+                          "enum": [
+                            "spiffe_jwt",
+                            "spiffe_x509"
+                          ]
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "spiffe_id",
+                        "grant_types",
+                        "scope"
+                      ],
+                      "properties": {
+                        "grant_types": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 1,
+                          "items": {
+                            "const": "client_credentials"
+                          }
+                        },
+                        "scope": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "dpop_bound_access_tokens": {
+                          "const": false
+                        },
+                        "tls_client_certificate_bound_access_tokens": {
+                          "const": false
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Registered client metadata. SPIFFE responses include client_id, spiffe_id, exact scope and authentication method, without client_secret."
+          },
+          "400": {
+            "description": "Invalid client or SPIFFE profile metadata."
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "OIDC"
+        ],
+        "description": "Existing RFC7591 registration. SPIFFE methods require an exact SPIFFE ID, explicit client_credentials-only grant and nonempty registered scope. No client_secret is returned for SPIFFE. Tenant ownership is persisted independently; only operator policy activation supplies trust.",
+        "operationId": "oidcRegisterSPIFFECompatible",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          }
         ]
       }
     }
