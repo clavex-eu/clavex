@@ -942,6 +942,24 @@
         "description": "Admin JWT obtained from POST /api/v1/auth/login",
         "scheme": "bearer",
         "type": "http"
+      },
+      "userBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "User session JWT validated by RequireUserJWT; an OAuth workload token is not a user session."
+      },
+      "adminSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "clavex_admin",
+        "description": "HttpOnly management session; state-changing admin API operations require the matching CSRF token."
+      },
+      "adminAPIKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "Existing scoped management API key; tenant ownership and permissions remain enforced."
       }
     }
   },
@@ -18945,6 +18963,484 @@
             "$ref": "#/components/parameters/OrgSlug"
           }
         ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "adminSessionLogout",
+        "summary": "Clear the current management browser session",
+        "description": "AuthHandler.Logout expires clavex_admin (HttpOnly) and clavex_csrf cookies with the configured domain, Secure and SameSite=Lax attributes. No body, OAuth assertion, workload identity or permission is required. This endpoint does not revoke unrelated OAuth tokens. The login-group IP rate limiter can deny excessive requests.",
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "Session and CSRF cookies expired",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Cookie expiration headers for clavex_admin and clavex_csrf."
+              }
+            }
+          },
+          "429": {
+            "description": "Login-group request rate exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public API compatibility"
+        ]
+      }
+    },
+    "/api/v1/admin-roles/permissions": {
+      "get": {
+        "operationId": "adminPermissionCatalogue",
+        "summary": "List management permission tokens",
+        "description": "AdminDelegationHandler.ListPermissions returns middleware.AllPermissions. Existing management JWT/session or a verified management API key is required; no organization resource mutation or delegated_admins permission is performed.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "token": {
+                        "type": "string"
+                      },
+                      "resource": {
+                        "type": "string"
+                      },
+                      "action": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "token",
+                      "resource",
+                      "action",
+                      "description"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid management authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential not permitted for management",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public API compatibility"
+        ]
+      }
+    },
+    "/api/v1/me/agent-tokens": {
+      "get": {
+        "operationId": "selfAgentTokenList",
+        "summary": "List the authenticated user’s existing agent tokens",
+        "description": "AgentTokenHandler.ListMine derives the owner from the verified user session subject. Empty results are []. No organization-wide list, issuance, workload-to-agent mapping or management permission is inferred.",
+        "security": [
+          {
+            "userBearer": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "org_id": {
+                        "type": "string"
+                      },
+                      "user_id": {
+                        "type": "string"
+                      },
+                      "agent_id": {
+                        "type": "string"
+                      },
+                      "agent_name": {
+                        "type": "string"
+                      },
+                      "scope": {
+                        "type": "string"
+                      },
+                      "jti": {
+                        "type": "string"
+                      },
+                      "expires_at": {
+                        "type": "string"
+                      },
+                      "revoked_at": {
+                        "type": "string"
+                      },
+                      "revoked_by": {
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "created_by": {
+                        "type": "string"
+                      },
+                      "last_used_at": {
+                        "type": "string"
+                      },
+                      "mcp_server_id": {
+                        "type": "string"
+                      },
+                      "mcp_resource_url": {
+                        "type": "string"
+                      },
+                      "audience": {
+                        "type": "string"
+                      },
+                      "is_revoked": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid user session or subject UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Repository failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public API compatibility"
+        ]
+      }
+    },
+    "/api/v1/me/agent-tokens/{id}": {
+      "delete": {
+        "operationId": "selfAgentTokenRevoke",
+        "summary": "Revoke one owned agent token",
+        "description": "AgentTokenHandler.RevokeMine uses a UUID token id and the verified user subject. SQL RevokeByOwner enforces ownership, returning 404 for another user’s token. Successful revocation emits the existing audit/webhook event. No request body and no organization-admin permission.",
+        "security": [
+          {
+            "userBearer": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Owned token revoked"
+          },
+          "400": {
+            "description": "Invalid UUID id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid user session or subject UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No token owned by this user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Repository failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public API compatibility"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/me/credentials": {
+      "get": {
+        "operationId": "selfCredentialRecords",
+        "summary": "List owned credential issuance records",
+        "description": "WalletHandler.ListCredentials derives both organization and user UUID from RequireUserJWT. Returns issuance/revocation metadata only; no raw SD-JWT, credential hash or another user’s records. No management permission or SPIFFE identity is admitted.",
+        "security": [
+          {
+            "userBearer": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "credentials"
+                  ],
+                  "properties": {
+                    "credentials": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "vct",
+                          "issued_at",
+                          "is_revoked"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "vct": {
+                            "type": "string"
+                          },
+                          "issued_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "expires_at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "is_revoked": {
+                            "type": "boolean"
+                          },
+                          "revocation_reason": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid user session, subject or organization UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Could not list credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public API compatibility"
+        ]
+      }
+    },
+    "/api/v1/me/password": {
+      "post": {
+        "operationId": "selfPasswordChange",
+        "summary": "Change the authenticated user’s password",
+        "description": "UserHandler.ChangePassword requires the verified user session and correct current password. The existing organization breached-password policy is evaluated; its documented network-failure behavior is unchanged. This does not exchange a password for an OAuth token.",
+        "security": [
+          {
+            "userBearer": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Password updated"
+          },
+          "400": {
+            "description": "Malformed JSON request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid user session or incorrect current password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing fields, new password shorter than 10 characters, or existing organization breached-password policy rejection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Password update failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public API compatibility"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "current_password",
+                  "new_password"
+                ],
+                "properties": {
+                  "current_password": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "new_password": {
+                    "type": "string",
+                    "minLength": 10,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   },

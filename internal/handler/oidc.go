@@ -14,6 +14,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2916,7 +2917,25 @@ func (h *OIDCHandler) authenticateClient(c echo.Context) (string, string, string
 		return "", "", "", echo.ErrUnauthorized
 	}
 
-	// Public clients have no secret
+	// The registered method identifies a public client, including historical
+	// DCR rows containing an unused hash that was never returned to the client.
+	if client.TokenEndpointAuthMethod == "none" {
+		if ok || clientSecret != "" {
+			return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "public client must not present a client secret")
+		}
+		if slug := c.Param("org_slug"); slug != "" {
+			org, err := h.orgs.GetBySlug(c.Request().Context(), slug)
+			if err != nil || !org.IsActive || org.ID != client.OrgID {
+				return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "client does not belong to this tenant")
+			}
+		}
+		grant := c.FormValue("grant_type")
+		if grant == "client_credentials" || (grant != "" && !slices.Contains(client.GrantTypes, grant)) {
+			return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "grant not permitted for public client")
+		}
+		return clientID, "", "", nil
+	}
+	// Preserve legacy registration behavior for other existing methods.
 	if client.ClientSecretHash == nil {
 		return clientID, "", "", nil
 	}

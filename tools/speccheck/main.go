@@ -52,6 +52,7 @@ func main() {
 	update := flag.Bool("update", false, "scaffold stubs for missing routes into the spec (idempotent)")
 	enrich := flag.Bool("enrich", false, "replace placeholder (TODO) summaries/tags with derived values in-place")
 	canonical := flag.Bool("canonical", false, "resolve complete Echo group prefixes; read-only coverage, no scaffolding")
+	inventoryJSON := flag.String("inventory-json", "", "write the selected route inventory as JSON (no spec mutation)")
 	flag.Parse()
 	if *canonical && (*update || *enrich) {
 		fmt.Fprintln(os.Stderr, "canonical mode is read-only")
@@ -69,6 +70,21 @@ func main() {
 	}
 	if *canonical {
 		fmt.Printf("speccheck: canonical inventory contains %d routes\n", len(routes))
+	}
+	if *inventoryJSON != "" {
+		items := make([]map[string]string, 0, len(routes))
+		for _, r := range routes {
+			items = append(items, map[string]string{"method": r.method, "path": r.path, "handler": r.handler})
+		}
+		raw, err := json.MarshalIndent(items, "", "  ")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		if err := os.WriteFile(*inventoryJSON, append(raw, '\n'), 0644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	byKey := map[string]route{}
 	for _, r := range routes {

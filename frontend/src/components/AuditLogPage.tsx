@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { useQuery } from '@tanstack/react-query'
 import api, { toArr } from '@/lib/api'
 import { Card, PageHeader, EmptyState, Spinner } from '@/components/ui'
@@ -39,7 +40,7 @@ export default function AuditLogPage({ orgId, breadcrumb }: Props) {
         <Spinner />
       ) : isError ? (
         <Card>
-          <EmptyState message={`Errore nel caricamento dei log: ${(error as any)?.response?.data?.message ?? (error as any)?.message ?? 'Errore sconosciuto'}`} />
+          <EmptyState message={`Errore nel caricamento dei log: ${(isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined) ?? error?.message ?? 'Errore sconosciuto'}`} />
         </Card>
       ) : (
         <Card>

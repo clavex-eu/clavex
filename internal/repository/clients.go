@@ -339,13 +339,19 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 	}
 
 	clientID := generateID(24)
-	plain, hash, err := generateSecret()
-	if err != nil {
-		return nil, "", err
+	var plain string
+	var secretHash *string
+	if p.TokenEndpointAuthMethod != "none" {
+		var hash string
+		var err error
+		plain, hash, err = generateSecret()
+		if err != nil {
+			return nil, "", err
+		}
+		secretHash = &hash
 	}
-	// For non-secret auth methods (private_key_jwt, tls_client_auth, none) we
-	// still generate a hash internally but never return the plain-text secret
-	// to the caller — the handler decides whether to include it in the response.
+	// Public clients have no secret. Preserve existing storage for the other
+	// authentication methods; their handlers control credential presentation.
 
 	values := map[string]string{"policy_uri": p.PolicyURI, "tos_uri": p.TosURI}
 	if p.TokenEndpointAuthMethod == "spiffe_jwt" || p.TokenEndpointAuthMethod == "spiffe_x509" {
@@ -378,7 +384,7 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 	`, clientID, p.OrgID, p.Name,
 		p.RedirectURIs, p.PostLogoutRedirectURIs,
 		p.GrantTypes, p.ResponseTypes,
-		hash, p.TokenEndpointAuthMethod,
+		secretHash, p.TokenEndpointAuthMethod,
 		p.JWKSUri, p.JWKS, p.IDTokenSignedResponseAlg, p.UserInfoSignedResponseAlg,
 		p.DpopBoundAccessTokens, p.TLSClientCertBoundAccessTokens, nullStr(p.LogoURI), metadata, p.Scopes,
 	).Scan(

@@ -7,3 +7,6 @@ frontend/dist/
 .git/
 .github/
 .conformance-suite/
+
+# Public distribution terms must accompany runtime images.
+!FEATURES.md

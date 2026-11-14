@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"os"
 	"os/signal"
@@ -26,9 +27,17 @@ import (
 // Falls back to "dev" for local builds.
 var version = "dev"
 
+// commit identifies the application source; schema remains the public history.
+var commit = "unknown"
+
 func main() {
 	cfgPath := flag.String("config", "", "path to config file (default: config.yaml)")
+	showVersion := flag.Bool("version", false, "print build identity and exit")
 	flag.Parse()
+	if *showVersion {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"version": version, "commit": commit, "schema": 195})
+		return
+	}
 	if v := os.Getenv("CLAVEX_CONFIG"); v != "" {
 		*cfgPath = v
 	}

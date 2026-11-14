@@ -473,7 +473,8 @@ export default function PolicyBatchSimulate() {
                       expanded={expandedIdx.has(r.index)}
                       onToggle={() => setExpandedIdx(prev => {
                         const next = new Set(prev)
-                        next.has(r.index) ? next.delete(r.index) : next.add(r.index)
+                        if (next.has(r.index)) next.delete(r.index)
+                        else next.add(r.index)
                         return next
                       })} />
                   ))}

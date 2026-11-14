@@ -355,7 +355,6 @@ export default function AIAssistant() {
     }
   }, [orgId])
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useState(() => { checkConfig() })
 
   if (!orgId) return null

@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -78,8 +79,8 @@ export default function IPRules() {
       setFormCIDR('')
       setFormNotes('')
       load()
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message ?? 'Failed to create rule')
+    } catch (err) {
+      toast.error((isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined) ?? 'Failed to create rule')
     } finally {
       setSubmitting(false)
     }

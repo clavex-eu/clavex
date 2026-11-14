@@ -256,7 +256,6 @@ export default function StreamDev() {
       disconnect()
       setTimeout(connect, 100)
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter])
 
   // Cleanup on unmount

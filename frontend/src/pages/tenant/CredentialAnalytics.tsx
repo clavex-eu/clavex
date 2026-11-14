@@ -139,7 +139,7 @@ export default function CredentialAnalytics() {
     }
   }
 
-  useEffect(() => { load() }, [orgId, range]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load() }, [orgId, range])
 
   // ── Derived stats ──────────────────────────────────────────────────────────
 

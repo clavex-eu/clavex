@@ -112,24 +112,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 	// When running behind a reverse proxy or Kubernetes ingress, RemoteAddr is the
 	// pod IP. Configure Echo to extract the real client IP from X-Forwarded-For
 	// using the CIDRs listed in http.trusted_proxies.
-	if len(cfg.HTTP.TrustedProxies) > 0 {
-		var opts []echo.TrustOption
-		for _, cidr := range cfg.HTTP.TrustedProxies {
-			if _, ipNet, err := net.ParseCIDR(cidr); err == nil {
-				opts = append(opts, echo.TrustIPRange(ipNet))
-			} else {
-				log.Warn().Str("cidr", cidr).Msg("http.trusted_proxies: invalid CIDR, skipping")
-			}
-		}
-		e.IPExtractor = echo.ExtractIPFromXFFHeader(opts...)
-	} else {
-		// No trusted proxies configured: use the direct connection address only.
-		// Echo's default RealIP otherwise trusts X-Forwarded-For / X-Real-IP from
-		// ANY client, letting an attacker spoof their IP and bypass per-IP rate
-		// limits, IP allow-lists / ip-rules, and risk scoring. Deployments behind a
-		// reverse proxy MUST set http.trusted_proxies so XFF is honoured securely.
-		e.IPExtractor = echo.ExtractIPDirect()
-	}
+	e.IPExtractor = trustedProxyIPExtractor(cfg.HTTP.TrustedProxies)
 
 	// ── Global middleware ─────────────────────────────────────────────────────
 	e.Use(otelecho.Middleware(cfg.Telemetry.ServiceName))

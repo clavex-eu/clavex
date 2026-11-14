@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -51,8 +52,8 @@ export default function SPIDConfigPage() {
       try {
         const r = await api.get(`/organizations/${orgId}/spid/config`)
         return r.data
-      } catch (err: any) {
-        if (err?.response?.status === 404) {
+      } catch (err) {
+        if (isAxiosError(err) && err.response?.status === 404) {
           setIsNew(true)
           return null
         }
