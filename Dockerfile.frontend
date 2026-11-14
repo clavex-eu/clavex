@@ -17,6 +17,11 @@ RUN npm run build && node scripts/notices.mjs /build/THIRD_PARTY_NOTICES.fronten
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
+# Patch the reported Alpine packages without changing the Nginx series.
+USER root
+RUN apk add --no-cache --upgrade brotli-libs busybox busybox-binsh c-ares curl libcrypto3 libcurl libexpat libpng libssl3 libxml2 libxpm libxslt musl musl-utils nghttp2-libs pcre2 ssl_client tiff xz-libs zlib
+USER 101
+
 COPY LICENSE FEATURES.md /usr/share/doc/clavex/
 COPY --from=builder /build/THIRD_PARTY_NOTICES.frontend.txt /usr/share/doc/clavex/
 COPY --from=builder /build/frontend /usr/share/nginx/html
