@@ -10,12 +10,18 @@ from cryptography.hazmat.primitives.asymmetric import ec,rsa,padding
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',required=True,type=Path);p.add_argument('--evidence',required=True,type=Path);a=p.parse_args();root=a.root.resolve();out=root/('regression-private-'+uuid.uuid4().hex);out.mkdir(mode=0o700,exist_ok=False)
+project=os.environ.get('CLAVEX_TEST_LXD_PROJECT','clavex-r1')
+assert project in ['clavex-r1','clavex-r1-2']
+bridge=os.environ.get('CLAVEX_TEST_BRIDGE_ADDRESS','10.203.61.1')
+network=os.environ.get('CLAVEX_TEST_BRIDGE_NETWORK','r1spiffebr0')
+assert (bridge,network) in [('10.203.61.1','r1spiffebr0'),('10.203.62.1','r12spiffebr0')]
+prefix=bridge.rsplit('.',1)[0]+'.'
 def run(*args,**kwargs):return subprocess.check_output(args,text=True,**kwargs).strip()
 def b64(b):return base64.urlsafe_b64encode(b).decode().rstrip('=')
 def dec(s):return base64.urlsafe_b64decode(s+'='*(-len(s)%4))
 def sql(q):return run('psql','-X','-h','127.0.0.1','-p','55484','-U','clavex','-d','r1_accept','-At','-v','ON_ERROR_STOP=1','-c',q)
-def vm(n,*args):return run('lxc','exec','r1-'+('a'if n==0 else'b'),'--project','clavex-r1','--',*args)
-def push(n,path,target):subprocess.run(['lxc','file','push',str(path),'r1-'+('a'if n==0 else'b')+target,'--project','clavex-r1'],check=True,stdout=subprocess.DEVNULL)
+def vm(n,*args):return run('lxc','exec','r1-'+('a'if n==0 else'b'),'--project',project,'--',*args)
+def push(n,path,target):subprocess.run(['lxc','file','push',str(path),'r1-'+('a'if n==0 else'b')+target,'--project',project],check=True,stdout=subprocess.DEVNULL)
 def write(path,data):path.write_bytes(data if isinstance(data,bytes)else data.encode());path.chmod(0o600)
 def signed(key,claims):
  h=b64(json.dumps({'alg':'ES256','kid':'regression'},separators=(',',':')).encode());b=b64(json.dumps(claims,separators=(',',':')).encode());r,s=decode_dss_signature(key.sign((h+'.'+b).encode(),ec.ECDSA(hashes.SHA256())));return h+'.'+b+'.'+b64(r.to_bytes(32,'big')+s.to_bytes(32,'big'))
@@ -32,11 +38,11 @@ class Relay(socketserver.BaseRequestHandler):
 class RelayServer(socketserver.ThreadingTCPServer):allow_reuse_address=True;daemon_threads=True
 relays=[]
 for port,target in [(15432,55484),(16379,56384)]:
- relay=RelayServer(('10.203.61.1',port),Relay);relay.target=('127.0.0.1',target);threading.Thread(target=relay.serve_forever,daemon=True).start();relays.append(relay)
-instances=json.loads(run('lxc','list','--project','clavex-r1','--format','json'));assert len(instances)==2 and all(v['type']=='virtual-machine'for v in instances)
+ relay=RelayServer((bridge,port),Relay);relay.target=('127.0.0.1',target);threading.Thread(target=relay.serve_forever,daemon=True).start();relays.append(relay)
+instances=json.loads(run('lxc','list','--project',project,'--format','json'));assert len(instances)==2 and all(v['type']=='virtual-machine'for v in instances)
 ips=[]
 for name in ['r1-a','r1-b']:
- v=next(v for v in instances if v['name']==name);values=[x['address'] for nic in v['state']['network'].values()for x in nic['addresses']if x['family']=='inet'and x['scope']=='global'and x['address'].startswith('10.203.61.')];assert len(values)==1;ips.append(values[0])
+ v=next(v for v in instances if v['name']==name);values=[x['address'] for nic in v['state']['network'].values()for x in nic['addresses']if x['family']=='inet'and x['scope']=='global'and x['address'].startswith(prefix)];assert len(values)==1;ips.append(values[0])
 host='clavex-r1.lab.invalid';issuer='https://'+host+':8443/r1'
 class Conn(http.client.HTTPSConnection):
  def __init__(self,n,ctx):super().__init__(host,8443,context=ctx,timeout=30);self.n=n
@@ -71,7 +77,13 @@ def verify(client,data,subject=None,audience=None,n=0):
  if subject:assert claims['sub']==subject
  if audience:assert audience in claims['aud']
  return claims
+versions=[json.loads(vm(n,'/opt/clavex','-version')) for n in [0,1]]
+expected=os.environ.get('CLAVEX_TEST_EXPECTED_REVISION')
+assert versions[0]['commit']==versions[1]['commit'] and (not expected or versions[0]['commit']==expected)
+binary_hashes=[vm(n,'sha256sum','/opt/clavex').split()[0] for n in [0,1]]
+assert binary_hashes[0]==binary_hashes[1]
 summary={'result':'FAIL','scope':'actual public VM OAuth/management/licence regressions; no private governed-delegation port'}
+summary.update(application_source=versions[0]['commit'],replica_versions=versions,replica_binary_sha256=binary_hashes)
 try:
  admin=Client();text=(root/'seed.private.log').read_text();password=re.search(r'password\s*:\s*(\S+)',text,re.I).group(1);login=admin.json('/api/v1/auth/login',{'org_slug':'r1','email':'admin@r1.invalid','password':password});org=login['org_id'];admin.json('/api/v1/organizations/'+org+'/clients');assert'token'not in login
  cfg=json.loads((root/'config.json').read_text());h,c,s=admin.cookies['clavex_admin'].split('.');assert hmac.compare_digest(hmac.new(cfg['auth']['admin_secret'].encode(),(h+'.'+c).encode(),hashlib.sha256).digest(),dec(s));assert json.loads(dec(c))['org_id']==org

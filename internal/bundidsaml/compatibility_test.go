@@ -1,0 +1,180 @@
+package bundidsaml
+
+import (
+	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"testing"
+	"time"
+
+	"github.com/beevik/etree"
+	"github.com/clavex-eu/clavex/internal/spid"
+	saml "github.com/crewjam/saml"
+	dsig "github.com/russellhaering/goxmldsig"
+	"github.com/stretchr/testify/require"
+)
+
+// Encryption is constructed independently with crypto/*, not the dependency's
+// encryptor. All keys are fresh in-memory laboratory keys, never shipped fixtures.
+func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
+	idpKey, idpCert, _, _, err := GenerateCert()
+	require.NoError(t, err)
+	spKey, spCert, _, _, err := GenerateCert()
+	require.NoError(t, err)
+	wrongKey, _, _, _, err := GenerateCert()
+	require.NoError(t, err)
+	const entity = "https://sp.invalid/metadata"
+	const acs = "https://sp.invalid/acs"
+	const issuer = "https://idp.invalid"
+	bund, err := New(&SPConfig{EntityID: entity, ACSURL: acs, PrivateKey: spKey, Certificate: spCert})
+	require.NoError(t, err)
+	italian, err := spid.New(&spid.SPConfig{EntityID: entity, ACSURL: acs, PrivateKey: spKey, Certificate: spCert})
+	require.NoError(t, err)
+	parsers := map[string]func(string) (string, error){
+		"BundID": func(raw string) (string, error) {
+			id, err := bund.ParseResponse(raw, "_request", idpCert)
+			if err != nil {
+				return "", err
+			}
+			return id.Sub, nil
+		},
+		"SPID": func(raw string) (string, error) {
+			id, err := italian.ParseResponse(raw, "_request", idpCert)
+			if err != nil {
+				return "", err
+			}
+			return id.SpidCode, nil
+		},
+	}
+	for provider, parse := range parsers {
+		t.Run(provider, func(t *testing.T) {
+			for _, name := range []string{"plaintext", "OAEP GCM", "OAEP CBC", "RSA15 CBC", "wrong possession key", "unsigned encrypted", "invalid signature", "wrong audience", "missing audience", "missing bearer", "wrong recipient", "wrong request", "expired", "future", "wrong issuer", "tampered ciphertext"} {
+				t.Run(name, func(t *testing.T) {
+					now := time.Now().UTC()
+					a := &saml.Assertion{ID: "_assertion", Version: "2.0", IssueInstant: now, Issuer: saml.Issuer{Value: issuer}, Subject: &saml.Subject{NameID: &saml.NameID{Value: "verified-user"}, SubjectConfirmations: []saml.SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer", SubjectConfirmationData: &saml.SubjectConfirmationData{Recipient: acs, InResponseTo: "_request", NotOnOrAfter: now.Add(time.Minute)}}}}, Conditions: &saml.Conditions{NotBefore: now.Add(-time.Minute), NotOnOrAfter: now.Add(time.Minute), AudienceRestrictions: []saml.AudienceRestriction{{Audience: saml.Audience{Value: entity}}}}}
+					switch name {
+					case "wrong audience":
+						a.Conditions.AudienceRestrictions[0].Audience.Value = "https://other.invalid"
+					case "missing audience":
+						a.Conditions.AudienceRestrictions = nil
+					case "missing bearer":
+						a.Subject.SubjectConfirmations = nil
+					case "wrong recipient":
+						a.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient = "https://other.invalid/acs"
+					case "wrong request":
+						a.Subject.SubjectConfirmations[0].SubjectConfirmationData.InResponseTo = "_other"
+					case "expired":
+						a.Conditions.NotOnOrAfter = now.Add(-time.Hour)
+					case "future":
+						a.Conditions.NotBefore = now.Add(time.Hour)
+					case "wrong issuer":
+						a.Issuer.Value = "https://other.invalid"
+					}
+					el := a.Element()
+					attribute := el.CreateElement("saml:AttributeStatement").CreateElement("saml:Attribute")
+					attribute.CreateAttr("Name", "spidCode")
+					attribute.CreateElement("saml:AttributeValue").SetText("verified-user")
+					if name != "unsigned encrypted" {
+						signer := dsig.NewDefaultSigningContext(dsig.TLSCertKeyStore(tls.Certificate{Certificate: [][]byte{idpCert.Raw}, PrivateKey: idpKey}))
+						signer.IdAttribute = "ID"
+						signer.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+						el, err = signer.SignEnveloped(el)
+						require.NoError(t, err)
+					}
+					if name == "invalid signature" {
+						el.FindElement("./saml:Subject/saml:NameID").SetText("attacker")
+					}
+					response := (&saml.Response{ID: "_response", Version: "2.0", IssueInstant: now, InResponseTo: "_request", Destination: acs, Issuer: &saml.Issuer{Value: issuer}, Status: saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}}}).Element()
+					if name != "plaintext" {
+						doc := etree.NewDocument()
+						doc.SetRoot(el)
+						plaintext, err := doc.WriteToBytes()
+						require.NoError(t, err)
+						key := spKey
+						if name == "wrong possession key" {
+							key = wrongKey
+						}
+						el = encryptCompatibilityAssertion(t, plaintext, &key.PublicKey, name == "OAEP CBC" || name == "RSA15 CBC", name == "RSA15 CBC")
+						if name == "tampered ciphertext" {
+							v := el.FindElement("./xenc:EncryptedData/xenc:CipherData/xenc:CipherValue")
+							b, err := base64.StdEncoding.DecodeString(v.Text())
+							require.NoError(t, err)
+							b[len(b)-1] ^= 1
+							v.SetText(base64.StdEncoding.EncodeToString(b))
+						}
+					}
+					response.AddChild(el)
+					doc := etree.NewDocument()
+					doc.SetRoot(response)
+					raw, err := doc.WriteToBytes()
+					require.NoError(t, err)
+					subject, err := parse(base64.StdEncoding.EncodeToString(raw))
+					if name == "plaintext" || name == "OAEP GCM" || name == "OAEP CBC" {
+						require.NoError(t, err)
+						require.Equal(t, "verified-user", subject)
+					} else {
+						require.Error(t, err)
+						require.Empty(t, subject)
+					}
+				})
+			}
+		})
+	}
+}
+
+func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.PublicKey, cbc, rsa15 bool) *etree.Element {
+	t.Helper()
+	key := make([]byte, 16)
+	_, err := rand.Read(key)
+	require.NoError(t, err)
+	block, err := aes.NewCipher(key)
+	require.NoError(t, err)
+	var ciphertext []byte
+	algorithm := "http://www.w3.org/2009/xmlenc11#aes128-gcm"
+	if cbc {
+		algorithm = "http://www.w3.org/2001/04/xmlenc#aes128-cbc"
+		iv := make([]byte, block.BlockSize())
+		_, err = rand.Read(iv)
+		require.NoError(t, err)
+		n := block.BlockSize() - len(plaintext)%block.BlockSize()
+		padded := append(append([]byte{}, plaintext...), bytes.Repeat([]byte{byte(n)}, n)...)
+		ciphertext = append(iv, make([]byte, len(padded))...)
+		cipher.NewCBCEncrypter(block, iv).CryptBlocks(ciphertext[len(iv):], padded)
+	} else {
+		gcm, err := cipher.NewGCM(block)
+		require.NoError(t, err)
+		iv := make([]byte, gcm.NonceSize())
+		_, err = rand.Read(iv)
+		require.NoError(t, err)
+		ciphertext = append(iv, gcm.Seal(nil, iv, plaintext, nil)...)
+	}
+	wrapped, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, key, nil)
+	require.NoError(t, err)
+	transport := "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
+	if rsa15 {
+		transport = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
+		wrapped, err = rsa.EncryptPKCS1v15(rand.Reader, pub, key)
+		require.NoError(t, err)
+	}
+	root := etree.NewElement("saml:EncryptedAssertion")
+	root.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
+	data := root.CreateElement("xenc:EncryptedData")
+	data.CreateAttr("xmlns:xenc", "http://www.w3.org/2001/04/xmlenc#")
+	data.CreateElement("xenc:EncryptionMethod").CreateAttr("Algorithm", algorithm)
+	info := data.CreateElement("ds:KeyInfo")
+	info.CreateAttr("xmlns:ds", "http://www.w3.org/2000/09/xmldsig#")
+	ek := info.CreateElement("xenc:EncryptedKey")
+	em := ek.CreateElement("xenc:EncryptionMethod")
+	em.CreateAttr("Algorithm", transport)
+	if !rsa15 {
+		em.CreateElement("ds:DigestMethod").CreateAttr("Algorithm", "http://www.w3.org/2001/04/xmlenc#sha256")
+	}
+	ek.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(wrapped))
+	data.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(ciphertext))
+	return root
+}

@@ -10,6 +10,10 @@ from cryptography.hazmat.primitives.asymmetric import ec,rsa,padding
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
+bridge=os.environ.get('CLAVEX_TEST_BRIDGE_ADDRESS','10.203.61.1')
+network=os.environ.get('CLAVEX_TEST_BRIDGE_NETWORK','r1spiffebr0')
+assert (bridge,network) in [('10.203.61.1','r1spiffebr0'),('10.203.62.1','r12spiffebr0')]
+prefix=bridge.rsplit('.',1)[0]+'.'
 def run(*args,**kwargs):return subprocess.check_output(args,text=True,**kwargs).strip()
 def b64(raw):return base64.urlsafe_b64encode(raw).decode().rstrip('=')
 def decode(raw):return base64.urlsafe_b64decode(raw+'='*(-len(raw)%4))
@@ -41,7 +45,7 @@ class Relay(socketserver.BaseRequestHandler):
 class RelayServer(socketserver.ThreadingTCPServer):allow_reuse_address=True;daemon_threads=True
 relays=[]
 for source,target in [(15432,55484),(16379,56384)]:
- relay=RelayServer(('10.203.61.1',source),Relay);relay.target=('127.0.0.1',target);threading.Thread(target=relay.serve_forever,daemon=True).start();relays.append(relay)
+ relay=RelayServer((bridge,source),Relay);relay.target=('127.0.0.1',target);threading.Thread(target=relay.serve_forever,daemon=True).start();relays.append(relay)
 ips=[];configs=[];hits=[0,0]
 class Connection(http.client.HTTPSConnection):
  def __init__(self,ip,ctx):super().__init__(host,8443,context=ctx,timeout=30);self.ip=ip
@@ -108,7 +112,7 @@ try:
  instances=json.loads(run('lxc','list','--project',a.project,'--format','json'))
  assert len(instances)==2 and {v['name'] for v in instances}==set(names) and all(v['type']=='virtual-machine' for v in instances)
  for name in names:
-  instance=next(v for v in instances if v['name']==name);addresses=[x['address'] for nic in instance['state']['network'].values() for x in nic['addresses'] if x['family']=='inet' and x['scope']=='global' and x['address'].startswith('10.203.61.')];assert len(addresses)==1;ips.append(addresses[0])
+  instance=next(v for v in instances if v['name']==name);addresses=[x['address'] for nic in instance['state']['network'].values() for x in nic['addresses'] if x['family']=='inet' and x['scope']=='global' and x['address'].startswith(prefix)];assert len(addresses)==1;ips.append(addresses[0])
  metadata=run('go','version','-m',str(a.binaries/'clavex'));assert 'github.com/clavex-eu/clavex'in metadata and 'github.com/fcraviolatti/clavex'not in metadata
  spire_version=run(str(a.spire_binaries/'spire-agent'),'--version',stderr=subprocess.STDOUT);assert '1.16.0'in spire_version
  ready=json.loads((a.current/'ready.json').read_text());identity=ready['spiffe_id'];assert ready['result']=='READY' and ready['trust_domain']=='r1.lab.invalid'
@@ -133,10 +137,10 @@ try:
  for name in names:
   vm(name,'mkdir','-p','/config','/var/lib/clavex');vm(name,'chown','nobody:nogroup','/config','/var/lib/clavex');vm(name,'chmod','700','/config');push(name,a.binaries/'clavex','/opt/clavex');vm(name,'chmod','755','/opt/clavex')
   for file in ['server.crt','server.key','oauth.key']:push(name,root/file,'/config/'+file);vm(name,'chown','nobody:nogroup','/config/'+file)
-  cfg={'http':{'addr':':8443','base_domain':host,'tls_cert_file':'/config/server.crt','tls_key_file':'/config/server.key'},'database':{'mode':'external','dsn':'postgres://r1_runtime@10.203.61.1:15432/r1_accept?sslmode=disable'},'redis':{'addr':'10.203.61.1:16379'},'auth':{'admin_secret':secret,'issuer_base':base,'signing_key_file':'/config/oauth.key','access_token_ttl':300,'refresh_token_ttl':3600},'usage_reporting':{'enabled':False},'shield':{'threat_feed':{'enabled':False}}};configs.append(cfg);write(root/'config.json',json.dumps(cfg));push(name,root/'config.json','/config/config.json');vm(name,'chown','nobody:nogroup','/config/config.json');push(name,root/'clavex-r1.service','/etc/systemd/system/clavex-r1.service');vm(name,'systemctl','daemon-reload')
+  cfg={'http':{'addr':':8443','base_domain':host,'tls_cert_file':'/config/server.crt','tls_key_file':'/config/server.key'},'database':{'mode':'external','dsn':f'postgres://r1_runtime@{bridge}:15432/r1_accept?sslmode=disable'},'redis':{'addr':f'{bridge}:16379'},'auth':{'admin_secret':secret,'issuer_base':base,'signing_key_file':'/config/oauth.key','access_token_ttl':300,'refresh_token_ttl':3600},'usage_reporting':{'enabled':False},'shield':{'threat_feed':{'enabled':False}}};configs.append(cfg);write(root/'config.json',json.dumps(cfg));push(name,root/'config.json','/config/config.json');vm(name,'chown','nobody:nogroup','/config/config.json');push(name,root/'clavex-r1.service','/etc/systemd/system/clavex-r1.service');vm(name,'systemctl','daemon-reload')
  for n in [0,1]:start(n)
  # No external connectivity is needed by the two isolated server guests now.
- subprocess.run(['lxc','network','set','r1spiffebr0','ipv4.nat=false','--project','default'],check=True,stdout=subprocess.DEVNULL)
+ subprocess.run(['lxc','network','set',network,'ipv4.nat=false','--project','default'],check=True,stdout=subprocess.DEVNULL)
  admin=Client();login=admin.json('/api/v1/auth/login',{'org_slug':'r1','email':'admin@r1.invalid','password':password});org=login['org_id'];assert 'token'not in login
  admin.json('/api/v1/organizations/'+org+'/clients')
  for n in [0,1]:
