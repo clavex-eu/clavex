@@ -2597,6 +2597,16 @@ func (h *OIDCHandler) Revoke(c echo.Context) error {
 
 	token := c.FormValue("token")
 	hint := c.FormValue("token_type_hint")
+	// A refresh credential is globally indexed by its hash, but revocation is
+	// tenant-scoped. Preserve the indistinguishable RFC 7009 success response
+	// without mutating another tenant or dispatching its subject in this tenant.
+	refresh, refreshErr := h.tokens.GetByHash(ctx, oidc.HashToken(token))
+	if refreshErr == nil {
+		org, orgErr := h.orgs.GetBySlug(ctx, orgSlug)
+		if orgErr != nil || org.ID != refresh.OrgID {
+			return c.NoContent(http.StatusOK)
+		}
+	}
 
 	// Capture subject and JTI before revocation for CAE event dispatch.
 	// For JWT access tokens we parse them; for opaque refresh tokens we do a
@@ -2605,10 +2615,12 @@ func (h *OIDCHandler) Revoke(c echo.Context) error {
 
 	if hint == "refresh_token" {
 		// Look up the refresh token first so we have the user sub for SSF.
-		if rt, err := h.tokens.GetByHash(ctx, oidc.HashToken(token)); err == nil && rt.UserID != nil {
-			caeSub = rt.UserID.String()
+		if refreshErr == nil && refresh.UserID != nil {
+			caeSub = refresh.UserID.String()
 		}
-		_ = oidc.RevokeRefreshTokenByValue(ctx, token, h.tokens)
+		if refreshErr == nil {
+			_ = h.tokens.RevokeByID(ctx, refresh.ID)
+		}
 	} else {
 		// For JWTs, parse before revoking to capture sub + jti.
 		if tok, jti, _, err := tc.VerifyAccessToken(token); err == nil {
@@ -2617,7 +2629,9 @@ func (h *OIDCHandler) Revoke(c echo.Context) error {
 		}
 		// Try access token first, then refresh token
 		if err := oidc.RevokeAccessToken(ctx, token, tc, h.store); err != nil {
-			_ = oidc.RevokeRefreshTokenByValue(ctx, token, h.tokens)
+			if refreshErr == nil {
+				_ = h.tokens.RevokeByID(ctx, refresh.ID)
+			}
 		} else {
 			// Invalidate introspection cache entry for the revoked token
 			h.rdb.Del(ctx, introspectCacheKey(tc.Issuer, token))

@@ -113,9 +113,16 @@ func (h *ClientScopeHandler) Delete(c echo.Context) error {
 
 // ListByClient — GET /api/v1/organizations/:org_id/clients/:client_id/scopes
 func (h *ClientScopeHandler) ListByClient(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
 	clientID := c.Param("client_id")
 	if clientID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing client_id")
+	}
+	if ok, err := h.repo.ClientInOrg(c.Request().Context(), clientID, orgID); err != nil || !ok {
+		return echo.ErrNotFound
 	}
 	scopes, err := h.repo.ListByClient(c.Request().Context(), clientID)
 	if err != nil {

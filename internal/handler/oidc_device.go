@@ -155,6 +155,9 @@ func (h *OIDCHandler) DeviceUserSubmit(c echo.Context) error {
 	if err != nil {
 		return renderErr("Code not found. Please check the code and try again.")
 	}
+	if !h.deviceCodeInTenant(c, dc) {
+		return renderErr("Code not found. Please check the code and try again.")
+	}
 	if time.Now().After(dc.ExpiresAt) {
 		return renderErr("Code has expired. Please restart the activation on your device.")
 	}
@@ -185,6 +188,14 @@ func (h *OIDCHandler) DeviceLoginPage(c echo.Context) error {
 
 func (h *OIDCHandler) renderDeviceLoginPage(c echo.Context, orgSlug, dcID, email, errMsg, lockedUntil string) error {
 	ctx := c.Request().Context()
+	id, err := uuid.Parse(dcID)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	dc, err := h.deviceCodes.GetByID(ctx, id)
+	if err != nil || !h.deviceCodeInTenant(c, dc) {
+		return echo.ErrNotFound
+	}
 	data := map[string]interface{}{
 		"OrgName":     "",
 		"LogoURL":     "",
@@ -232,6 +243,9 @@ func (h *OIDCHandler) DeviceLoginSubmit(c echo.Context) error {
 	dc, err := h.deviceCodes.GetByID(ctx, dcID)
 	if err != nil || time.Now().After(dc.ExpiresAt) {
 		return renderErr("Activation code expired. Please restart the process on your device.")
+	}
+	if !h.deviceCodeInTenant(c, dc) {
+		return echo.ErrNotFound
 	}
 	if dc.IsAuthorized != nil {
 		return renderErr("This code has already been used.")
@@ -326,6 +340,9 @@ func (h *OIDCHandler) renderDeviceConsentPage(c echo.Context, orgSlug, dcIDStr, 
 		c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
 		return deviceConsentPageTmpl.Execute(c.Response(), data)
 	}
+	if !h.deviceCodeInTenant(c, dc) {
+		return echo.ErrNotFound
+	}
 
 	if cl, clErr := h.clients.GetByClientID(ctx, dc.ClientID); clErr == nil {
 		data["ClientName"] = cl.Name
@@ -370,6 +387,9 @@ func (h *OIDCHandler) DeviceConsentSubmit(c echo.Context) error {
 	if err != nil || time.Now().After(dc.ExpiresAt) {
 		return renderErr("Activation code expired. Please restart the process on your device.")
 	}
+	if !h.deviceCodeInTenant(c, dc) {
+		return echo.ErrNotFound
+	}
 	if dc.IsAuthorized != nil {
 		return renderErr("This code has already been used.")
 	}
@@ -389,6 +409,10 @@ func (h *OIDCHandler) DeviceConsentSubmit(c echo.Context) error {
 	userID, pErr := uuid.Parse(ssoSess.UserID)
 	if pErr != nil {
 		return renderErr("An error occurred. Please sign in again.")
+	}
+	user, userErr := h.users.GetByID(ctx, userID)
+	if userErr != nil || !user.IsActive || user.OrgID != dc.OrgID || ssoSess.OrgID != dc.OrgID.String() {
+		return echo.ErrForbidden
 	}
 
 	clientName := ""
@@ -424,6 +448,13 @@ func (h *OIDCHandler) DeviceConsentSubmit(c echo.Context) error {
 
 // ── §3.5 Token polling: grant_type=urn:ietf:params:oauth:grant-type:device_code
 
+// deviceCodeInTenant binds every device-request lookup to the active URL tenant.
+// Knowing a request identifier or user code must not cross this boundary.
+func (h *OIDCHandler) deviceCodeInTenant(c echo.Context, dc *repository.DeviceCode) bool {
+	org, err := h.orgs.GetBySlug(c.Request().Context(), c.Param("org_slug"))
+	return err == nil && org.IsActive && dc.OrgID == org.ID
+}
+
 // deviceCodeGrant handles the device polling leg of RFC 8628.
 func (h *OIDCHandler) deviceCodeGrant(c echo.Context) error {
 	ctx := c.Request().Context()
@@ -446,6 +477,9 @@ func (h *OIDCHandler) deviceCodeGrant(c echo.Context) error {
 	if dc.ClientID != clientID {
 		return tokenError(c, "invalid_grant", "device code was not issued to this client")
 	}
+	if !h.deviceCodeInTenant(c, dc) {
+		return tokenError(c, "invalid_grant", "device code was not issued to this tenant")
+	}
 	if time.Now().After(dc.ExpiresAt) {
 		return tokenError(c, "expired_token", "device code expired")
 	}
@@ -464,7 +498,7 @@ func (h *OIDCHandler) deviceCodeGrant(c echo.Context) error {
 	}
 
 	user, err := h.users.GetByID(ctx, *dc.UserID)
-	if err != nil || !user.IsActive {
+	if err != nil || !user.IsActive || user.OrgID != dc.OrgID {
 		return tokenError(c, "invalid_grant", "user not found or inactive")
 	}
 
