@@ -661,7 +661,7 @@ func (h *OIDCHandler) Discovery(c echo.Context) error {
 		"client_attestation_signing_alg_values_supported":     []string{"ES256", "PS256"},
 		"client_attestation_pop_signing_alg_values_supported": []string{"ES256", "PS256"},
 		"introspection_endpoint_auth_methods_supported":       []string{"client_secret_basic", "client_secret_post"},
-		"revocation_endpoint_auth_methods_supported":          []string{"client_secret_basic", "client_secret_post", "none"},
+		"revocation_endpoint_auth_methods_supported":          []string{"client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth", "none"},
 		"code_challenge_methods_supported":                    []string{"S256"},
 		// PAR (RFC 9126)
 		"pushed_authorization_request_endpoint": base + "/par",
@@ -2590,66 +2590,56 @@ func (h *OIDCHandler) mergeIntrospectStepUp(resp oidc.IntrospectionResponse, fie
 func (h *OIDCHandler) Revoke(c echo.Context) error {
 	ctx := c.Request().Context()
 	orgSlug := c.Param("org_slug")
+	c.Response().Header().Set("Cache-Control", "no-store")
+	if err := parseRevocationRequest(c); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+	}
+	client, err := h.authenticateRevocationClient(c)
+	if err != nil {
+		var he *echo.HTTPError
+		if errors.As(err, &he) && he.Code == http.StatusServiceUnavailable {
+			return err
+		}
+		if c.Request().Header.Get("Authorization") != "" {
+			c.Response().Header().Set("WWW-Authenticate", `Basic realm="revocation"`)
+		}
+		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
+	}
+	token := c.FormValue("token")
+	if token == "" {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+	}
 	tc, err := h.verificationTC(ctx, h.issuerFromRequest(c, orgSlug), orgSlug)
 	if err != nil {
-		return echo.ErrInternalServerError
+		return echo.ErrServiceUnavailable
 	}
-
-	token := c.FormValue("token")
-	hint := c.FormValue("token_type_hint")
-	// A refresh credential is globally indexed by its hash, but revocation is
-	// tenant-scoped. Preserve the indistinguishable RFC 7009 success response
-	// without mutating another tenant or dispatching its subject in this tenant.
-	refresh, refreshErr := h.tokens.GetByHash(ctx, oidc.HashToken(token))
-	if refreshErr == nil {
-		org, orgErr := h.orgs.GetBySlug(ctx, orgSlug)
-		if orgErr != nil || org.ID != refresh.OrgID {
+	var caeSub, caeJTI string
+	if tok, jti, _, err := tc.VerifyClientOwnedAccessToken(token); err == nil {
+		// The signature and endpoint issuer were verified before reading ownership.
+		// Unknown/foreign/profile-ambiguous tokens never reach the durable sink.
+		if jti == "" || !revocationAccessOwner(tok, client) {
+			return c.NoContent(http.StatusOK)
+		}
+		caeSub, caeJTI = tok.Subject(), jti
+		if err := oidc.RevokeAccessToken(ctx, token, tc, h.store); err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if err := h.rdb.Del(ctx, introspectCacheKey(tc.Issuer, token)).Err(); err != nil {
+			return echo.ErrServiceUnavailable
+		}
+	} else {
+		var owned bool
+		caeSub, owned, err = h.revokeClientRefresh(c, client, token)
+		if err != nil {
+			return err
+		}
+		if !owned {
 			return c.NoContent(http.StatusOK)
 		}
 	}
-
-	// Capture subject and JTI before revocation for CAE event dispatch.
-	// For JWT access tokens we parse them; for opaque refresh tokens we do a
-	// DB lookup via hash so we can fire the SSF SET with the correct sub.
-	var caeSub, caeJTI string
-
-	if hint == "refresh_token" {
-		// Look up the refresh token first so we have the user sub for SSF.
-		if refreshErr == nil && refresh.UserID != nil {
-			caeSub = refresh.UserID.String()
-		}
-		if refreshErr == nil {
-			_ = h.tokens.RevokeByID(ctx, refresh.ID)
-		}
-	} else {
-		// For JWTs, parse before revoking to capture sub + jti.
-		if tok, jti, _, err := tc.VerifyAccessToken(token); err == nil {
-			caeSub = tok.Subject()
-			caeJTI = jti
-		}
-		// Try access token first, then refresh token
-		if err := oidc.RevokeAccessToken(ctx, token, tc, h.store); err != nil {
-			if refreshErr == nil {
-				_ = h.tokens.RevokeByID(ctx, refresh.ID)
-			}
-		} else {
-			// Invalidate introspection cache entry for the revoked token
-			h.rdb.Del(ctx, introspectCacheKey(tc.Issuer, token))
-		}
-	}
-	org, _ := h.orgs.GetBySlug(ctx, orgSlug)
-	if org != nil {
-		connector.Dispatch(org.ID.String(), connector.EventTokenRevoked, map[string]any{
-			"token_type_hint": hint,
-		})
-		// CAE (Continuous Access Evaluation): push a CAEP SET to all registered
-		// push receivers so resource servers invalidate the token immediately,
-		// without waiting for cache TTL or introspection polling intervals.
-		if h.ssfDisp != nil && caeSub != "" {
-			h.ssfDisp.Dispatch(org.ID, orgSlug, caeSub,
-				ssf.EventTokenClaimsChange,
-				ssf.TokenRevokedBody(caeJTI))
-		}
+	connector.Dispatch(client.OrgID.String(), connector.EventTokenRevoked, map[string]any{"token_type_hint": c.FormValue("token_type_hint")})
+	if h.ssfDisp != nil && caeSub != "" {
+		h.ssfDisp.Dispatch(client.OrgID, orgSlug, caeSub, ssf.EventTokenClaimsChange, ssf.TokenRevokedBody(caeJTI))
 	}
 	return c.NoContent(http.StatusOK)
 }
@@ -2980,6 +2970,12 @@ func authenticateByClientCert(cert *x509.Certificate, client *models.OIDCClient)
 // authenticateClientByAssertion validates a private_key_jwt client assertion
 // per RFC 7523 §2.2 and returns the authenticated client_id.
 func (h *OIDCHandler) authenticateClientByAssertion(c echo.Context) (string, error) {
+	issuer := h.issuerFromRequest(c, c.Param("org_slug"))
+	return h.authenticateClientByAssertionAt(c, issuer+"/token", issuer+"/par", issuer+"/bc-authorize", issuer+"/oid4vci/token")
+}
+
+// Endpoint selection is made by the handler, never by caller-supplied claims.
+func (h *OIDCHandler) authenticateClientByAssertionAt(c echo.Context, endpoint string, extraAudiences ...string) (string, error) {
 	ctx := c.Request().Context()
 
 	assertion := c.FormValue("client_assertion")
@@ -3009,6 +3005,17 @@ func (h *OIDCHandler) authenticateClientByAssertion(c echo.Context) (string, err
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "client not configured for private_key_jwt")
 	}
 
+	return h.validateRegisteredClientAssertion(c, client, endpoint, extraAudiences...)
+}
+
+// Use the admitted registration snapshot, without redispatching to another
+// credential profile or resolving a second registration from untrusted claims.
+func (h *OIDCHandler) validateRegisteredClientAssertion(c echo.Context, client *models.OIDCClient, endpoint string, extraAudiences ...string) (string, error) {
+	if client == nil || !client.IsActive || client.TokenEndpointAuthMethod != "private_key_jwt" {
+		return "", echo.ErrUnauthorized
+	}
+	ctx := c.Request().Context()
+	assertion := c.FormValue("client_assertion")
 	// Resolve the client's public key set: inline JWKS takes precedence over jwks_uri.
 	keySet, err := h.resolveClientJWKS(ctx, client)
 	if err != nil {
@@ -3020,9 +3027,8 @@ func (h *OIDCHandler) authenticateClientByAssertion(c echo.Context) (string, err
 	orgSlug := c.Param("org_slug")
 	issuer := h.issuerFromRequest(c, orgSlug)
 	jtiCache := &redisJTICache{rdb: h.rdb}
-	// extraAudiences accepts /par (PAR endpoint) and /bc-authorize (CIBA
-	// backchannel authentication endpoint) in addition to the token endpoint
-	// and issuer, since this function authenticates clients at all three.
+	// The caller selects endpoint audiences explicitly. Revocation accepts only
+	// its endpoint or the configured issuer; token/PAR/CIBA remain unchanged.
 	profile := models.ClientAssertionProfileStandard
 	if raw, exists := client.Metadata[models.ClientAssertionProfileMetadataKey]; exists {
 		value, ok := raw.(string)
@@ -3031,7 +3037,8 @@ func (h *OIDCHandler) authenticateClientByAssertion(c echo.Context) (string, err
 		}
 		profile = value
 	}
-	if _, err = oidc.ValidateClientAssertionJWTWithProfile(ctx, assertion, keySet, issuer+"/token", issuer, jtiCache, profile, issuer+"/par", issuer+"/bc-authorize", issuer+"/oid4vci/token"); err != nil {
+	verifiedID, err := oidc.ValidateClientAssertionJWTWithProfile(ctx, assertion, keySet, endpoint, issuer, jtiCache, profile, extraAudiences...)
+	if err != nil {
 		if errors.Is(err, oidc.ErrClientReplayUnavailable) {
 			return "", echo.ErrServiceUnavailable
 		}
@@ -3042,7 +3049,10 @@ func (h *OIDCHandler) authenticateClientByAssertion(c echo.Context) (string, err
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "client_assertion invalid")
 	}
 
-	return clientID, nil
+	if verifiedID != client.ClientID {
+		return "", echo.ErrUnauthorized
+	}
+	return verifiedID, nil
 }
 
 // resolveClientJWKS returns the key set for clientID from the DB (inline JWKS

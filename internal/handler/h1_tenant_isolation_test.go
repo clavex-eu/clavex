@@ -86,8 +86,10 @@ func TestH1RefreshTenantIsolation(t *testing.T) {
 	require.NoError(t, f.h.tokens.Create(ctx, repository.CreateRefreshTokenParams{OrgID: f.org.ID, ClientID: cl.ClientID, FamilyID: uuid.New(), TokenHash: hash, Scope: "openid", ExpiresAt: time.Now().Add(time.Hour)}))
 	e := echo.New()
 	e.POST("/:org_slug/revoke", f.h.Revoke)
+	other, _, err := f.h.clients.Create(ctx, f.other.ID, "", "foreign public", []string{}, nil, nil, nil, nil, true)
+	require.NoError(t, err)
 	before := f.authority(t)
-	r := h1Request(e, "POST", "/"+f.other.Slug+"/revoke", url.Values{"token": {raw}, "token_type_hint": {"refresh_token"}}, "")
+	r := h1Request(e, "POST", "/"+f.other.Slug+"/revoke", url.Values{"client_id": {other.ClientID}, "token": {raw}, "token_type_hint": {"refresh_token"}}, "")
 	after, err := f.h.tokens.GetByHash(ctx, hash)
 	require.NoError(t, err)
 	t.Logf("H1 SEC-001 HTTP=%d foreign_refresh_revoked=%v", r.Code, after.RevokedAt != nil)
@@ -161,7 +163,7 @@ func TestH1ClientScopeTenantIsolation(t *testing.T) {
 
 // This explicit characterization is not a green security gate for RFC7009.
 // Client authentication was also left unresolved in the public reference.
-func TestH1RFC7009ResidualCharacterization(t *testing.T) {
+func TestH11ConfidentialCredentialsRequired(t *testing.T) {
 	f := newH1HTTPFixture(t)
 	ctx := context.Background()
 	cl, _, err := f.h.clients.Create(ctx, f.org.ID, "", "confidential revocation", []string{"https://rp.invalid/cb"}, nil, nil, nil, nil, false)
@@ -174,7 +176,7 @@ func TestH1RFC7009ResidualCharacterization(t *testing.T) {
 	r := h1Request(e, "POST", "/"+f.org.Slug+"/revoke", url.Values{"token": {raw}, "token_type_hint": {"refresh_token"}}, "")
 	after, err := f.h.tokens.GetByHash(ctx, hash)
 	require.NoError(t, err)
-	t.Logf("H1 RFC7009 HTTP=%d confidential_client_auth_absent=true owned_refresh_revoked=%v; residual defect characterization, NOT security PASS", r.Code, after.RevokedAt != nil)
-	require.Equal(t, 200, r.Code)
-	require.NotNil(t, after.RevokedAt)
+	t.Logf("H1 RFC7009 HTTP=%d confidential_client_auth_absent=true owned_refresh_revoked=%v; H1.1 confidential admission denial", r.Code, after.RevokedAt != nil)
+	require.Equal(t, 401, r.Code)
+	require.Nil(t, after.RevokedAt)
 }

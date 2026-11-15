@@ -110,7 +110,9 @@ func (h *OIDCHandler) jwtBearerGrant(c echo.Context) error {
 		clientID = iss
 	}
 
-	accessToken, _, err := tc.IssueAccessToken(clientID, scope, &uc, nil, nil)
+	// This public grant validates the external assertion, not client_id.
+	// Preserve resource selection without fabricating OAuth client admission.
+	accessToken, _, err := tc.IssueUnownedAccessToken(clientID, scope, &uc)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}

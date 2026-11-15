@@ -32,7 +32,8 @@ type UserClaims struct {
 	Roles     []string
 	Groups    []string
 	// ExtraClaims are additional claims produced by protocol mappers.
-	// Keys must not shadow reserved claims (sub, iss, aud, exp, iat, jti, scope).
+	// Access-token reserved security claims cannot be shadowed. Resource aud
+	// remains configurable; it never identifies the OAuth token owner.
 	ExtraClaims   map[string]any
 	EmailVerified bool   // emitted as email_verified in ID token
 	AuthTime      int64  // Unix timestamp of user authentication; 0 = not set
@@ -65,20 +66,46 @@ type TokenSet struct {
 	AuthorizationDetails []map[string]any `json:"authorization_details,omitempty"`
 }
 
-// IssueAccessToken creates and signs a JWT access token (RS256).
+// IssueAccessToken creates and signs a JWT access token (PS256).
 // For client_credentials grants, user may be nil — sub is then the client_id.
 // dpop is optional: when non-nil the token gains a cnf.jkt claim and
 // token_type is set to "DPoP" in the returned TokenSet.
 // mtls is optional: when non-nil the token gains a cnf.x5t#S256 claim for
 // RFC 8705 certificate-bound access tokens.
 func (tc *TokenConfig) IssueAccessToken(clientID, scope string, user *UserClaims, dpop *DPoPKey, mtls *MTLSCert) (string, string, error) {
+	return tc.IssueAccessTokenForClient(clientID, clientID, scope, user, dpop, mtls)
+}
+
+// OAuthClientOwnerClaim is issuer-assigned and never derived from resource aud,
+// subject, actor, or mapper output. Only the signed ownership profile authenticates
+// this claim: historical JWTs could have mapped arbitrary claim names.
+const OAuthClientOwnerClaim = "clavex_oauth_client_id"
+const oauthOwnerVersionHeader = "clavex-owner-version"
+
+// IssueAccessTokenForClient separates verified OAuth admission from resource
+// selection. Callers must supply the admitted client, never a requested audience.
+func (tc *TokenConfig) IssueAccessTokenForClient(clientID, audience, scope string, user *UserClaims, dpop *DPoPKey, mtls *MTLSCert) (string, string, error) {
+	if clientID == "" {
+		return "", "", fmt.Errorf("missing admitted token owner")
+	}
+	return tc.issueAccessToken(clientID, audience, scope, user, dpop, mtls)
+}
+
+// IssueUnownedAccessToken preserves legacy client-less assertion grants without
+// inventing an authenticated OAuth client from an external issuer/resource URI.
+// Such tokens cannot authorize client-bound RFC7009 access-token revocation.
+func (tc *TokenConfig) IssueUnownedAccessToken(audience, scope string, user *UserClaims) (string, string, error) {
+	return tc.issueAccessToken("", audience, scope, user, nil, nil)
+}
+
+func (tc *TokenConfig) issueAccessToken(clientID, audience, scope string, user *UserClaims, dpop *DPoPKey, mtls *MTLSCert) (string, string, error) {
 	now := time.Now()
 	jti := uuid.NewString()
 
 	b := jwt.NewBuilder().
 		JwtID(jti).
 		Issuer(tc.Issuer).
-		Audience([]string{clientID}).
+		Audience([]string{audience}).
 		IssuedAt(now).
 		Expiration(now.Add(tc.AccessTokenTTL)).
 		Claim("scope", scope)
@@ -101,6 +128,9 @@ func (tc *TokenConfig) IssueAccessToken(clientID, scope string, user *UserClaims
 			Claim("groups", groups)
 		// Apply extra claims from protocol mappers
 		for k, v := range user.ExtraClaims {
+			if accessTokenReservedClaim(k) {
+				continue
+			}
 			b = b.Claim(k, v)
 		}
 		// RFC 9396: include authorization_details in the access token if present.
@@ -131,12 +161,21 @@ func (tc *TokenConfig) IssueAccessToken(clientID, scope string, user *UserClaims
 		b = b.Claim("cnf", cnf)
 	}
 
+	// Assign after all mapper/enricher input. A mapper cannot replace ownership.
+	if clientID != "" {
+		b = b.Claim(OAuthClientOwnerClaim, clientID)
+	}
 	tok, err := b.Build()
 	if err != nil {
 		return "", "", fmt.Errorf("build access token: %w", err)
 	}
 
-	signed, err := signToken(tok, tc.Keys)
+	var signed string
+	if clientID == "" {
+		signed, err = signToken(tok, tc.Keys)
+	} else {
+		signed, err = signClientOwnedAccessToken(tok, tc.Keys)
+	}
 	if err != nil {
 		return "", "", err
 	}
@@ -181,6 +220,9 @@ func (tc *TokenConfig) IssueIDToken(clientID, nonce string, user UserClaims, alg
 	}
 	// Protocol mapper extra claims (custom auth-context, roles, etc.)
 	for k, v := range user.ExtraClaims {
+		if accessTokenReservedClaim(k) || k == "aud" || k == "nonce" || k == "at_hash" || k == "c_hash" || k == "auth_time" || k == "acr" {
+			continue
+		}
 		b = b.Claim(k, v)
 	}
 
@@ -205,6 +247,63 @@ func (tc *TokenConfig) VerifyAccessToken(raw string) (jwt.Token, string, time.Ti
 	jti := tok.JwtID()
 	exp := tok.Expiration()
 	return tok, jti, exp, nil
+}
+
+// These values control verification, tenant/subject authority, revocation sinks
+// and sender constraints. Unlike resource aud they are not mapper extensions.
+func accessTokenReservedClaim(name string) bool {
+	switch name {
+	case OAuthClientOwnerClaim, "iss", "sub", "org_id", "jti", "iat", "nbf", "exp", "scope", "cnf":
+		return true
+	}
+	return false
+}
+
+// VerifyClientOwnedAccessToken requires the protected issuer ownership profile
+// in addition to ordinary AS signature/issuer/time validation. No legacy fallback.
+// It deliberately does not invalidate historical tokens for resource use.
+func (tc *TokenConfig) VerifyClientOwnedAccessToken(raw string) (jwt.Token, string, time.Time, error) {
+	tok, jti, expiry, err := tc.VerifyAccessToken(raw)
+	if err != nil {
+		return nil, "", time.Time{}, err
+	}
+	msg, err := jws.Parse([]byte(raw))
+	if err != nil || len(msg.Signatures()) != 1 {
+		return nil, "", time.Time{}, fmt.Errorf("missing ownership profile")
+	}
+	headers := msg.Signatures()[0].ProtectedHeaders()
+	version, ok := headers.Get(oauthOwnerVersionHeader)
+	if !ok || version != "1" || headers.Type() != "at+jwt" {
+		return nil, "", time.Time{}, fmt.Errorf("unsupported ownership profile")
+	}
+	owner, ok := tok.Get(OAuthClientOwnerClaim)
+	id, valid := owner.(string)
+	if !ok || !valid || id == "" {
+		return nil, "", time.Time{}, fmt.Errorf("missing token owner")
+	}
+	return tok, jti, expiry, nil
+}
+
+func signClientOwnedAccessToken(tok jwt.Token, signer Signer) (string, error) {
+	if signer == nil || signer.Algorithm() != jwa.PS256 {
+		return "", fmt.Errorf("PS256 signer required")
+	}
+	key, kid := activeSigningKey(signer)
+	if key == nil || kid == "" {
+		return "", fmt.Errorf("signer unavailable")
+	}
+	headers := jws.NewHeaders()
+	if err := headers.Set(jws.KeyIDKey, kid); err != nil {
+		return "", err
+	}
+	if err := headers.Set(jws.TypeKey, "at+jwt"); err != nil {
+		return "", err
+	}
+	if err := headers.Set(oauthOwnerVersionHeader, "1"); err != nil {
+		return "", err
+	}
+	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.PS256, key, jws.WithProtectedHeaders(headers)))
+	return string(signed), err
 }
 
 // ParseTrustedIDToken verifies an ID token that this AS previously issued

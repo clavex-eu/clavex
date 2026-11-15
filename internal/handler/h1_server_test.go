@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -217,7 +219,7 @@ func TestH1ActualPublicServer(t *testing.T) {
 	for _, tenant := range []struct {
 		name, slug  string
 		wantRevoked bool
-	}{{"foreign", f.other.Slug, false}, {"same tenant RFC7009 residual", f.org.Slug, true}} {
+	}{{"foreign", f.other.Slug, false}, {"same tenant credentials required", f.org.Slug, false}} {
 		t.Run(tenant.name, func(t *testing.T) {
 			raw := uuid.NewString()
 			hash := oidc.HashToken(raw)
@@ -226,7 +228,7 @@ func TestH1ActualPublicServer(t *testing.T) {
 			after, err := f.h.tokens.GetByHash(ctx, hash)
 			require.NoError(t, err)
 			t.Logf("ACTUAL_PUBLIC_H1 revoke case=%s HTTP=%d revoked=%v client_credentials_absent=true", tenant.name, status, after.RevokedAt != nil)
-			require.Equal(t, 200, status)
+			require.Equal(t, 401, status)
 			require.Equal(t, tenant.wantRevoked, after.RevokedAt != nil)
 		})
 	}
@@ -256,4 +258,57 @@ func TestH1ActualPublicServer(t *testing.T) {
 	status, body, _ := request("GET", "/api/v1/organizations/"+f.org.ID.String()+"/clients/"+cl.ClientID+"/scopes", nil, nil, map[string]string{"Authorization": "Bearer " + admin(f.org.ID.String())}, "", "")
 	require.Equal(t, 200, status)
 	require.Contains(t, string(body), scope.Name)
+	t.Run("RFC7009-real-code-PKCE-rotation-and-revocation", func(t *testing.T) {
+		codeClient, codeSecret, err := f.h.clients.Create(ctx, f.org.ID, "", "real code consumer", []string{"https://rp.invalid/cb"}, nil, []string{"authorization_code", "refresh_token"}, nil, nil, false)
+		require.NoError(t, err)
+		_, err = f.h.pool.Exec(ctx, `UPDATE identity.oidc_clients SET require_pkce=true WHERE client_id=$1`, codeClient.ClientID)
+		require.NoError(t, err)
+		verifier := strings.Repeat("v", 64)
+		sum := sha256.Sum256([]byte(verifier))
+		q := url.Values{"client_id": {codeClient.ClientID}, "redirect_uri": {"https://rp.invalid/cb"}, "response_type": {"code"}, "scope": {"openid"}, "state": {"isolated-h11"}, "nonce": {"isolated-nonce"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}}
+		status, body, _ := request("GET", "/"+f.org.Slug+"/authorize?"+q.Encode(), nil, nil, nil, "", "")
+		require.Equal(t, 200, status, string(body))
+		_, tail, ok := strings.Cut(string(body), `name="login_session_id" value="`)
+		require.True(t, ok, "expected existing server login form")
+		sid, _, ok := strings.Cut(tail, `"`)
+		require.True(t, ok)
+		login := url.Values{"login_session_id": {sid}, "email": {au.Email}, "password": {"owned-h1-password"}}
+		req, err := http.NewRequest("POST", base+"/"+f.org.Slug+"/authorize", strings.NewReader(login.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		res, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		require.Equal(t, 302, res.StatusCode)
+		location, err := url.Parse(res.Header.Get("Location"))
+		require.NoError(t, err)
+		require.Empty(t, location.Query().Get("error"))
+		code := location.Query().Get("code")
+		require.NotEmpty(t, code)
+		status, body, _ = request("POST", "/"+f.org.Slug+"/token", url.Values{"grant_type": {"authorization_code"}, "redirect_uri": {"https://rp.invalid/cb"}, "code": {code}, "code_verifier": {verifier}}, nil, nil, codeClient.ClientID, codeSecret)
+		require.Equal(t, 200, status, string(body))
+		var initial oidc.TokenSet
+		require.NoError(t, json.Unmarshal(body, &initial))
+		require.NotEmpty(t, initial.RefreshToken)
+		verified, err := managementjwt.Parse(initial.AccessToken, func(*managementjwt.Token) (any, error) { return f.h.tc.Keys.PublicKey(), nil }, managementjwt.WithValidMethods([]string{"PS256"}), managementjwt.WithIssuer(base+"/"+f.org.Slug), managementjwt.WithAudience(codeClient.ClientID))
+		require.NoError(t, err)
+		require.True(t, verified.Valid)
+		old, err := f.h.tokens.GetByHash(ctx, oidc.HashToken(initial.RefreshToken))
+		require.NoError(t, err)
+		status, body, _ = request("POST", "/"+f.org.Slug+"/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {initial.RefreshToken}}, nil, nil, codeClient.ClientID, codeSecret)
+		require.Equal(t, 200, status, string(body))
+		var next oidc.TokenSet
+		require.NoError(t, json.Unmarshal(body, &next))
+		require.NotEmpty(t, next.RefreshToken)
+		rotated, err := f.h.tokens.GetByHash(ctx, oidc.HashToken(initial.RefreshToken))
+		require.NoError(t, err)
+		require.NotNil(t, rotated.RevokedAt)
+		require.Equal(t, old.FamilyID, rotated.FamilyID)
+		status, _, _ = request("POST", "/"+f.org.Slug+"/revoke", url.Values{"token": {next.RefreshToken}}, nil, nil, codeClient.ClientID, codeSecret)
+		require.Equal(t, 200, status)
+		row, err := f.h.tokens.GetByHash(ctx, oidc.HashToken(next.RefreshToken))
+		require.NoError(t, err)
+		require.NotNil(t, row.RevokedAt)
+	})
+
 }

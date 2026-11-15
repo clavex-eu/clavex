@@ -736,7 +736,7 @@ func ExchangeToken(
 		targetAud = requestedAudience
 	}
 
-	accessToken, _, err := tc.IssueAccessToken(targetAud, effectiveScope, uc, nil, nil)
+	accessToken, _, err := tc.IssueAccessTokenForClient(clientID, targetAud, effectiveScope, uc, nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("issue exchanged access token: %w", err)
 	}
