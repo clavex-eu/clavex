@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/bundidsaml"
@@ -274,12 +275,12 @@ func (h *BundIDSAMLHandler) CallbackSSO(c echo.Context) error {
 
 	// Fetch IdP signing cert for assertion validation. Reject explicitly when it
 	// cannot be resolved rather than parsing against empty metadata.
-	idpCert := h.fetchIDPSigningCert(ctx, cfg.Environment)
+	idpCert, idpIssuer := h.fetchIDPVerificationMaterial(ctx, cfg.Environment)
 	if idpCert == nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "BundID IdP signing certificate unavailable")
 	}
 
-	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert)
+	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert, idpIssuer)
 	if err != nil {
 		log.Warn().Err(err).Str("org_id", state.OrgID).Msg("bundidsaml: assertion validation failed")
 		span.RecordError(err)
@@ -384,20 +385,19 @@ func (h *BundIDSAMLHandler) resolveOrgID(c echo.Context, mode string) (uuid.UUID
 	return org.ID, nil
 }
 
-// fetchIDPSigningCert fetches the BundID IdP signing certificate from the live
-// metadata URL for assertion signature validation. Returns nil on failure (development
-// mode: signature verification is skipped). In production, log a warning and fail safely.
-func (h *BundIDSAMLHandler) fetchIDPSigningCert(ctx context.Context, environment string) *x509.Certificate {
+// fetchIDPVerificationMaterial binds the signing certificate and exact entity ID
+// from the same trusted metadata response. Missing material always fails closed.
+func (h *BundIDSAMLHandler) fetchIDPVerificationMaterial(ctx context.Context, environment string) (*x509.Certificate, string) {
 	eps := bundidsaml.GetEndpoints(environment)
 	meta, _, err := bundidsaml.ParseIDPMetadataURL(ctx, eps.MetadataURL)
-	if err != nil || meta == nil {
+	if err != nil || meta == nil || strings.TrimSpace(meta.EntityID) == "" {
 		log.Warn().Err(err).Str("env", environment).Msg("bundidsaml: could not fetch IdP cert for signature validation")
-		return nil
+		return nil, ""
 	}
 	cert, err := bundidsaml.ExtractIDPSigningCert(meta)
 	if err != nil {
 		log.Warn().Err(err).Msg("bundidsaml: no signing cert in IdP metadata")
-		return nil
+		return nil, ""
 	}
-	return cert
+	return cert, meta.EntityID
 }

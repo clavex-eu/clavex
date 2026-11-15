@@ -9,6 +9,8 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,14 +39,14 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 	require.NoError(t, err)
 	parsers := map[string]func(string) (string, error){
 		"BundID": func(raw string) (string, error) {
-			id, err := bund.ParseResponse(raw, "_request", idpCert)
+			id, err := bund.ParseResponse(raw, "_request", idpCert, issuer)
 			if err != nil {
 				return "", err
 			}
 			return id.Sub, nil
 		},
 		"SPID": func(raw string) (string, error) {
-			id, err := italian.ParseResponse(raw, "_request", idpCert)
+			id, err := italian.ParseResponse(raw, "_request", idpCert, issuer)
 			if err != nil {
 				return "", err
 			}
@@ -53,7 +55,7 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 	}
 	for provider, parse := range parsers {
 		t.Run(provider, func(t *testing.T) {
-			for _, name := range []string{"plaintext", "OAEP GCM", "OAEP CBC", "RSA15 CBC", "wrong possession key", "unsigned encrypted", "invalid signature", "wrong audience", "missing audience", "missing bearer", "wrong recipient", "wrong request", "expired", "future", "wrong issuer", "tampered ciphertext"} {
+			for _, name := range []string{"plaintext", "OAEP GCM", "OAEP CBC", "legacy OAEP GCM", "legacy OAEP CBC", "RSA15 CBC", "wrong possession key", "unsigned encrypted", "invalid signature", "wrong audience", "missing audience", "missing bearer", "wrong recipient", "wrong request", "expired", "future", "wrong issuer", "wrong response issuer", "wrong both issuers", "tampered ciphertext"} {
 				t.Run(name, func(t *testing.T) {
 					now := time.Now().UTC()
 					a := &saml.Assertion{ID: "_assertion", Version: "2.0", IssueInstant: now, Issuer: saml.Issuer{Value: issuer}, Subject: &saml.Subject{NameID: &saml.NameID{Value: "verified-user"}, SubjectConfirmations: []saml.SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer", SubjectConfirmationData: &saml.SubjectConfirmationData{Recipient: acs, InResponseTo: "_request", NotOnOrAfter: now.Add(time.Minute)}}}}, Conditions: &saml.Conditions{NotBefore: now.Add(-time.Minute), NotOnOrAfter: now.Add(time.Minute), AudienceRestrictions: []saml.AudienceRestriction{{Audience: saml.Audience{Value: entity}}}}}
@@ -72,8 +74,8 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 						a.Conditions.NotOnOrAfter = now.Add(-time.Hour)
 					case "future":
 						a.Conditions.NotBefore = now.Add(time.Hour)
-					case "wrong issuer":
-						a.Issuer.Value = "https://other.invalid"
+					case "wrong issuer", "wrong both issuers":
+						a.Issuer.Value = "https://unregistered-idp.invalid"
 					}
 					el := a.Element()
 					attribute := el.CreateElement("saml:AttributeStatement").CreateElement("saml:Attribute")
@@ -89,7 +91,11 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 					if name == "invalid signature" {
 						el.FindElement("./saml:Subject/saml:NameID").SetText("attacker")
 					}
-					response := (&saml.Response{ID: "_response", Version: "2.0", IssueInstant: now, InResponseTo: "_request", Destination: acs, Issuer: &saml.Issuer{Value: issuer}, Status: saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}}}).Element()
+					responseIssuer := issuer
+					if name == "wrong response issuer" || name == "wrong both issuers" {
+						responseIssuer = "https://unregistered-idp.invalid"
+					}
+					response := (&saml.Response{ID: "_response", Version: "2.0", IssueInstant: now, InResponseTo: "_request", Destination: acs, Issuer: &saml.Issuer{Value: responseIssuer}, Status: saml.Status{StatusCode: saml.StatusCode{Value: saml.StatusSuccess}}}).Element()
 					if name != "plaintext" {
 						doc := etree.NewDocument()
 						doc.SetRoot(el)
@@ -99,7 +105,7 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 						if name == "wrong possession key" {
 							key = wrongKey
 						}
-						el = encryptCompatibilityAssertion(t, plaintext, &key.PublicKey, name == "OAEP CBC" || name == "RSA15 CBC", name == "RSA15 CBC")
+						el = encryptCompatibilityAssertion(t, plaintext, &key.PublicKey, strings.HasSuffix(name, "CBC"), name == "RSA15 CBC", name != "OAEP GCM" && name != "OAEP CBC")
 						if name == "tampered ciphertext" {
 							v := el.FindElement("./xenc:EncryptedData/xenc:CipherData/xenc:CipherValue")
 							b, err := base64.StdEncoding.DecodeString(v.Text())
@@ -114,7 +120,11 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 					raw, err := doc.WriteToBytes()
 					require.NoError(t, err)
 					subject, err := parse(base64.StdEncoding.EncodeToString(raw))
-					if name == "plaintext" || name == "OAEP GCM" || name == "OAEP CBC" {
+					var invalid *saml.InvalidResponseError
+					if errors.As(err, &invalid) {
+						t.Logf("SAML_VALIDATION %v", invalid.PrivateErr)
+					}
+					if name == "plaintext" || strings.Contains(name, "OAEP") {
 						require.NoError(t, err)
 						require.Equal(t, "verified-user", subject)
 					} else {
@@ -127,7 +137,7 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 	}
 }
 
-func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.PublicKey, cbc, rsa15 bool) *etree.Element {
+func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.PublicKey, cbc, rsa15, legacyDigest bool) *etree.Element {
 	t.Helper()
 	key := make([]byte, 16)
 	_, err := rand.Read(key)
@@ -172,9 +182,49 @@ func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.Publ
 	em := ek.CreateElement("xenc:EncryptionMethod")
 	em.CreateAttr("Algorithm", transport)
 	if !rsa15 {
-		em.CreateElement("ds:DigestMethod").CreateAttr("Algorithm", "http://www.w3.org/2001/04/xmlenc#sha256")
+		digestURI := "http://www.w3.org/2001/04/xmlenc#sha256"
+		if legacyDigest {
+			digestURI = "http://www.w3.org/2000/09/xmldsig#sha256"
+		}
+		em.CreateElement("ds:DigestMethod").CreateAttr("Algorithm", digestURI)
 	}
 	ek.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(wrapped))
 	data.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(ciphertext))
 	return root
+}
+
+// Missing trusted material must fail before parsing or producing any identity.
+func TestSAMLRequiresTrustedIssuerMaterial(t *testing.T) {
+	_, cert, _, _, err := GenerateCert()
+	require.NoError(t, err)
+	parsers := map[string]func(bool) error{
+		"BundID": func(missingIssuer bool) error {
+			sp := &ServiceProvider{}
+			if missingIssuer {
+				_, err := sp.ParseResponse("", "_request", cert, "")
+				return err
+			}
+			_, err := sp.ParseResponse("", "_request", nil, "https://idp.invalid")
+			return err
+		},
+		"SPID": func(missingIssuer bool) error {
+			sp := &spid.ServiceProvider{}
+			if missingIssuer {
+				_, err := sp.ParseResponse("", "_request", cert, "")
+				return err
+			}
+			_, err := sp.ParseResponse("", "_request", nil, "https://idp.invalid")
+			return err
+		},
+	}
+	for name, parse := range parsers {
+		t.Run(name, func(t *testing.T) {
+			t.Run("missing issuer", func(t *testing.T) {
+				require.ErrorContains(t, parse(true), "trusted IdP issuer and signing certificate are required")
+			})
+			t.Run("missing certificate", func(t *testing.T) {
+				require.ErrorContains(t, parse(false), "trusted IdP issuer and signing certificate are required")
+			})
+		})
+	}
 }

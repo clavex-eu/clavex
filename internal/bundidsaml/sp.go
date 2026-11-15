@@ -430,28 +430,21 @@ func renderPostForm(idpURL, encodedRequest, relayState string) ([]byte, error) {
 
 // ParseResponse validates and extracts a BundIDIdentity from a raw SAMLResponse
 // (base64-encoded XML as received in the HTTP-POST parameter).
-func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID string, idpCert *x509.Certificate) (*BundIDIdentity, error) {
+func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID string, idpCert *x509.Certificate, expectedIDPIssuer string) (*BundIDIdentity, error) {
+	if idpCert == nil || strings.TrimSpace(expectedIDPIssuer) == "" {
+		return nil, fmt.Errorf("bundidsaml: trusted IdP issuer and signing certificate are required")
+	}
+
 	raw, err := base64.StdEncoding.DecodeString(samlResponseB64)
 	if err != nil {
 		return nil, fmt.Errorf("bundidsaml: decode saml response: %w", err)
 	}
 
-	// Parse issuer from raw XML to build IdP metadata.
-	var respXML struct {
-		XMLName xml.Name `xml:"Response"`
-		Issuer  struct {
-			Value string `xml:",chardata"`
-		} `xml:"Issuer"`
-	}
-	_ = xml.Unmarshal(raw, &respXML)
-
 	spURL, _ := url.Parse(sp.cfg.ACSURL)
 	entityURL, _ := url.Parse(sp.cfg.EntityID)
 
-	var idpMeta crewsaml.EntityDescriptor
-	if idpCert != nil {
-		idpMeta = buildIDPMetadata(respXML.Issuer.Value, idpCert)
-	}
+	// Both identity and certificate come from the selected trusted registration or metadata.
+	idpMeta := buildIDPMetadata(expectedIDPIssuer, idpCert)
 
 	csamlSP := crewsaml.ServiceProvider{
 		Key:         sp.cfg.PrivateKey,

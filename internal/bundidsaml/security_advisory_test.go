@@ -72,7 +72,7 @@ func TestSignedSAMLAssertionSecurityBoundary(t *testing.T) {
 			raw, err := doc.WriteToBytes()
 			require.NoError(t, err)
 			require.NotPanics(t, func() {
-				identity, err := sp.ParseResponse(base64.StdEncoding.EncodeToString(raw), "_request", cert)
+				identity, err := sp.ParseResponse(base64.StdEncoding.EncodeToString(raw), "_request", cert, "https://idp.invalid")
 				var invalid *saml.InvalidResponseError
 				if errors.As(err, &invalid) {
 					t.Logf("validation: %v", invalid.PrivateErr)

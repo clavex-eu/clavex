@@ -441,7 +441,11 @@ func renderPostForm(idpURL, encodedRequest, relayState, nonce string) ([]byte, e
 
 // ParseResponse validates and extracts a SPIDIdentity from a raw SAMLResponse value
 // (base64-encoded XML as received in the POST parameter).
-func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID string, idpCert *x509.Certificate) (*SPIDIdentity, error) {
+func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID string, idpCert *x509.Certificate, expectedIDPIssuer string) (*SPIDIdentity, error) {
+	if idpCert == nil || strings.TrimSpace(expectedIDPIssuer) == "" {
+		return nil, fmt.Errorf("spid: trusted IdP issuer and signing certificate are required")
+	}
+
 	raw, err := base64.StdEncoding.DecodeString(samlResponseB64)
 	if err != nil {
 		return nil, fmt.Errorf("spid: decode saml response: %w", err)
@@ -452,20 +456,8 @@ func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID stri
 	spURL, _ := url.Parse(sp.cfg.ACSURL)
 	entityURL, _ := url.Parse(sp.cfg.EntityID)
 
-	var idpMeta crewsaml.EntityDescriptor
-	// Parse the assertion XML to extract issuer entity ID to look up the right IdP cert
-	var respXML struct {
-		XMLName xml.Name `xml:"Response"`
-		Issuer  struct {
-			Value string `xml:",chardata"`
-		} `xml:"Issuer"`
-	}
-	_ = xml.Unmarshal(raw, &respXML)
-
-	// Build IdP metadata with the known signing cert
-	if idpCert != nil {
-		idpMeta = buildIDPMetadata(respXML.Issuer.Value, idpCert)
-	}
+	// Both identity and certificate come from the selected trusted registration or metadata.
+	idpMeta := buildIDPMetadata(expectedIDPIssuer, idpCert)
 
 	csamlSP := crewsaml.ServiceProvider{
 		Key:         sp.cfg.PrivateKey,

@@ -441,7 +441,7 @@ func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 	if idpCert == nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "certificato di firma IdP non disponibile") //nolint:misspell 
 	}
-	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert)
+	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert, idpEntry.EntityID)
 	if err != nil {
 		log.Warn().Err(err).Str("org_id", state.OrgID).Msg("spid: assertion validation failed")
 		return echo.NewHTTPError(http.StatusUnauthorized, "autenticazione SPID non valida")
