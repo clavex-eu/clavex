@@ -2,11 +2,15 @@ package spid
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/base64"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/beevik/etree"
 	crewsaml "github.com/crewjam/saml"
+	dsig "github.com/russellhaering/goxmldsig"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -366,4 +370,37 @@ func TestExtractIDPSigningCert_ErrorsIfNoCert(t *testing.T) {
 	meta := crewsaml.EntityDescriptor{}
 	_, err := ExtractIDPSigningCert(&meta)
 	assert.Error(t, err)
+}
+
+// AgID spid-sp-test test_NameIDPolicy requires AllowCreate to be absent.
+// Check the signed, transmitted XML, including level overrides used by step-up.
+func TestMakeAuthnRequest_NameIDPolicyAndSignature(t *testing.T) {
+	sp := newTestSP(t)
+	for _, level := range []int{1, 2, 3} {
+		t.Run(authnLevelURI(level), func(t *testing.T) {
+			id, form, err := sp.MakeAuthnRequestWithLevel(context.Background(), "https://idp.example.com/sso", "relay", "", level)
+			require.NoError(t, err)
+			match := regexp.MustCompile(`name="SAMLRequest" value="([^"]+)"`).FindSubmatch(form)
+			require.Len(t, match, 2)
+			xmlBytes, err := base64.StdEncoding.DecodeString(string(match[1]))
+			require.NoError(t, err)
+			doc := etree.NewDocument()
+			require.NoError(t, doc.ReadFromBytes(xmlBytes))
+			root := doc.Root()
+			require.NotNil(t, root)
+			validation := dsig.NewDefaultValidationContext(&dsig.MemoryX509CertificateStore{Roots: []*x509.Certificate{sp.cfg.Certificate}})
+			validation.IdAttribute = "ID"
+			verified, err := validation.Validate(root)
+			require.NoError(t, err, "transmitted request must retain a valid SP signature")
+			assert.Equal(t, id, verified.SelectAttrValue("ID", ""))
+			assert.Equal(t, "true", verified.SelectAttrValue("ForceAuthn", ""))
+			policy := verified.FindElement("./NameIDPolicy")
+			require.NotNil(t, policy)
+			assert.Nil(t, policy.SelectAttr("AllowCreate"), "SPID forbids this attribute, even when true")
+			assert.Equal(t, "urn:oasis:names:tc:SAML:2.0:nameid-format:transient", policy.SelectAttrValue("Format", ""))
+			class := verified.FindElement("./RequestedAuthnContext/AuthnContextClassRef")
+			require.NotNil(t, class)
+			assert.Equal(t, authnLevelURI(level), class.Text())
+		})
+	}
 }

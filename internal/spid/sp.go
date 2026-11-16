@@ -287,7 +287,7 @@ var authnRequestTmpl = template.Must(template.New("authnreq").Parse(`<?xml versi
       NameQualifier="{{.EntityID}}">{{.EntityID}}</saml:Issuer>
   <samlp:NameIDPolicy
       Format="urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
-      AllowCreate="true"/>
+      />
   <samlp:RequestedAuthnContext Comparison="minimum">
     <saml:AuthnContextClassRef>{{.AuthnContextClassRef}}</saml:AuthnContextClassRef>
   </samlp:RequestedAuthnContext>
