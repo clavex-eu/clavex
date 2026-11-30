@@ -455,7 +455,13 @@ func (h *AuditHandlerV2) CreateSink(c echo.Context) error {
 		if !paidNativeSIEM(h.nativeState()) {
 			return commercialRequired("native_siem")
 		}
-		if _, err := internaudit.BuildSink(internaudit.SinkConfig{SinkType: req.SinkType, Config: req.Config}); err != nil {
+		if req.SinkType == "sentinel" && !internaudit.SentinelUsesIngestion(req.Config) {
+			return echo.NewHTTPError(http.StatusBadRequest, "new Sentinel sinks require Azure Monitor Logs Ingestion")
+		}
+		if err := validateSentinelRequest(req); err != nil {
+			return err
+		}
+		if _, err := internaudit.BuildSink(internaudit.SinkConfig{OrgID: orgID, SinkType: req.SinkType, Config: req.Config}); err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, "invalid native SIEM configuration")
 		}
 		now := time.Now()
@@ -521,6 +527,14 @@ func (h *AuditHandlerV2) UpdateSink(c echo.Context) error {
 		if req.SinkType != "" && req.SinkType != s.SinkType {
 			return echo.NewHTTPError(http.StatusBadRequest, "sink type is immutable")
 		}
+		if s.SinkType == "sentinel" {
+			if err := validateSentinelRequest(createSinkReq{SinkType: s.SinkType, Config: req.Config}); err != nil {
+				return err
+			}
+			if internaudit.SentinelUsesIngestion(s.Config) && !internaudit.SentinelUsesIngestion(proposed) {
+				return echo.NewHTTPError(http.StatusBadRequest, "Sentinel ingestion mode cannot be downgraded")
+			}
+		}
 		expansion := nativeAdministrativeExpansion(s, req, proposed)
 		if paidNativeSIEM(h.nativeState()) {
 			now := time.Now()
@@ -529,7 +543,7 @@ func (h *AuditHandlerV2) UpdateSink(c echo.Context) error {
 			return commercialRequired("native_siem")
 		}
 		if req.Config != nil {
-			if _, err := internaudit.BuildSink(internaudit.SinkConfig{SinkType: s.SinkType, Config: proposed}); err != nil {
+			if _, err := internaudit.BuildSink(internaudit.SinkConfig{OrgID: orgID, SinkType: s.SinkType, Config: proposed}); err != nil {
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid native SIEM configuration")
 			}
 		}
@@ -855,7 +869,7 @@ func (h *AuditHandlerV2) LatestProofBySlug(c echo.Context) error {
 }
 
 var auditSecretKeys = map[string]bool{
-	"secret": true, "password": true, "token": true, "workspace_key": true, "shared_key": true, "api_key": true,
+	"secret": true, "password": true, "token": true, "workspace_key": true, "shared_key": true, "api_key": true, "client_secret": true,
 }
 
 func auditRedactSinkConfig(s *repository.AuditSink) {

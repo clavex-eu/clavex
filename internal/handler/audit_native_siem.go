@@ -116,3 +116,13 @@ func nativeConfigAfterPatch(s *repository.AuditSink, patch map[string]interface{
 func paidNativeSIEM(state license.State) bool {
 	return capability.New(func() license.State { return state }).Evaluate(capability.NativeSIEMConfigure()).Permitted
 }
+
+// Ingestion credentials are provisioned in deployment custody, never inline.
+func validateSentinelRequest(req createSinkReq) error {
+	if req.SinkType == "sentinel" {
+		if _, exists := req.Config["client_secret"]; exists {
+			return echo.NewHTTPError(http.StatusBadRequest, "Sentinel requires a credential reference")
+		}
+	}
+	return nil
+}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
+import { isAxiosError } from 'axios'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp } from 'lucide-react'
 import { Badge, Button, Card, Input, Modal, PageHeader, Select, Spinner } from '@/components/ui'
@@ -16,6 +17,16 @@ const SINK_TYPES = [
   { value: 'sentinel',    label: 'Microsoft Sentinel' },
   { value: 'elastic_ecs', label: 'Elastic ECS' },
 ]
+
+const NATIVE_CREDENTIAL_FIELDS: Record<string, { key: string; label: string }[]> = {
+  splunk_hec: [{ key: 'token', label: 'HEC token' }],
+  sentinel: [{ key: 'workspace_key', label: 'Workspace key' }],
+  elastic_ecs: [
+    { key: 'api_key', label: 'API key' },
+    { key: 'username', label: 'Username' },
+    { key: 'password', label: 'Password' },
+  ],
+}
 
 interface AuditSink {
   id: string
@@ -33,6 +44,9 @@ interface AuditSink {
   failure_count: number
   created_at: string
   updated_at: string
+  native_delivery_mode?: 'licensed' | 'continuity' | 'disabled' | 'authorization_required'
+  native_entitled?: boolean
+  native_entitlement_expired?: boolean
 }
 
 interface SinkFormState {
@@ -49,7 +63,7 @@ const defaultConfig: Record<string, string> = {
   mqtt:        '{\n  "broker": "mqtt://broker:1883",\n  "topic": "clavex/audit",\n  "username": "",\n  "password": ""\n}',
   kafka:       '{\n  "brokers": ["kafka:9092"],\n  "topic": "clavex-audit",\n  "sasl_username": "",\n  "sasl_password": ""\n}',
   splunk_hec:  '{\n  "url": "https://splunk:8088",\n  "token": "",\n  "index": "main"\n}',
-  sentinel:    '{\n  "workspace_id": "",\n  "shared_key": "",\n  "log_type": "ClavexAudit"\n}',
+  sentinel:    '{\n  "delivery": "logs_ingestion",\n  "ingestion_endpoint": "",\n  "dcr_immutable_id": "",\n  "stream": "",\n  "credential_ref": ""\n}',
   elastic_ecs: '{\n  "url": "https://elastic:9200",\n  "index": "clavex-audit",\n  "api_key": ""\n}',
 }
 
@@ -58,12 +72,31 @@ function fmt(iso?: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function SinkCard({ sink, onToggle, onDelete }: {
+function SinkCard({ sink, onToggle, onDelete, onRotate }: {
   sink: AuditSink
   onToggle: (id: string, active: boolean) => void
   onDelete: (id: string) => void
+  onRotate: (id: string, config: Record<string, string>) => Promise<unknown>
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [showRotation, setShowRotation] = useState(false)
+  const [rotation, setRotation] = useState<Record<string, string>>({})
+  const [rotating, setRotating] = useState(false)
+  const credentialFields = NATIVE_CREDENTIAL_FIELDS[sink.sink_type]
+  const cannotReactivate = !!credentialFields && sink.native_entitled === false && !sink.is_active
+
+  async function saveCredentials() {
+    setRotating(true)
+    try {
+      await onRotate(sink.id, rotation)
+      setRotation({})
+      setShowRotation(false)
+    } catch {
+      // The parent mutation displays the request error.
+    } finally {
+      setRotating(false)
+    }
+  }
 
   const typeMeta = SINK_TYPES.find((t) => t.value === sink.sink_type)
   const hasError = !!sink.last_error_at && (!sink.last_success_at || new Date(sink.last_error_at) > new Date(sink.last_success_at))
@@ -77,6 +110,21 @@ function SinkCard({ sink, onToggle, onDelete }: {
             <p className="text-xs mt-0.5" style={{ color: 'var(--clavex-ink-subtle)' }}>
               {typeMeta?.label ?? sink.sink_type}
             </p>
+            {sink.native_delivery_mode === 'continuity' && (
+              <p className="mt-1 text-xs text-amber-800">
+                {sink.native_entitlement_expired ? 'License expired.' : 'Paid entitlement inactive.'}{' '}
+                Continuity mode keeps delivery and retries active for this destination.
+              </p>
+            )}
+            {sink.native_delivery_mode === 'authorization_required' && (
+              <p className="mt-1 text-xs text-amber-800">Delivery paused until this configuration is authorized under a paid license.</p>
+            )}
+            {cannotReactivate && (
+              <p className="mt-1 text-xs text-amber-800">
+                {sink.native_entitlement_expired ? 'License expired.' : 'Paid entitlement inactive.'}{' '}
+                Reactivation requires a valid license.
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0 ml-4">
@@ -85,7 +133,8 @@ function SinkCard({ sink, onToggle, onDelete }: {
           <button
             onClick={() => onToggle(sink.id, !sink.is_active)}
             style={{ color: sink.is_active ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }}
-            title={sink.is_active ? 'Pause' : 'Activate'}
+            title={sink.is_active ? 'Pause' : cannotReactivate ? 'A valid Business or Enterprise license is required' : 'Activate'}
+            disabled={cannotReactivate}
           >
             {sink.is_active ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
           </button>
@@ -132,6 +181,27 @@ function SinkCard({ sink, onToggle, onDelete }: {
             <pre className="text-xs rounded-lg px-3 py-2 overflow-x-auto" style={{ background: '#FCEBEB', color: '#A32D2D' }}>
               {sink.last_error_msg}
             </pre>
+          )}
+
+          {credentialFields && (
+            <div className="space-y-3">
+              <Button variant="secondary" onClick={() => { setRotation({}); setShowRotation(!showRotation) }}>
+                {showRotation ? 'Cancel credential rotation' : 'Rotate credentials'}
+              </Button>
+              {showRotation && (
+                <div className="space-y-2">
+                  <p className="text-xs">Only submitted fields are updated. The destination stays unchanged.</p>
+                  {credentialFields.map(({ key, label }) => (
+                    <Input key={key} label={label} aria-label={label} type={key === 'username' ? 'text' : 'password'}
+                      autoComplete="off" value={rotation[key] ?? ''}
+                      onChange={(e) => setRotation((current) => ({ ...current, [key]: e.target.value }))} />
+                  ))}
+                  <Button onClick={saveCredentials} loading={rotating} disabled={!Object.keys(rotation).length}>
+                    Save credentials
+                  </Button>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
@@ -194,14 +264,28 @@ export default function AuditSinksPage() {
       setShowModal(false)
       resetForm()
     },
-    onError: () => toast.error('Failed to create audit sink'),
+    onError: (err) => toast.error(isAxiosError(err) && err.response?.status === 402
+      ? 'Native SIEM configuration requires a valid Business or Enterprise license'
+      : 'Failed to create audit sink'),
   })
 
   const toggle = useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) =>
       api.patch(`/organizations/${orgId}/audit/sinks/${id}`, { is_active: active }).then((r) => r.data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['audit-sinks', orgId] }),
-    onError: () => toast.error('Failed to update sink'),
+    onError: (err) => toast.error(isAxiosError(err) && err.response?.status === 402
+      ? 'Reactivation requires a valid Business or Enterprise license'
+      : 'Failed to update sink'),
+  })
+
+  const rotate = useMutation({
+    mutationFn: ({ id, config }: { id: string; config: Record<string, string> }) =>
+      api.patch(`/organizations/${orgId}/audit/sinks/${id}`, { config }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['audit-sinks', orgId] })
+      toast.success('Credentials updated')
+    },
+    onError: () => toast.error('Failed to rotate credentials'),
   })
 
   const remove = useMutation({
@@ -273,6 +357,7 @@ export default function AuditSinksPage() {
               sink={s}
               onToggle={(id, active) => toggle.mutate({ id, active })}
               onDelete={(id) => remove.mutate(id)}
+              onRotate={(id, config) => rotate.mutateAsync({ id, config })}
             />
           ))}
         </div>
@@ -299,7 +384,7 @@ export default function AuditSinksPage() {
             onChange={(e) => handleSinkTypeChange(e.target.value)}
           >
             {SINK_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
+              <option key={t.value} value={t.value}>{t.label}{NATIVE_CREDENTIAL_FIELDS[t.value] ? ' · Business / Enterprise' : ''}</option>
             ))}
           </Select>
 

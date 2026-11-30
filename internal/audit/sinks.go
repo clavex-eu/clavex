@@ -409,7 +409,14 @@ func BuildSink(cfg SinkConfig) (Sink, error) {
 	case "splunk_hec":
 		return NewSplunkHECSink(cfg.Config)
 	case "sentinel":
-		return NewSentinelSink(cfg.Config)
+		switch stringOrEmpty(cfg.Config["delivery"]) {
+		case sentinelIngestionMode:
+			return newSentinelIngestionSink(cfg)
+		case "":
+			return NewSentinelSink(cfg.Config)
+		default:
+			return nil, fmt.Errorf("sentinel sink: unsupported delivery mode")
+		}
 	case "elastic_ecs":
 		return NewElasticECSSink(cfg.Config)
 	default:
@@ -598,7 +605,7 @@ func (s *sentinelSink) Type() string { return "sentinel" }
 // Send transforms the CloudEvents event into an ECS-compatible record and
 // delivers it to the Log Analytics Data Collector API.
 // API reference: https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-collector-api
-func (s *sentinelSink) Send(ctx context.Context, e *Event) error {
+func sentinelRecords(e *Event) ([]byte, error) {
 	var data EventData
 	_ = json.Unmarshal(e.Data, &data)
 
@@ -623,7 +630,11 @@ func (s *sentinelSink) Send(ctx context.Context, e *Event) error {
 		"Subject":       e.Subject,
 	}
 
-	body, err := json.Marshal([]interface{}{record})
+	return json.Marshal([]interface{}{record})
+}
+
+func (s *sentinelSink) Send(ctx context.Context, e *Event) error {
+	body, err := sentinelRecords(e)
 	if err != nil {
 		return fmt.Errorf("sentinel sink: marshal: %w", err)
 	}
