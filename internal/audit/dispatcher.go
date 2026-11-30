@@ -26,12 +26,19 @@ type SinkLoader interface {
 
 // Dispatcher consumes events from a buffered channel and fans them out to all
 // matching sinks. It is intentionally decoupled from the HTTP request path.
+type NativeSinkLoader interface {
+	CurrentSink(ctx context.Context, orgID, sinkID uuid.UUID) (SinkConfig, bool, error)
+	AuthorizeActiveNativeSink(ctx context.Context, orgID, sinkID uuid.UUID, revision time.Time) (bool, error)
+}
+
 type Dispatcher struct {
-	ch     chan *Event
-	loader SinkLoader
-	stats  SinkStatsUpdater
-	wg     sync.WaitGroup
-	once   sync.Once
+	nativeLoader NativeSinkLoader
+	nativePaid   func() bool
+	ch           chan *Event
+	loader       SinkLoader
+	stats        SinkStatsUpdater
+	wg           sync.WaitGroup
+	once         sync.Once
 
 	// live-stream subscriptions: per-org list of subscriber channels.
 	subMu sync.RWMutex
@@ -47,6 +54,13 @@ func NewDispatcher(loader SinkLoader, stats SinkStatsUpdater) *Dispatcher {
 		stats:  stats,
 		subs:   make(map[string][]chan *Event),
 	}
+}
+
+// WithNativeSIEM applies authoritative admission to each native attempt. Sink
+// delivery remains outside the SQL call and the licence snapshot.
+func (d *Dispatcher) WithNativeSIEM(loader NativeSinkLoader, paid func() bool) *Dispatcher {
+	d.nativeLoader, d.nativePaid = loader, paid
+	return d
 }
 
 // Subscribe registers a live-stream subscriber for a given org.
@@ -169,18 +183,23 @@ func (d *Dispatcher) fanOut(ctx context.Context, e *Event) {
 }
 
 func (d *Dispatcher) deliverWithRetry(ctx context.Context, cfg SinkConfig, e *Event) {
-	sink, err := BuildSink(cfg)
-	if err != nil {
-		log.Error().Err(err).
-			Str("sink_id", cfg.ID.String()).
-			Str("sink_type", cfg.SinkType).
-			Msg("audit dispatcher: failed to build sink")
-		d.recordStats(ctx, cfg.ID, false, err.Error())
-		return
-	}
-
+	var sink Sink
 	var lastErr error
+	native := NativeSIEM(cfg.SinkType)
 	for attempt := 1; attempt <= maxRetries; attempt++ {
+		if native {
+			current, ok := d.currentNativeSink(ctx, cfg)
+			if !ok || !current.Matches(e) {
+				return
+			}
+			sink, lastErr = BuildSink(current)
+		} else if sink == nil {
+			sink, lastErr = BuildSink(cfg)
+		}
+		if sink == nil {
+			d.recordStats(ctx, cfg.ID, false, lastErr.Error())
+			return
+		}
 		dCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
 		lastErr = sink.Send(dCtx, e)
 		cancel()
@@ -209,6 +228,31 @@ func (d *Dispatcher) deliverWithRetry(ctx context.Context, cfg SinkConfig, e *Ev
 	}
 
 	d.recordStats(ctx, cfg.ID, false, lastErr.Error())
+}
+
+func (d *Dispatcher) currentNativeSink(ctx context.Context, cfg SinkConfig) (SinkConfig, bool) {
+	if d.nativeLoader == nil {
+		return SinkConfig{}, false
+	}
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	current, active, err := d.nativeLoader.CurrentSink(bounded, cfg.OrgID, cfg.ID)
+	if err != nil || !active || current.SinkType != cfg.SinkType {
+		return SinkConfig{}, false
+	}
+	if current.NativeAuthorized {
+		return current, true
+	}
+	if d.nativePaid == nil || !d.nativePaid() {
+		return SinkConfig{}, false
+	}
+	authorized, err := d.nativeLoader.AuthorizeActiveNativeSink(bounded, current.OrgID, current.ID, current.UpdatedAt)
+	if err != nil || !authorized {
+		// Another delivery may have recorded authorization first.
+		next, active, readErr := d.nativeLoader.CurrentSink(bounded, current.OrgID, current.ID)
+		return next, readErr == nil && active && next.UpdatedAt.Equal(current.UpdatedAt) && next.NativeAuthorized
+	}
+	return current, true
 }
 
 func (d *Dispatcher) recordStats(ctx context.Context, sinkID uuid.UUID, ok bool, msg string) {

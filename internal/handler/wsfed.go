@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/clavex-eu/clavex/internal/capability"
 	"github.com/clavex-eu/clavex/internal/config"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -28,12 +29,13 @@ import (
 // WSFedHandler handles WS-Federation Passive Requestor Protocol endpoints
 // and admin CRUD for relying party (RP) registrations.
 type WSFedHandler struct {
-	cfg    *config.Config
-	wsfedR *repository.WSFedRepository
-	samlR  *repository.SAMLRepository
-	orgR   *repository.OrgRepository
-	userR  *repository.UserRepository
-	store  *session.Store
+	commercial capability.Policy
+	cfg        *config.Config
+	wsfedR     *repository.WSFedRepository
+	samlR      *repository.SAMLRepository
+	orgR       *repository.OrgRepository
+	userR      *repository.UserRepository
+	store      *session.Store
 }
 
 func NewWSFedHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient) *WSFedHandler {
@@ -45,6 +47,19 @@ func NewWSFedHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.Universal
 		userR:  repository.NewUserRepository(pool),
 		store:  session.NewStore(rdb),
 	}
+}
+
+func (h *WSFedHandler) WithCommercialPolicy(policy capability.Policy) *WSFedHandler {
+	h.commercial = policy
+	return h
+}
+
+func (h *WSFedHandler) admitWSFedSignIn(c echo.Context) error {
+	if h.commercial.Evaluate(capability.WSFedIssue()).Permitted {
+		return nil
+	}
+	c.Response().Header().Set("Cache-Control", "no-store")
+	return echo.NewHTTPError(http.StatusServiceUnavailable, "WS-Federation sign-in is temporarily unavailable")
 }
 
 // ── Public endpoints ─────────────────────────────────────────────────────────
@@ -148,6 +163,9 @@ func (h *WSFedHandler) Endpoint(c echo.Context) error {
 	// Check existing SSO session.
 	cookie, cookieErr := c.Cookie("clavex_sso")
 	if cookieErr != nil || cookie.Value == "" {
+		if err := h.admitWSFedSignIn(c); err != nil {
+			return err
+		}
 		// No session — redirect to OIDC login, then back to this WS-Fed endpoint.
 		issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
 		loginURL := issuer + "/auth?response_type=code&client_id=wsfed-internal" +
@@ -172,6 +190,10 @@ func (h *WSFedHandler) Endpoint(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "user not found or inactive")
 	}
 
+	if err := h.admitWSFedSignIn(c); err != nil {
+		return err
+	}
+
 	// Load org's SAML signing key (reused for WS-Fed).
 	cert, key, err := loadSAMLCert(ctx, h.samlR, h.orgR, h.cfg, orgSlug, org.ID)
 	if err != nil {
@@ -187,6 +209,9 @@ func (h *WSFedHandler) Endpoint(c echo.Context) error {
 	}
 
 	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
+	if err := h.admitWSFedSignIn(c); err != nil {
+		return err
+	}
 	ar, err := wsfed.IssueAssertion(&wsfed.KeyStore{PrivateKey: key, Certificate: cert},
 		wsfed.TokenParams{
 			Issuer:               issuer,
@@ -296,6 +321,9 @@ func (h *WSFedHandler) CreateRP(c echo.Context) error {
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
 	}
+	if !h.commercial.Evaluate(capability.WSFedConfigure()).Permitted {
+		return commercialRequired("ws_federation")
+	}
 	rp, err := h.wsfedR.Create(c.Request().Context(), repository.CreateWSFedRPParams{
 		OrgID:                orgID,
 		Name:                 req.Name,
@@ -335,6 +363,12 @@ func (h *WSFedHandler) UpdateRP(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if _, err := h.wsfedR.GetByID(c.Request().Context(), orgID, id); err != nil {
+		return echo.ErrNotFound
+	}
+	if !h.commercial.Evaluate(capability.WSFedConfigure()).Permitted {
+		return commercialRequired("ws_federation")
+	}
 	var req createWSFedRPRequest
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
@@ -350,6 +384,36 @@ func (h *WSFedHandler) UpdateRP(c echo.Context) error {
 		return echo.ErrNotFound
 	}
 	return c.JSON(http.StatusOK, rp)
+}
+
+// SetRPActive changes only the active bit. Disablement stays available even
+// when an installation can no longer add or reactivate an integration.
+func (h *WSFedHandler) SetRPActive(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
+	id, err := uuidParam(c, "rp_id")
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Active *bool `json:"is_active"`
+	}
+	if err := swedenDecode(c, &req); err != nil || req.Active == nil {
+		return echo.ErrBadRequest
+	}
+	ctx := c.Request().Context()
+	if _, err := h.wsfedR.GetByID(ctx, orgID, id); err != nil {
+		return echo.ErrNotFound
+	}
+	if *req.Active && !h.commercial.Evaluate(capability.WSFedConfigure()).Permitted {
+		return commercialRequired("ws_federation")
+	}
+	if err := h.wsfedR.SetActive(ctx, orgID, id, *req.Active); err != nil {
+		return echo.ErrNotFound
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (h *WSFedHandler) DeleteRP(c echo.Context) error {

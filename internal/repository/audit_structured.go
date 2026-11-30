@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/audit"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -290,21 +292,25 @@ func (r *AuditRepository) ExportAll(ctx context.Context, f AuditFilter, emit fun
 
 // AuditSink mirrors the audit_sinks row.
 type AuditSink struct {
-	ID             uuid.UUID              `json:"id"`
-	OrgID          uuid.UUID              `json:"org_id"`
-	Name           string                 `json:"name"`
-	SinkType       string                 `json:"sink_type"`
-	IsActive       bool                   `json:"is_active"`
-	Config         map[string]interface{} `json:"config"`
-	FilterActions  []string               `json:"filter_actions,omitempty"`
-	FilterStatuses []string               `json:"filter_statuses,omitempty"`
-	LastSuccessAt  *time.Time             `json:"last_success_at,omitempty"`
-	LastErrorAt    *time.Time             `json:"last_error_at,omitempty"`
-	LastErrorMsg   *string                `json:"last_error_msg,omitempty"`
-	SuccessCount   int64                  `json:"success_count"`
-	FailureCount   int64                  `json:"failure_count"`
-	CreatedAt      time.Time              `json:"created_at"`
-	UpdatedAt      time.Time              `json:"updated_at"`
+	NativeAuthorizedAt       *time.Time             `json:"native_authorized_at,omitempty"`
+	NativeDeliveryMode       string                 `json:"native_delivery_mode,omitempty"`
+	NativeEntitled           bool                   `json:"native_entitled"`
+	NativeEntitlementExpired bool                   `json:"native_entitlement_expired"`
+	ID                       uuid.UUID              `json:"id"`
+	OrgID                    uuid.UUID              `json:"org_id"`
+	Name                     string                 `json:"name"`
+	SinkType                 string                 `json:"sink_type"`
+	IsActive                 bool                   `json:"is_active"`
+	Config                   map[string]interface{} `json:"config"`
+	FilterActions            []string               `json:"filter_actions,omitempty"`
+	FilterStatuses           []string               `json:"filter_statuses,omitempty"`
+	LastSuccessAt            *time.Time             `json:"last_success_at,omitempty"`
+	LastErrorAt              *time.Time             `json:"last_error_at,omitempty"`
+	LastErrorMsg             *string                `json:"last_error_msg,omitempty"`
+	SuccessCount             int64                  `json:"success_count"`
+	FailureCount             int64                  `json:"failure_count"`
+	CreatedAt                time.Time              `json:"created_at"`
+	UpdatedAt                time.Time              `json:"updated_at"`
 }
 
 // CreateSink inserts a new sink definition.
@@ -315,11 +321,11 @@ func (r *AuditRepository) CreateSink(ctx context.Context, s *AuditSink) error {
 	}
 	s.ID = uuid.New()
 	return r.pool.QueryRow(ctx, `
-		INSERT INTO audit_sinks (id, org_id, name, sink_type, is_active, config, filter_actions, filter_statuses)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+		INSERT INTO audit_sinks (id, org_id, name, sink_type, is_active, config, filter_actions, filter_statuses, native_authorized_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		RETURNING created_at, updated_at`,
 		s.ID, s.OrgID, s.Name, s.SinkType, s.IsActive,
-		cfgJSON, s.FilterActions, s.FilterStatuses,
+		cfgJSON, s.FilterActions, s.FilterStatuses, s.NativeAuthorizedAt,
 	).Scan(&s.CreatedAt, &s.UpdatedAt)
 }
 
@@ -328,7 +334,7 @@ func (r *AuditRepository) ListSinks(ctx context.Context, orgID uuid.UUID) ([]*Au
 	rows, err := r.pool.Query(ctx, `
 		SELECT id,org_id,name,sink_type,is_active,config,filter_actions,filter_statuses,
 		       last_success_at,last_error_at,last_error_msg,
-		       success_count,failure_count,created_at,updated_at
+		       success_count,failure_count,created_at,updated_at,native_authorized_at
 		FROM audit_sinks WHERE org_id=$1 ORDER BY created_at`, orgID)
 	if err != nil {
 		return nil, err
@@ -342,7 +348,7 @@ func (r *AuditRepository) ListSinks(ctx context.Context, orgID uuid.UUID) ([]*Au
 			&s.ID, &s.OrgID, &s.Name, &s.SinkType, &s.IsActive, &cfgRaw,
 			&s.FilterActions, &s.FilterStatuses,
 			&s.LastSuccessAt, &s.LastErrorAt, &s.LastErrorMsg,
-			&s.SuccessCount, &s.FailureCount, &s.CreatedAt, &s.UpdatedAt,
+			&s.SuccessCount, &s.FailureCount, &s.CreatedAt, &s.UpdatedAt, &s.NativeAuthorizedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -359,13 +365,13 @@ func (r *AuditRepository) GetSink(ctx context.Context, orgID, sinkID uuid.UUID) 
 	err := r.pool.QueryRow(ctx, `
 		SELECT id,org_id,name,sink_type,is_active,config,filter_actions,filter_statuses,
 		       last_success_at,last_error_at,last_error_msg,
-		       success_count,failure_count,created_at,updated_at
+		       success_count,failure_count,created_at,updated_at,native_authorized_at
 		FROM audit_sinks WHERE org_id=$1 AND id=$2`, orgID, sinkID,
 	).Scan(
 		&s.ID, &s.OrgID, &s.Name, &s.SinkType, &s.IsActive, &cfgRaw,
 		&s.FilterActions, &s.FilterStatuses,
 		&s.LastSuccessAt, &s.LastErrorAt, &s.LastErrorMsg,
-		&s.SuccessCount, &s.FailureCount, &s.CreatedAt, &s.UpdatedAt,
+		&s.SuccessCount, &s.FailureCount, &s.CreatedAt, &s.UpdatedAt, &s.NativeAuthorizedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -383,12 +389,32 @@ func (r *AuditRepository) UpdateSink(ctx context.Context, s *AuditSink) error {
 	return r.pool.QueryRow(ctx, `
 		UPDATE audit_sinks
 		SET name=$3, is_active=$4, config=$5, filter_actions=$6, filter_statuses=$7,
-		    updated_at=NOW()
-		WHERE org_id=$1 AND id=$2
-		RETURNING updated_at`,
+		    native_authorized_at=COALESCE(native_authorized_at,$8), updated_at=clock_timestamp()
+		WHERE org_id=$1 AND id=$2 AND updated_at=$9
+		RETURNING updated_at,native_authorized_at`,
 		s.OrgID, s.ID, s.Name, s.IsActive, cfgJSON,
-		s.FilterActions, s.FilterStatuses,
-	).Scan(&s.UpdatedAt)
+		s.FilterActions, s.FilterStatuses, s.NativeAuthorizedAt, s.UpdatedAt,
+	).Scan(&s.UpdatedAt, &s.NativeAuthorizedAt)
+}
+
+// AuthorizeActiveNativeSink records the first licensed delivery for the exact
+// active configuration. It can't authorize a concurrently edited/disabled sink.
+func (r *AuditRepository) AuthorizeActiveNativeSink(ctx context.Context, org, id uuid.UUID, revision time.Time) (bool, error) {
+	result, err := r.pool.Exec(ctx, `UPDATE audit_sinks SET native_authorized_at=clock_timestamp()
+		WHERE org_id=$1 AND id=$2 AND updated_at=$3 AND is_active
+		AND native_authorized_at IS NULL AND sink_type IN ('splunk_hec','sentinel','elastic_ecs')`, org, id, revision)
+	return result.RowsAffected() == 1, err
+}
+
+func (r *AuditRepository) CurrentSink(ctx context.Context, org, id uuid.UUID) (audit.SinkConfig, bool, error) {
+	s, err := r.GetSink(ctx, org, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return audit.SinkConfig{}, false, nil
+	}
+	if err != nil {
+		return audit.SinkConfig{}, false, err
+	}
+	return dispatchSink(s), s.IsActive, nil
 }
 
 // DeleteSink removes a sink.
@@ -396,6 +422,12 @@ func (r *AuditRepository) DeleteSink(ctx context.Context, orgID, sinkID uuid.UUI
 	_, err := r.pool.Exec(ctx,
 		"DELETE FROM audit_sinks WHERE org_id=$1 AND id=$2", orgID, sinkID)
 	return err
+}
+
+func dispatchSink(s *AuditSink) audit.SinkConfig {
+	return audit.SinkConfig{ID: s.ID, OrgID: s.OrgID, Name: s.Name, SinkType: s.SinkType, Config: s.Config,
+		FilterActions: s.FilterActions, FilterStatuses: s.FilterStatuses,
+		NativeAuthorized: s.NativeAuthorizedAt != nil, UpdatedAt: s.UpdatedAt}
 }
 
 // ActiveSinksForOrg satisfies audit.SinkLoader.
@@ -409,15 +441,7 @@ func (r *AuditRepository) ActiveSinksForOrg(ctx context.Context, orgID uuid.UUID
 		if !s.IsActive {
 			continue
 		}
-		out = append(out, audit.SinkConfig{
-			ID:             s.ID,
-			OrgID:          s.OrgID,
-			Name:           s.Name,
-			SinkType:       s.SinkType,
-			Config:         s.Config,
-			FilterActions:  s.FilterActions,
-			FilterStatuses: s.FilterStatuses,
-		})
+		out = append(out, dispatchSink(s))
 	}
 	return out, nil
 }

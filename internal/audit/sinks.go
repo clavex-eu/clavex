@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -21,13 +23,21 @@ import (
 
 // SinkConfig mirrors the audit_sinks row.
 type SinkConfig struct {
-	ID             uuid.UUID
-	OrgID          uuid.UUID
-	Name           string
-	SinkType       string // "webhook" | "http" | "mqtt" | "kafka"
-	Config         map[string]interface{}
-	FilterActions  []string
-	FilterStatuses []string
+	ID               uuid.UUID
+	OrgID            uuid.UUID
+	Name             string
+	SinkType         string // "webhook" | "http" | "mqtt" | "kafka"
+	Config           map[string]interface{}
+	FilterActions    []string
+	FilterStatuses   []string
+	NativeAuthorized bool
+	UpdatedAt        time.Time
+}
+
+// NativeSIEM identifies the named integrations with paid configuration and
+// admission of previously authorized delivery.
+func NativeSIEM(kind string) bool {
+	return kind == "splunk_hec" || kind == "sentinel" || kind == "elastic_ecs"
 }
 
 // Sink delivers a single CloudEvents event to an external endpoint.
@@ -476,23 +486,23 @@ func (s *splunkHECSink) Send(ctx context.Context, e *Event) error {
 	_ = json.Unmarshal(e.Data, &data)
 
 	event := map[string]interface{}{
-		"specversion": e.SpecVersion,
-		"id":          e.ID,
-		"source":      e.Source,
-		"type":        e.Type,
-		"subject":     e.Subject,
-		"org_id":      e.OrgID,
-		"request_id":  e.RequestID,
-		"session_id":  e.SessionID,
-		"action":      data.Action,
-		"status":      data.Status,
-		"actor_id":    data.ActorID,
-		"actor_email": data.ActorEmail,
+		"specversion":   e.SpecVersion,
+		"id":            e.ID,
+		"source":        e.Source,
+		"type":          e.Type,
+		"subject":       e.Subject,
+		"org_id":        e.OrgID,
+		"request_id":    e.RequestID,
+		"session_id":    e.SessionID,
+		"action":        data.Action,
+		"status":        data.Status,
+		"actor_id":      data.ActorID,
+		"actor_email":   data.ActorEmail,
 		"resource_type": data.ResourceType,
-		"resource_id": data.ResourceID,
-		"ip_address":  data.IPAddress,
-		"country_code": data.CountryCode,
-		"metadata":    data.Metadata,
+		"resource_id":   data.ResourceID,
+		"ip_address":    data.IPAddress,
+		"country_code":  data.CountryCode,
+		"metadata":      data.Metadata,
 	}
 
 	envelope := map[string]interface{}{
@@ -554,7 +564,11 @@ func NewSentinelSink(config map[string]interface{}) (Sink, error) {
 	if wsID == "" {
 		return nil, fmt.Errorf("sentinel sink: workspace_id is required")
 	}
-	wsKeyB64, _ := config["workspace_key"].(string)
+	wsKeyB64 := stringOrEmpty(config["workspace_key"])
+	if wsKeyB64 == "" {
+		// Existing console templates used shared_key.
+		wsKeyB64 = stringOrEmpty(config["shared_key"])
+	}
 	if wsKeyB64 == "" {
 		return nil, fmt.Errorf("sentinel sink: workspace_key is required")
 	}
@@ -591,22 +605,22 @@ func (s *sentinelSink) Send(ctx context.Context, e *Event) error {
 	// Build an ECS-flavoured record. Sentinel auto-appends "_CL" suffix to the
 	// log type and "_s"/"_d" suffixes to field names for custom log tables.
 	record := map[string]interface{}{
-		"TimeGenerated":   e.Time.UTC().Format(time.RFC3339Nano),
-		"EventId":         e.ID,
-		"EventType":       e.Type,
-		"EventSource":     e.Source,
-		"OrgId":           e.OrgID,
-		"Action":          data.Action,
-		"Status":          data.Status,
-		"ActorId":         stringVal(data.ActorID),
-		"ActorEmail":      stringVal(data.ActorEmail),
-		"ResourceType":    stringVal(data.ResourceType),
-		"ResourceId":      stringVal(data.ResourceID),
-		"IpAddress":       stringVal(data.IPAddress),
-		"CountryCode":     stringVal(data.CountryCode),
-		"SessionId":       e.SessionID,
-		"RequestId":       e.RequestID,
-		"Subject":         e.Subject,
+		"TimeGenerated": e.Time.UTC().Format(time.RFC3339Nano),
+		"EventId":       e.ID,
+		"EventType":     e.Type,
+		"EventSource":   e.Source,
+		"OrgId":         e.OrgID,
+		"Action":        data.Action,
+		"Status":        data.Status,
+		"ActorId":       stringVal(data.ActorID),
+		"ActorEmail":    stringVal(data.ActorEmail),
+		"ResourceType":  stringVal(data.ResourceType),
+		"ResourceId":    stringVal(data.ResourceID),
+		"IpAddress":     stringVal(data.IPAddress),
+		"CountryCode":   stringVal(data.CountryCode),
+		"SessionId":     e.SessionID,
+		"RequestId":     e.RequestID,
+		"Subject":       e.Subject,
 	}
 
 	body, err := json.Marshal([]interface{}{record})
@@ -656,16 +670,18 @@ func (s *sentinelSink) Send(ctx context.Context, e *Event) error {
 //
 //	url         (required) — Elasticsearch base URL, e.g. "https://elastic.example.com"
 //	index       (required) — target index or data stream, e.g. "logs-clavex.audit-default"
+//	data_stream (optional) — use the create action instead of index (default false)
 //	api_key     (optional) — API key (recommended over username/password)
 //	username    (optional) — HTTP Basic auth username
 //	password    (optional) — HTTP Basic auth password
 type elasticECSSink struct {
-	url      string
-	index    string
-	apiKey   string
-	username string
-	password string
-	hc       *http.Client
+	dataStream bool
+	url        string
+	index      string
+	apiKey     string
+	username   string
+	password   string
+	hc         *http.Client
 }
 
 // NewElasticECSSink creates an Elasticsearch ECS sink.
@@ -678,13 +694,15 @@ func NewElasticECSSink(config map[string]interface{}) (Sink, error) {
 	if idx == "" {
 		return nil, fmt.Errorf("elastic_ecs sink: index is required")
 	}
+	dataStream, _ := config["data_stream"].(bool)
 	return &elasticECSSink{
-		url:      u,
-		index:    idx,
-		apiKey:   stringOrEmpty(config["api_key"]),
-		username: stringOrEmpty(config["username"]),
-		password: stringOrEmpty(config["password"]),
-		hc:       &http.Client{Timeout: 10 * time.Second},
+		dataStream: dataStream,
+		url:        u,
+		index:      idx,
+		apiKey:     stringOrEmpty(config["api_key"]),
+		username:   stringOrEmpty(config["username"]),
+		password:   stringOrEmpty(config["password"]),
+		hc:         &http.Client{Timeout: 10 * time.Second},
 	}, nil
 }
 
@@ -744,8 +762,12 @@ func (s *elasticECSSink) Send(ctx context.Context, e *Event) error {
 	}
 
 	// Elasticsearch Bulk API: action meta + newline + document + newline
+	action := "index"
+	if s.dataStream {
+		action = "create"
+	}
 	meta, err := json.Marshal(map[string]interface{}{
-		"index": map[string]string{"_index": s.index},
+		action: map[string]string{"_index": s.index},
 	})
 	if err != nil {
 		return fmt.Errorf("elastic_ecs sink: marshal meta: %w", err)
@@ -761,7 +783,7 @@ func (s *elasticECSSink) Send(ctx context.Context, e *Event) error {
 	buf.Write(docJSON)
 	buf.WriteByte('\n')
 
-	bulkURL := s.url + "/_bulk"
+	bulkURL := strings.TrimRight(s.url, "/") + "/_bulk"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, bulkURL, &buf)
 	if err != nil {
 		return err
@@ -783,23 +805,22 @@ func (s *elasticECSSink) Send(ctx context.Context, e *Event) error {
 		return fmt.Errorf("elastic_ecs sink: non-2xx response %d", resp.StatusCode)
 	}
 
-	// Check for per-item errors in the bulk response.
+	// A successful HTTP result can still contain a failed bulk item.
 	var bulkResp struct {
-		Errors bool `json:"errors"`
+		Errors *bool `json:"errors"`
 		Items  []map[string]struct {
-			Error *struct {
-				Reason string `json:"reason"`
-			} `json:"error,omitempty"`
+			Status int `json:"status"`
 		} `json:"items"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&bulkResp); err == nil && bulkResp.Errors {
-		for _, item := range bulkResp.Items {
-			for _, v := range item {
-				if v.Error != nil {
-					return fmt.Errorf("elastic_ecs sink: indexing error: %s", v.Error.Reason)
-				}
-			}
-		}
+	const maxBulkResponse = 64 << 10
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBulkResponse+1))
+	if err != nil || len(body) > maxBulkResponse || json.Unmarshal(body, &bulkResp) != nil ||
+		bulkResp.Errors == nil || len(bulkResp.Items) != 1 {
+		return fmt.Errorf("elastic_ecs sink: invalid bulk response")
+	}
+	item, ok := bulkResp.Items[0][action]
+	if *bulkResp.Errors || !ok || item.Status < 200 || item.Status >= 300 {
+		return fmt.Errorf("elastic_ecs sink: bulk item rejected (status %d)", item.Status)
 	}
 	return nil
 }

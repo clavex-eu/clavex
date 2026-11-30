@@ -10,6 +10,7 @@ import (
 	"time"
 
 	internaudit "github.com/clavex-eu/clavex/internal/audit"
+	"github.com/clavex-eu/clavex/internal/license"
 	"github.com/clavex-eu/clavex/internal/merkle"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
@@ -36,9 +37,10 @@ import (
 //	GET    /audit/proof                   — list Merkle checkpoints (immutability proof)
 //	POST   /audit/proof/seal              — trigger immediate sealing of pending rows
 type AuditHandlerV2 struct {
-	repo       *repository.AuditRepository
-	sealer     *merkle.Sealer          // may be nil when signing key is not configured
-	dispatcher *internaudit.Dispatcher // may be nil; required for StreamLive
+	nativeLicense func() license.State
+	repo          *repository.AuditRepository
+	sealer        *merkle.Sealer          // may be nil when signing key is not configured
+	dispatcher    *internaudit.Dispatcher // may be nil; required for StreamLive
 }
 
 func NewAuditHandlerV2(pool *pgxpool.Pool) *AuditHandlerV2 {
@@ -414,7 +416,7 @@ func (h *AuditHandlerV2) ListSinks(c echo.Context) error {
 		return err
 	}
 	for _, s := range sinks {
-		auditRedactSinkConfig(s)
+		h.publicSink(s)
 	}
 	return c.JSON(http.StatusOK, sinks)
 }
@@ -448,19 +450,32 @@ func (h *AuditHandlerV2) CreateSink(c echo.Context) error {
 	if req.IsActive != nil {
 		isActive = *req.IsActive
 	}
+	var nativeAuthorizedAt *time.Time
+	if internaudit.NativeSIEM(req.SinkType) {
+		if !paidNativeSIEM(h.nativeState()) {
+			return commercialRequired("native_siem")
+		}
+		if _, err := internaudit.BuildSink(internaudit.SinkConfig{SinkType: req.SinkType, Config: req.Config}); err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid native SIEM configuration")
+		}
+		now := time.Now()
+		nativeAuthorizedAt = &now
+	}
+
 	s := &repository.AuditSink{
-		OrgID:          orgID,
-		Name:           req.Name,
-		SinkType:       req.SinkType,
-		IsActive:       isActive,
-		Config:         req.Config,
-		FilterActions:  req.FilterActions,
-		FilterStatuses: req.FilterStatuses,
+		NativeAuthorizedAt: nativeAuthorizedAt,
+		OrgID:              orgID,
+		Name:               req.Name,
+		SinkType:           req.SinkType,
+		IsActive:           isActive,
+		Config:             req.Config,
+		FilterActions:      req.FilterActions,
+		FilterStatuses:     req.FilterStatuses,
 	}
 	if err := h.repo.CreateSink(c.Request().Context(), s); err != nil {
 		return err
 	}
-	auditRedactSinkConfig(s)
+	h.publicSink(s)
 	return c.JSON(http.StatusCreated, s)
 }
 
@@ -480,7 +495,7 @@ func (h *AuditHandlerV2) GetSink(c echo.Context) error {
 		}
 		return err
 	}
-	auditRedactSinkConfig(s)
+	h.publicSink(s)
 	return c.JSON(http.StatusOK, s)
 }
 
@@ -501,12 +516,28 @@ func (h *AuditHandlerV2) UpdateSink(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
+	proposed := nativeConfigAfterPatch(s, req.Config)
+	if internaudit.NativeSIEM(s.SinkType) {
+		if req.SinkType != "" && req.SinkType != s.SinkType {
+			return echo.NewHTTPError(http.StatusBadRequest, "sink type is immutable")
+		}
+		expansion := nativeAdministrativeExpansion(s, req, proposed)
+		if paidNativeSIEM(h.nativeState()) {
+			now := time.Now()
+			s.NativeAuthorizedAt = &now
+		} else if expansion {
+			return commercialRequired("native_siem")
+		}
+		if req.Config != nil {
+			if _, err := internaudit.BuildSink(internaudit.SinkConfig{SinkType: s.SinkType, Config: proposed}); err != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "invalid native SIEM configuration")
+			}
+		}
+	}
 	if req.Name != "" {
 		s.Name = req.Name
 	}
-	if req.Config != nil {
-		auditMergeSinkConfig(s.Config, req.Config)
-	}
+	s.Config = proposed
 	if req.IsActive != nil {
 		s.IsActive = *req.IsActive
 	}
@@ -517,9 +548,12 @@ func (h *AuditHandlerV2) UpdateSink(c echo.Context) error {
 		s.FilterStatuses = req.FilterStatuses
 	}
 	if err := h.repo.UpdateSink(c.Request().Context(), s); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.ErrConflict
+		}
 		return err
 	}
-	auditRedactSinkConfig(s)
+	h.publicSink(s)
 	return c.JSON(http.StatusOK, s)
 }
 
@@ -548,6 +582,15 @@ func (h *AuditHandlerV2) TestSink(c echo.Context) error {
 	s, err := h.repo.GetSink(c.Request().Context(), orgID, sinkID)
 	if err != nil {
 		return err
+	}
+
+	if internaudit.NativeSIEM(s.SinkType) {
+		if !s.IsActive {
+			return echo.NewHTTPError(http.StatusConflict, "native SIEM sink is disabled")
+		}
+		if s.NativeAuthorizedAt == nil && !paidNativeSIEM(h.nativeState()) {
+			return commercialRequired("native_siem")
+		}
 	}
 
 	testEvt := auditBuildTestEvent(orgID, s)
@@ -812,7 +855,7 @@ func (h *AuditHandlerV2) LatestProofBySlug(c echo.Context) error {
 }
 
 var auditSecretKeys = map[string]bool{
-	"secret": true, "password": true, "token": true, "workspace_key": true, "api_key": true,
+	"secret": true, "password": true, "token": true, "workspace_key": true, "shared_key": true, "api_key": true,
 }
 
 func auditRedactSinkConfig(s *repository.AuditSink) {

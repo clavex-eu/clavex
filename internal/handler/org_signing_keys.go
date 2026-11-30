@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/audit"
+	"github.com/clavex-eu/clavex/internal/capability"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -29,10 +30,11 @@ import (
 
 // OrgSigningKeyHandler manages per-org RSA signing keys.
 type OrgSigningKeyHandler struct {
-	auditor *audit.Emitter
-	signers *oidc.OrgSignerCache
-	keyRepo *repository.SigningKeyRepository
-	orgRepo *repository.OrgRepository
+	commercial capability.Policy
+	auditor    *audit.Emitter
+	signers    *oidc.OrgSignerCache
+	keyRepo    *repository.SigningKeyRepository
+	orgRepo    *repository.OrgRepository
 }
 
 // NewOrgSigningKeyHandler creates the handler.
@@ -43,6 +45,11 @@ func NewOrgSigningKeyHandler(pool *pgxpool.Pool, signers *oidc.OrgSignerCache, e
 		keyRepo: repository.NewSigningKeyRepository(pool),
 		orgRepo: repository.NewOrgRepository(pool),
 	}
+}
+
+func (h *OrgSigningKeyHandler) WithCommercialPolicy(policy capability.Policy) *OrgSigningKeyHandler {
+	h.commercial = policy
+	return h
 }
 
 // signingKeyInfo is the read model returned by GET and PUT.
@@ -119,6 +126,10 @@ func (h *OrgSigningKeyHandler) Upsert(c echo.Context) error {
 	if req.Action == "import" && req.PEM == "" && req.JWK == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "import requires PEM or JWK")
 	}
+	if (req.PEM != "" || req.JWK != "") && !h.commercial.Evaluate(capability.BYOKImportReplace()).Permitted {
+		return commercialRequired("byok")
+	}
+
 	var kid string
 
 	switch {

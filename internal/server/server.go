@@ -100,6 +100,10 @@ func (s *Server) WithLicense(c *license.Checker) *Server {
 
 // New wires up all routes and middleware and returns a ready-to-start Server.
 func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys oidc.Signer, orgSigners ...*oidc.OrgSignerCache) *Server {
+	return newServer(cfg, pool, rdb, keys, nil, orgSigners...)
+}
+
+func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys oidc.Signer, currentLicense func() license.State, orgSigners ...*oidc.OrgSignerCache) *Server {
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -109,6 +113,15 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 	// (e.g. the license Checker, wired via WithLicense) reads it lazily through
 	// this pointer, which is non-nil by the time any request is served.
 	var srvRef *Server
+	if currentLicense == nil {
+		currentLicense = func() license.State {
+			if srvRef == nil || srvRef.licenseChecker == nil {
+				return license.State{Tier: "community"}
+			}
+			return srvRef.licenseChecker.State()
+		}
+	}
+	commercial := capability.New(currentLicense)
 	var tenantKeyRotationH *handler.KeyRotationHandler
 
 	// ── Trusted-proxy IP extraction ───────────────────────────────────────────
@@ -232,7 +245,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 		Key:       keys.PrivateKey(),
 		KID:       keys.KID(),
 	})
-	auditH := handler.NewAuditHandlerV2WithSealer(pool, merkleSealer)
+	auditH := handler.NewAuditHandlerV2WithSealer(pool, merkleSealer).WithNativeSIEM(currentLicense)
 	streamH := handler.NewStreamHandler(pool, cfg)
 	branding := handler.NewBrandingHandler(pool)
 	sessions := handler.NewSessionHandler(pool)
@@ -1082,12 +1095,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 		orgScoped.DELETE("/ip-allowlist/:entry_id", ipAllowlist.Delete, middleware.RequireResourcePermission("security"))
 
 		// Custom domains (SaaS Enterprise — CNAME + Let's Encrypt / Traefik)
-		customDomainH := handler.NewCustomDomainHandler(pool, enc, capability.New(func() license.State {
-			if srvRef == nil || srvRef.licenseChecker == nil {
-				return license.State{Tier: "community"}
-			}
-			return srvRef.licenseChecker.State()
-		})).WithRuntime(cfg, invalidateCustomDomain)
+		customDomainH := handler.NewCustomDomainHandler(pool, enc, commercial).WithRuntime(cfg, invalidateCustomDomain)
 		orgScoped.GET("/custom-domains", customDomainH.List, middleware.RequireResourcePermission("security"))
 		orgScoped.POST("/custom-domains", customDomainH.Create, middleware.RequireResourcePermission("security"))
 		orgScoped.DELETE("/custom-domains/:domain_id", customDomainH.Delete, middleware.RequireResourcePermission("security"))
@@ -1668,7 +1676,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 		// Avoid putting a typed nil into the rotator interface.
 		if tenantRSA != nil {
 			keyRotationH.WithOrgRotators(tenantRSA, nil)
-			orgKeyH := handler.NewOrgSigningKeyHandler(pool, tenantRSA, audit.NewEmitter(cfg.Auth.IssuerBase, repository.NewAuditRepository(pool)))
+			orgKeyH := handler.NewOrgSigningKeyHandler(pool, tenantRSA, audit.NewEmitter(cfg.Auth.IssuerBase, repository.NewAuditRepository(pool))).WithCommercialPolicy(commercial)
 			orgKeys := orgScoped.Group("/signing-key", middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
 			orgKeys.GET("", orgKeyH.Get)
 			orgKeys.PUT("", orgKeyH.Upsert)
@@ -1699,12 +1707,13 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 		fgaG.POST("/templates/:template_id/import", fgaH.ImportTemplate)
 
 		// ── WS-Federation relying party management ────────────────────────────
-		wsfedH := handler.NewWSFedHandler(cfg, pool, rdb)
+		wsfedH := handler.NewWSFedHandler(cfg, pool, rdb).WithCommercialPolicy(commercial)
 		wsfedRPs := orgScoped.Group("/wsfed/relying-parties", middleware.RequireResourcePermission("identity_providers"))
 		wsfedRPs.GET("", wsfedH.ListRPs)
 		wsfedRPs.POST("", wsfedH.CreateRP)
 		wsfedRPs.GET("/:rp_id", wsfedH.GetRP)
 		wsfedRPs.PUT("/:rp_id", wsfedH.UpdateRP)
+		wsfedRPs.PATCH("/:rp_id/status", wsfedH.SetRPActive)
 		wsfedRPs.DELETE("/:rp_id", wsfedH.DeleteRP)
 
 		// ── EUDIW Trust Anchor admin API ──────────────────────────────────────
@@ -1911,7 +1920,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 	// ── WS-Federation passive requestor endpoints (public, per-tenant) ────────
 	// Used by SharePoint, legacy Windows applications and other WS-Fed consumers.
 	// Both GET (initial redirect) and POST (form POST response) must be handled.
-	wsfedPublicH := handler.NewWSFedHandler(cfg, pool, rdb)
+	wsfedPublicH := handler.NewWSFedHandler(cfg, pool, rdb).WithCommercialPolicy(commercial)
 	tenant.GET("/wsfed", wsfedPublicH.Endpoint)
 	tenant.POST("/wsfed", wsfedPublicH.Endpoint)
 	tenant.GET("/wsfed/metadata", wsfedPublicH.FederationMetadata)
@@ -2003,7 +2012,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 
 	// ── Audit fan-out pipeline ────────────────────────────────────────────────
 	auditRepo := repository.NewAuditRepository(pool)
-	dispatcher := audit.NewDispatcher(auditRepo, auditRepo)
+	dispatcher := audit.NewDispatcher(auditRepo, auditRepo).WithNativeSIEM(auditRepo, func() bool {
+		return commercial.Evaluate(capability.NativeSIEMConfigure()).Permitted
+	})
 	repository.SetDispatcher(dispatcher)
 	// Attach dispatcher to the audit handler so StreamLive can subscribe.
 	auditH.WithDispatcher(dispatcher)
