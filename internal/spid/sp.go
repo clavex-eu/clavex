@@ -58,6 +58,7 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+	_ "github.com/clavex-eu/clavex/internal/samloaep" // Fixed init-time XML Encryption profile for this reader.
 	crewsaml "github.com/crewjam/saml"
 	"github.com/google/uuid"
 	dsig "github.com/russellhaering/goxmldsig"
