@@ -1337,6 +1337,119 @@
             "type": "boolean"
           }
         }
+      },
+      "DirectionalTrustPolicy": {
+        "type": "object",
+        "required": [
+          "allowed_client_ids",
+          "allowed_scopes",
+          "max_token_ttl",
+          "require_mfa",
+          "is_active"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "allowed_client_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_token_ttl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "require_mfa": {
+            "type": "boolean"
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DirectionalTrustRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "source_org_id",
+          "target_org_id",
+          "revision",
+          "is_active"
+        ],
+        "properties": {
+          "allowed_client_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "max_token_ttl": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "require_mfa": {
+            "type": "boolean"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_org_slug": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -25307,6 +25420,65 @@
             }
           }
         }
+      },
+      "get": {
+        "operationId": "getIssuedFederationTrustMark",
+        "summary": "Retrieve an issued Trust Mark",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "description": "Returns a current previously issued mark for the selected type and subject.",
+        "parameters": [
+          {
+            "name": "org_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "trust_mark_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "sub",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "400": {
+            "description": "Malformed query"
+          },
+          "404": {
+            "description": "Active mark not found"
+          },
+          "500": {
+            "description": "Storage unavailable"
+          },
+          "200": {
+            "description": "Active issued Trust Mark",
+            "content": {
+              "application/trust-mark+jwt": {
+                "schema": {
+                  "type": "string",
+                  "format": "jwt"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/{org_slug}/federation/trust-mark/list": {
@@ -25463,6 +25635,66 @@
           "internal/server/server.go",
           "internal/federation/handler.go"
         ]
+      },
+      "post": {
+        "operationId": "getSignedFederationTrustMarkStatus",
+        "summary": "Read the signed status of an issued Trust Mark",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "description": "Status is bound to the exact submitted Trust Mark JWT. The issuer reports active, expired, revoked or invalid.",
+        "parameters": [
+          {
+            "name": "org_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "trust_mark"
+                ],
+                "properties": {
+                  "trust_mark": {
+                    "type": "string",
+                    "format": "jwt"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid status request"
+          },
+          "404": {
+            "description": "Trust Anchor profile unavailable"
+          },
+          "500": {
+            "description": "Storage or signing unavailable"
+          },
+          "200": {
+            "description": "Signed Trust Mark status",
+            "content": {
+              "application/trust-mark-status-response+jwt": {
+                "schema": {
+                  "type": "string",
+                  "format": "jwt"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/{org_slug}/.well-known/openid-federation": {
@@ -25529,12 +25761,12 @@
     },
     "/{org_slug}/federation/register": {
       "post": {
-        "operationId": "federationExplicitRegistration",
-        "summary": "federationExplicitRegistration",
-        "description": "Public tenant federation endpoint; management credentials are not required. Requires federation.enabled, active tenant and configured tenant trust anchors (503 when absent). Accepts RP entity-statement JWS (raw application/entity-statement+jwt or application/jose, limited reader 512 KiB) or form entity_statement. Tenant resolver verifies RP signature, configured trust chain, RP metadata and policies before an org-bound upsert. Returns registered client metadata, no generated client secret. This uses OpenID Federation trust, never a SPIFFE bundle or implicit spiffe_jwt/spiffe_x509 registration.",
+        "operationId": "registerFederationRelyingParty",
+        "summary": "Register a federated OIDC relying party",
         "tags": [
-          "Federation contracts"
+          "OpenID Federation"
         ],
+        "description": "The signed request and resolved trust chain must admit the client to the configured OP federation. The response is a signed entity statement with registered metadata.",
         "parameters": [
           {
             "name": "org_slug",
@@ -25546,128 +25778,55 @@
           }
         ],
         "security": [],
-        "responses": {
-          "201": {
-            "description": "Requires federation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "client_id": {
-                      "type": "string"
-                    },
-                    "client_name": {
-                      "type": "string"
-                    },
-                    "redirect_uris": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "post_logout_redirect_uris": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "grant_types": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "response_types": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    },
-                    "token_endpoint_auth_method": {
-                      "type": "string"
-                    },
-                    "federation_type": {
-                      "const": "explicit",
-                      "type": "string"
-                    },
-                    "entity_id": {
-                      "type": "string"
-                    },
-                    "client_id_issued_at": {
-                      "type": "integer"
-                    },
-                    "jwks_uri": {
-                      "type": "string"
-                    },
-                    "jwks": {
-                      "type": "object"
-                    },
-                    "scope": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or OAuth/federation request"
-          },
-          "404": {
-            "description": "Feature/tenant/entity absent"
-          },
-          "500": {
-            "description": "Repository/signing unavailable"
-          },
-          "503": {
-            "description": "No configured trust anchors"
-          }
-        },
-        "x-clavex-route-registration": {
-          "mounted_group": "tenant",
-          "group_chain": [
-            {
-              "name": "tenant",
-              "path": "/:org_slug",
-              "parent": "e",
-              "middleware": [
-                "middleware.HTMLPageCSP()"
-              ]
-            }
-          ],
-          "route_middleware": [],
-          "handler_expression": "fedH.Register",
-          "source_line": 564
-        },
-        "x-clavex-source-contract": [
-          "internal/server/server.go",
-          "internal/federation/handler.go"
-        ],
         "requestBody": {
           "required": true,
           "content": {
             "application/entity-statement+jwt": {
               "schema": {
-                "type": "string"
+                "type": "string",
+                "format": "jwt"
               }
             },
             "application/jose": {
               "schema": {
-                "type": "string"
+                "type": "string",
+                "format": "jwt"
               }
             },
-            "application/x-www-form-urlencoded": {
+            "application/trust-chain+json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "entity_statement": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "entity_statement"
-                ]
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 10,
+                "items": {
+                  "type": "string",
+                  "format": "jwt"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Invalid request or untrusted registration"
+          },
+          "404": {
+            "description": "Federation profile or organization unavailable"
+          },
+          "500": {
+            "description": "Failed to store or sign the registration"
+          },
+          "503": {
+            "description": "Federation trust anchors are unavailable"
+          },
+          "200": {
+            "description": "Signed explicit registration response",
+            "content": {
+              "application/explicit-registration-response+jwt": {
+                "schema": {
+                  "type": "string",
+                  "format": "jwt"
+                }
               }
             }
           }
@@ -27018,6 +27177,173 @@
           "internal/middleware/middleware.go",
           "internal/middleware/csrf.go"
         ]
+      },
+      "get": {
+        "operationId": "getDirectionalTrust",
+        "summary": "Read a directional trust",
+        "tags": [
+          "Cross-Org Trusts"
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "trust_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "description": "The organization in the path is the trust source. This policy supplies only the legacy directional token exchange.",
+        "responses": {
+          "200": {
+            "description": "Stored trust and revision",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted trust revision"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionalTrustRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "404": {
+            "description": "Trust unavailable in this organization"
+          },
+          "503": {
+            "description": "Storage unavailable"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateDirectionalTrust",
+        "summary": "Replace a directional trust policy",
+        "tags": [
+          "Cross-Org Trusts"
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "trust_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Quoted current positive trust revision"
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "description": "The organization in the path is the trust source. This policy supplies only the legacy directional token exchange.",
+        "responses": {
+          "200": {
+            "description": "Stored trust and revision",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted trust revision"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectionalTrustRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "404": {
+            "description": "Trust unavailable in this organization"
+          },
+          "503": {
+            "description": "Storage unavailable"
+          },
+          "412": {
+            "description": "Trust revision changed"
+          },
+          "428": {
+            "description": "Missing If-Match"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectionalTrustPolicy"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/organizations/{org_id}/jwt-bearer-trusted-issuers": {
