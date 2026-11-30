@@ -1,0 +1,15 @@
+Clavex runtime base component notices
+
+Clavex application terms remain in LICENSE and FEATURES.md. The standard
+license texts in os-licenses apply to base OS components, not to Clavex's
+commercial licensing model. Nginx/module copyright notices remain under
+/usr/share/licenses. OS_PACKAGES.txt preserves the exact authenticated Alpine
+package records, including license labels, origin and aports source commit.
+For the source recipes and referenced upstream source/patches for each package,
+use its c: commit at https://gitlab.alpinelinux.org/alpine/aports/-/tree/<commit> .
+
+Package license labels are an inventory, not a legal conclusion about an OR
+license choice, runtime exception, or fulfillment of corresponding-source
+obligations. Distribution owners must verify the chosen source-delivery method
+for the exact binaries before publishing; this file is not a written source
+offer or a claim that a source bundle has been supplied.
