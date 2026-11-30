@@ -30,9 +30,9 @@ func TestPublicDirectionalTrustHistory(t *testing.T) {
 	require.NoError(t, err)
 	defer pool.Exec(t.Context(), "DELETE FROM identity.organizations WHERE id IN ($1,$2)", source.ID, target.ID)
 	clientRepo := NewClientRepository(pool)
-	client, _, err := clientRepo.Create(t.Context(), target.ID, "Fixture target client", "",
-		[]string{"https://rp.example.invalid/callback"}, []string{"authorization_code"},
-		[]string{"code"}, []string{"openid"}, nil, true)
+	client, _, err := clientRepo.Create(t.Context(), target.ID, "", "Fixture target client",
+		[]string{"https://rp.example.invalid/callback"}, nil, []string{"authorization_code"},
+		[]string{"code"}, nil, true)
 	require.NoError(t, err)
 	repo := NewCrossOrgTrustRepository(pool)
 	out, err := repo.CreateWithStatus(t.Context(), source.ID, target.ID,
