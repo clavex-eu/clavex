@@ -9,12 +9,15 @@ import (
 	"os"
 	"testing"
 
+	"github.com/clavex-eu/clavex/internal/capability"
+	"github.com/clavex-eu/clavex/internal/license"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
+	"time"
 )
 
 // ── DB-backed Verify ──────────────────────────────────────────────────────────
@@ -69,7 +72,10 @@ func TestVerify_CNAMEMatchActivates(t *testing.T) {
 	dom, err := repo.Create(ctx, org.ID, "auth-"+uuid.NewString()+".acme.test")
 	require.NoError(t, err)
 
-	h := NewCustomDomainHandler(pool, nil)
+	// Typed post-verification state for handler logic, not official-key acceptance.
+	h := NewCustomDomainHandler(pool, nil, capability.New(func() license.State {
+		return license.State{Tier: "business", Valid: true, LicenseExpiresAt: time.Now().Add(time.Hour)}
+	}))
 	h.cnameTarget = "ingress.cloud.clavex.eu"
 	h.resolver = fakeResolver{cname: "ingress.cloud.clavex.eu."}
 
@@ -90,7 +96,10 @@ func TestVerify_CNAMEMismatchFails(t *testing.T) {
 	dom, err := repo.Create(ctx, org.ID, "auth-"+uuid.NewString()+".acme.test")
 	require.NoError(t, err)
 
-	h := NewCustomDomainHandler(pool, nil)
+	// Typed post-verification state for handler logic, not official-key acceptance.
+	h := NewCustomDomainHandler(pool, nil, capability.New(func() license.State {
+		return license.State{Tier: "business", Valid: true, LicenseExpiresAt: time.Now().Add(time.Hour)}
+	}))
 	h.cnameTarget = "ingress.cloud.clavex.eu"
 	h.resolver = fakeResolver{err: errors.New("no such host")}
 

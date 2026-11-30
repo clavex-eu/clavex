@@ -250,38 +250,13 @@ func main() {
 	}
 
 	// ── License ────────────────────────────────────────────────────────────────────
-	// Priority: 1) config file  2) DB (uploaded via admin frontend)  3) community.
-	var lic *license.License
+	// PostgreSQL is authoritative; files are explicit operator bootstrap inputs.
 	if cfg.License.KeyFile != "" {
-		var lerr error
-		lic, lerr = license.ParseLicenseFile(cfg.License.KeyFile)
-		if lerr != nil {
-			log.Warn().Err(lerr).Str("path", cfg.License.KeyFile).
-				Msg("license: parse failed — running in community mode")
-		} else {
-			log.Info().Str("tier", lic.Tier).Int("org_limit", lic.OrgLimit).
-				Time("expires", lic.ExpiresAt).Msg("license loaded from file")
-		}
+		log.Warn().Msg("license: configured file is not imported at startup; use authorized explicit bootstrap")
 	}
-	var licRawToken string
-	if lic == nil {
-		// Try the token persisted via the admin frontend (migration 000135).
-		dbLic, rawToken, dbErr := license.LoadFromDB(workerCtx, dbMgr.Pool)
-		if dbErr != nil {
-			log.Warn().Err(dbErr).Msg("license: DB load failed — running in community mode")
-		} else if dbLic != nil {
-			lic = dbLic
-			licRawToken = rawToken
-			log.Info().Str("tier", lic.Tier).Int("org_limit", lic.OrgLimit).
-				Time("expires", lic.ExpiresAt).Msg("license loaded from DB")
-		}
-	}
-	licChecker := license.NewChecker(dbMgr.Pool, lic, cfg.License.EnforceInstallationBinding)
-	if licRawToken != "" {
-		_ = licChecker.Reload(workerCtx, licRawToken)
-	}
-	// Log the installation binding id so the operator can supply it to the
-	// licensor when purchasing/renewing a license.
+	licChecker := license.NewChecker(dbMgr.Pool, nil, cfg.License.EnforceInstallationBinding)
+	// Retain the existing installation binding identifier diagnostic.
+
 	if bid, bErr := license.LicenseBindingID(workerCtx, dbMgr.Pool); bErr == nil {
 		log.Info().Str("installation_id", bid).
 			Msg("license: installation binding id — provide this when purchasing a license")

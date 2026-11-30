@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/clavex-eu/clavex/internal/license"
@@ -49,17 +50,7 @@ func (h *LicenseHandler) Upload(c echo.Context) error {
 
 	ctx := c.Request().Context()
 	if err := h.checker.Reload(ctx, req.Token); err != nil {
-		return c.JSON(http.StatusUnprocessableEntity, map[string]string{
-			"error": err.Error(),
-		})
-	}
-
-	// Persist so the license survives pod restarts.
-	if h.pool != nil {
-		if err := license.PersistToken(ctx, h.pool, req.Token); err != nil {
-			c.Logger().Errorf("license: persist token to DB: %v", err)
-			// Non-fatal — the in-memory reload already succeeded.
-		}
+		return licenseMutationError(c, err)
 	}
 
 	return c.JSON(http.StatusOK, h.checker.State())
@@ -84,4 +75,35 @@ func (h *LicenseHandler) InstallationID(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to read installation ID")
 	}
 	return c.JSON(http.StatusOK, map[string]string{"installation_id": id})
+}
+
+// Bootstrap requires the same mounted superadmin authorization as upload.
+func (h *LicenseHandler) Bootstrap(c echo.Context) error {
+	var req struct {
+		Token     string `json:"token"`
+		Community bool   `json:"community"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid license request")
+	}
+	if err := h.checker.Bootstrap(c.Request().Context(), req.Token, req.Community); err != nil {
+		return licenseMutationError(c, err)
+	}
+	return c.JSON(http.StatusOK, h.checker.State())
+}
+func (h *LicenseHandler) Clear(c echo.Context) error {
+	if err := h.checker.Clear(c.Request().Context()); err != nil {
+		return licenseMutationError(c, err)
+	}
+	return c.JSON(http.StatusOK, h.checker.State())
+}
+func licenseMutationError(c echo.Context, err error) error {
+	switch {
+	case errors.Is(err, license.ErrInvalidToken), errors.Is(err, license.ErrBindingMismatch):
+		return c.JSON(http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+	case errors.Is(err, license.ErrConflict):
+		return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+	default:
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "license authority unavailable or commit outcome unconfirmed"})
+	}
 }

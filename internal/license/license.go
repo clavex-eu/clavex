@@ -23,14 +23,19 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog/log"
 )
@@ -74,6 +79,53 @@ type licenseClaims struct {
 	Plan     string `json:"plan"`
 }
 
+// UnmarshalJSON preserves the existing NumericDate representations, including
+// numeric strings, but rejects overflow before jwt.NumericDate converts float64
+// seconds to int64. No additional claim is made mandatory here.
+func (c *licenseClaims) UnmarshalJSON(data []byte) error {
+	var dates struct {
+		Exp json.RawMessage `json:"exp"`
+		Nbf json.RawMessage `json:"nbf"`
+		Iat json.RawMessage `json:"iat"`
+	}
+	if err := json.Unmarshal(data, &dates); err != nil {
+		return err
+	}
+	for _, raw := range []json.RawMessage{dates.Exp, dates.Nbf, dates.Iat} {
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		var number json.Number
+		if err := json.Unmarshal(raw, &number); err != nil {
+			return fmt.Errorf("license: invalid numeric date")
+		}
+		seconds, err := number.Float64()
+		if err != nil || math.IsInf(seconds, 0) || math.IsNaN(seconds) || seconds >= float64(math.MaxInt64) || seconds <= float64(math.MinInt64) {
+			return fmt.Errorf("license: numeric date outside supported range")
+		}
+		// time.Unix adds its internal epoch offset. Near int64's upper limit
+		// that can wrap a future timestamp into the past even after float-to-int
+		// conversion succeeded. Reject representations whose ordering flips.
+		whole := int64(seconds)
+		represented := time.Unix(whole, 0)
+		epoch := time.Unix(0, 0)
+		if (whole > 0 && !represented.After(epoch)) || (whole < 0 && !represented.Before(epoch)) {
+			return fmt.Errorf("license: numeric date outside supported time range")
+		}
+	}
+	type plainClaims licenseClaims
+	return json.Unmarshal(data, (*plainClaims)(c))
+}
+
+// Validate augments the JWT library's default exp/nbf checks. It is also used
+// for isolated post-signature claim tests; it never authenticates a signature.
+func (c licenseClaims) Validate() error {
+	if c.ExpiresAt == nil {
+		return fmt.Errorf("license: expiration claim is required")
+	}
+	return nil
+}
+
 // ParseLicenseFile reads and verifies a license JWT from path.
 // Returns nil, nil when path is empty (community edition).
 func ParseLicenseFile(path string) (*License, error) {
@@ -112,16 +164,22 @@ func ParseLicenseToken(tokenStr string) (*License, error) {
 		return nil, fmt.Errorf("license: token not valid")
 	}
 
-	sub, _ := c.GetSubject()
-	exp, _ := c.GetExpirationTime()
+	return licenseFromVerifiedClaims(c)
+}
 
-	return &License{
-		InstallationID: sub,
-		OrgLimit:       c.OrgLimit,
-		ExpiresAt:      exp.Time,
-		Tier:           c.Tier,
-		Plan:           c.Plan,
-	}, nil
+// licenseFromVerifiedClaims only converts already signature- and time-validated
+// claims. It is not a verifier or an alternative trust path. Keep the nil guard
+// even though the JWT validator also invokes licenseClaims.Validate.
+func licenseFromVerifiedClaims(c licenseClaims) (*License, error) {
+	exp, err := c.GetExpirationTime()
+	if err != nil || exp == nil {
+		return nil, fmt.Errorf("license: expiration claim is required")
+	}
+	sub, err := c.GetSubject()
+	if err != nil {
+		return nil, fmt.Errorf("license: invalid subject")
+	}
+	return &License{InstallationID: sub, OrgLimit: c.OrgLimit, ExpiresAt: exp.Time, Tier: c.Tier, Plan: c.Plan}, nil
 }
 
 func parsePublicKey(pemStr string) (*ecdsa.PublicKey, error) {
@@ -142,6 +200,11 @@ func parsePublicKey(pemStr string) (*ecdsa.PublicKey, error) {
 
 // State is the cached enforcement state, safe to read from any goroutine.
 type State struct {
+	// Stale indicates the last compliance observation failed; it never clears a known denial.
+	Stale            bool      `json:"stale"`
+	Authority        string    `json:"authority"`
+	TokenFingerprint string    `json:"token_fingerprint,omitempty"`
+	ObservedAt       time.Time `json:"observed_at,omitempty"`
 	// Valid: a non-expired license is loaded.
 	Valid bool `json:"valid"`
 	// Tier: "community" when no license.
@@ -176,10 +239,10 @@ type State struct {
 // Business feature set (WS-Fed, custom domains, BYOK, SIEM sinks, Marketplace
 // publishing, multi-org). True only for a currently-valid Business or Enterprise
 // license. A 30-day Business trial is a Tier=="business" license with a near
-// exp, so it satisfies this while valid and stops satisfying it the moment the
-// Checker recomputes state after expiry — no dedicated trial handling needed.
+// exp, so it satisfies this while valid and stops at signed expiry, independently
+// of refresh — no dedicated trial handling is needed.
 func (s State) HasBusinessEntitlement() bool {
-	if !s.Valid {
+	if !s.Valid || s.LicenseExpiresAt.IsZero() || !time.Now().Before(s.LicenseExpiresAt) {
 		return false
 	}
 	switch s.Tier {
@@ -215,39 +278,72 @@ func LicenseBindingID(ctx context.Context, pool *pgxpool.Pool) (string, error) {
 	return uuidStr, nil
 }
 
-// Checker periodically evaluates license compliance and caches the result.
-type Checker struct {
-	pool           *pgxpool.Pool
-	lic            *License // nil = community (no license loaded)
-	rawToken       string   // raw JWT string; empty for community edition
-	enforceBinding bool     // reject licenses bound to a different installation
-	mu             sync.RWMutex
-	state          State
+// complianceDB is the existing SQL surface, not a new licence authority.
+type complianceDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
 
-// NewChecker creates a Checker. lic may be nil for community edition.
-// enforceBinding rejects (reverts to community) a license bound to a different
-// installation_uuid than this deployment's.
-func NewChecker(pool *pgxpool.Pool, lic *License, enforceBinding bool) *Checker {
-	limit := communityOrgLimit
-	tier := "community"
-	plan := ""
-	if lic != nil {
-		limit = lic.OrgLimit
-		tier = lic.Tier
-		plan = lic.Plan
+// acceptedSnapshot is private and never mutated after publication. Its licence
+// and State pointer fields are owned copies. RawToken remains an explicit API;
+// State never returns it or the licence object.
+type acceptedSnapshot struct {
+	generation uint64
+	lic        *License
+	rawToken   string
+	state      State
+}
+
+// Checker publishes coherent immutable compliance snapshots.
+type Checker struct {
+	pool           complianceDB
+	enforceBinding bool
+	// transition serializes the entire observation-to-publication operation,
+	// including SQL. Readers only load the immutable atomic snapshot. There is
+	// no nested reader lock and no asynchronous publication outside this lock.
+	transition sync.Mutex
+	snapshot   atomic.Pointer[acceptedSnapshot]
+}
+
+func cloneLicense(lic *License) *License {
+	if lic == nil {
+		return nil
 	}
-	return &Checker{
-		pool:           pool,
-		lic:            lic,
-		enforceBinding: enforceBinding,
-		state: State{
-			Valid:    lic != nil,
-			Tier:     tier,
-			OrgLimit: limit,
-			Plan:     plan,
-		},
+	copy := *lic
+	return &copy
+}
+func cloneState(s State) State {
+	if s.FirstViolationAt != nil {
+		t := *s.FirstViolationAt
+		s.FirstViolationAt = &t
 	}
+	return s
+}
+
+// effectiveState bounds cached decisions by signed expiry even during SQL loss.
+func effectiveState(s State, now time.Time) State {
+	s = cloneState(s)
+	if !s.LicenseExpiresAt.IsZero() && !now.Before(s.LicenseExpiresAt) {
+		s.Valid = false
+		s.Tier = "community"
+		s.Plan = ""
+		s.OrgLimit = communityOrgLimit
+		s.LicenseExpiringSoon = true
+		// A successful SQL observation is required to clear a previous denial.
+		s.ExceedsLimit = s.ExceedsLimit || s.CurrentOrgCount > communityOrgLimit
+	}
+	return s
+}
+
+// NewChecker starts without paid authority. The legacy licence argument is
+// retained for source compatibility but cannot replace SQL observation.
+func NewChecker(pool *pgxpool.Pool, _ *License, enforceBinding bool) *Checker {
+	c := &Checker{enforceBinding: enforceBinding}
+	if pool != nil {
+		c.pool = pool
+	}
+	c.snapshot.Store(&acceptedSnapshot{state: State{Tier: "community", OrgLimit: communityOrgLimit, Stale: true, Authority: "unknown"}})
+	return c
 }
 
 // Start performs an immediate compliance check and launches a background
@@ -268,30 +364,52 @@ func (c *Checker) Start(ctx context.Context) {
 	}()
 }
 
-// State returns the current cached license state. Safe to call concurrently.
+// State returns a detached effective view without SQL or the transition lock.
 func (c *Checker) State() State {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.state
+	return effectiveState(c.snapshot.Load().state, time.Now())
 }
 
-func (c *Checker) refresh(ctx context.Context) {
-	s := c.computeState(ctx)
-	c.mu.Lock()
-	c.state = s
-	c.mu.Unlock()
-
+// publishResult requires transition; all SQL work and commit have finished.
+func (c *Checker) publishResult(previous *acceptedSnapshot, lic *License, raw string, s State, err error, replacement bool) {
+	if err != nil {
+		log.Error().Err(err).Msg("license: compliance observation failed; retaining restrictive state")
+		if !replacement {
+			observed := s
+			s = effectiveState(previous.state, time.Now())
+			if observed.InstallationMismatch {
+				s.Valid = false
+				s.InstallationMismatch = true
+				s.Tier = "community"
+				s.Plan = ""
+				s.OrgLimit = communityOrgLimit
+			}
+		} else {
+			// A failed binding/compliance observation cannot grant a new paid decision.
+			s.Valid = false
+			s.Tier = "community"
+			s.Plan = ""
+			s.OrgLimit = communityOrgLimit
+			s.CurrentOrgCount = previous.state.CurrentOrgCount
+			s.ExceedsLimit = previous.state.ExceedsLimit
+			s.FirstViolationAt = previous.state.FirstViolationAt
+			s.GracePeriodExpired = previous.state.GracePeriodExpired
+			s.AuthBlocked = previous.state.AuthBlocked
+			s.WarningMessage = previous.state.WarningMessage
+		}
+		s.Stale = true
+	}
+	s = effectiveState(s, time.Now())
+	c.snapshot.Store(&acceptedSnapshot{generation: previous.generation + 1, lic: cloneLicense(lic), rawToken: raw, state: cloneState(s)})
 	switch {
 	case s.AuthBlocked:
-		log.Warn().
-			Int("orgs", s.CurrentOrgCount).Int("limit", s.OrgLimit).
-			Msg("license: hard-block active — new authentication requests rejected")
+		log.Warn().Int("orgs", s.CurrentOrgCount).Int("limit", s.OrgLimit).Msg("license: hard-block active — new authentication requests rejected")
 	case s.ExceedsLimit:
 		log.Warn().Str("msg", s.WarningMessage).Msg("license: org limit exceeded (grace period active)")
 	}
 }
 
-func (c *Checker) computeState(ctx context.Context) State {
+func (c *Checker) computeState(ctx context.Context, lic *License) (State, error) {
+	var bindingErr error
 	limit := communityOrgLimit
 	tier := "community"
 	plan := ""
@@ -299,11 +417,11 @@ func (c *Checker) computeState(ctx context.Context) State {
 	licValid := false
 
 	mismatch := false
-	if c.lic != nil {
-		limit = c.lic.OrgLimit
-		tier = c.lic.Tier
-		plan = c.lic.Plan
-		licExpires = c.lic.ExpiresAt
+	if lic != nil {
+		limit = lic.OrgLimit
+		tier = lic.Tier
+		plan = lic.Plan
+		licExpires = lic.ExpiresAt
 		licValid = time.Now().Before(licExpires)
 		if !licValid {
 			// Expired license (incl. an expired Business trial) reverts to
@@ -315,11 +433,12 @@ func (c *Checker) computeState(ctx context.Context) State {
 		// Installation binding (anti-sharing): a license bound to a specific
 		// installation_uuid must not be honoured on a different deployment.
 		if licValid && c.enforceBinding {
-			if localID, err := LicenseBindingID(ctx, c.pool); err != nil {
-				// Transient DB error reading the uuid — don't penalise; log and skip
-				// this cycle (the org-count query below would fail too).
-				log.Warn().Err(err).Msg("license: cannot read installation binding id; skipping binding check")
-			} else if !licenseBindingOK(c.lic.InstallationID, localID) {
+			var localID string
+			if err := c.pool.QueryRow(ctx, `SELECT installation_uuid::text FROM installation WHERE id = 1`).Scan(&localID); err != nil {
+				// Missing binding evidence is a failed observation, not permission.
+				bindingErr = err
+				log.Warn().Err(err).Msg("license: cannot read installation binding id")
+			} else if !licenseBindingOK(lic.InstallationID, localID) {
 				mismatch = true
 				limit = communityOrgLimit
 				tier = "community"
@@ -330,12 +449,15 @@ func (c *Checker) computeState(ctx context.Context) State {
 	}
 
 	s := State{
-		Valid:                c.lic == nil || licValid, // community is always "valid"
+		Valid:                lic == nil || licValid, // community is always "valid"
 		Tier:                 tier,
 		Plan:                 plan,
 		OrgLimit:             limit,
 		LicenseExpiresAt:     licExpires,
 		InstallationMismatch: mismatch,
+	}
+	if bindingErr != nil {
+		return s, bindingErr
 	}
 	if mismatch {
 		s.WarningMessage = "License is bound to a different installation; reverting to community tier. " +
@@ -351,7 +473,7 @@ func (c *Checker) computeState(ctx context.Context) State {
 		`SELECT COUNT(*) FROM organizations WHERE is_active = TRUE`,
 	).Scan(&orgCount); err != nil {
 		log.Error().Err(err).Msg("license: failed to count organizations")
-		return s
+		return s, err
 	}
 	s.CurrentOrgCount = orgCount
 
@@ -359,8 +481,9 @@ func (c *Checker) computeState(ctx context.Context) State {
 		// In compliance — clear any stale violation record.
 		if err := c.clearViolation(ctx); err != nil {
 			log.Error().Err(err).Msg("license: failed to clear violation timestamp")
+			return s, err
 		}
-		return s
+		return s, nil
 	}
 
 	// Over limit.
@@ -369,7 +492,7 @@ func (c *Checker) computeState(ctx context.Context) State {
 	firstViolation, err := c.getOrSetViolation(ctx)
 	if err != nil {
 		log.Error().Err(err).Msg("license: failed to read/set violation timestamp")
-		return s
+		return s, err
 	}
 	s.FirstViolationAt = firstViolation
 
@@ -390,7 +513,7 @@ func (c *Checker) computeState(ctx context.Context) State {
 			orgCount, limit, days,
 		)
 	}
-	return s
+	return s, nil
 }
 
 // getOrSetViolation returns the existing first_violation_at or sets it to NOW().
@@ -422,59 +545,8 @@ func (c *Checker) clearViolation(ctx context.Context) error {
 	return err
 }
 
-// Reload validates newToken and, if valid, hot-swaps the active license without
-// restarting the server. The background checker will pick up the new state on
-// its next tick (within checkInterval), but an immediate refresh is triggered.
-func (c *Checker) Reload(ctx context.Context, newToken string) error {
-	lic, err := ParseLicenseToken(newToken)
-	if err != nil {
-		return err
-	}
-	c.mu.Lock()
-	c.lic = lic
-	c.rawToken = newToken
-	c.mu.Unlock()
-	// Trigger an immediate compliance re-check so the new state is reflected
-	// in the very next State() call.
-	c.refresh(ctx)
-	return nil
-}
-
-// RawToken returns the raw license JWT string, or empty for community edition.
-func (c *Checker) RawToken() string {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.rawToken
-}
-
-// PersistToken stores the raw license JWT in the installation table so it
-// survives server restarts. Call this after a successful Reload().
-func PersistToken(ctx context.Context, pool *pgxpool.Pool, token string) error {
-	_, err := pool.Exec(ctx,
-		`UPDATE installation SET license_token = $1 WHERE id = 1`,
-		token,
-	)
-	return err
-}
-
-// LoadFromDB reads the persisted license token from the installation table.
-// Returns (nil, "", nil) when no token is stored (community edition).
-func LoadFromDB(ctx context.Context, pool *pgxpool.Pool) (*License, string, error) {
-	var token *string
-	if err := pool.QueryRow(ctx,
-		`SELECT license_token FROM installation WHERE id = 1`,
-	).Scan(&token); err != nil {
-		return nil, "", fmt.Errorf("license: read from DB: %w", err)
-	}
-	if token == nil || *token == "" {
-		return nil, "", nil
-	}
-	lic, err := ParseLicenseToken(*token)
-	if err != nil {
-		return nil, *token, fmt.Errorf("license: DB token invalid: %w", err)
-	}
-	return lic, *token, nil
-}
+// RawToken returns the token from one accepted snapshot. Do not log it.
+func (c *Checker) RawToken() string { return c.snapshot.Load().rawToken }
 
 // InstallationID returns the privacy-preserving installation identifier:
 //

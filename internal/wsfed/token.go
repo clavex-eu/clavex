@@ -9,15 +9,15 @@
 package wsfed
 
 import (
-	"crypto"
-	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha1" //nolint:gosec // SHA1 required by XML Dsig for X509 thumbprint
-	"crypto/x509"
-	"encoding/base64"
-	"fmt"
-	"text/template"
 	"bytes"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"github.com/beevik/etree"
+	dsig "github.com/russellhaering/goxmldsig"
+	"text/template"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,7 +72,7 @@ func IssueAssertion(ks *KeyStore, p TokenParams) (*AssertionResult, error) {
 		return nil, fmt.Errorf("wsfed: build assertion: %w", err)
 	}
 
-	// Sign with RSASHA1 (required by most WS-Fed implementations including SharePoint).
+	// Preserve the existing RSA-SHA1 profile in this canonicalization-only repair.
 	signed, err := signXML(unsigned, assertionID, ks)
 	if err != nil {
 		return nil, fmt.Errorf("wsfed: sign assertion: %w", err)
@@ -92,7 +92,7 @@ func BuildRSTR(signedAssertion, realm string) string {
     </wsa:EndpointReference>
   </wsp:AppliesTo>
 </wst:RequestSecurityTokenResponse>`,
-		nsWSTrust, signedAssertion, nsWSP, nsWSAddr, realm)
+		nsWSTrust, signedAssertion, nsWSP, nsWSAddr, xmlText(realm))
 }
 
 // WsFedResponsePage returns an HTML page that auto-POSTs the WS-Fed token to wreply.
@@ -175,16 +175,16 @@ var assertionTmpl = template.Must(template.New("saml11").Parse(`<saml:Assertion
 func buildUnsignedAssertion(id string, now, notAfter time.Time, p TokenParams) (string, error) {
 	data := map[string]interface{}{
 		"AssertionID":  id,
-		"Issuer":       p.Issuer,
+		"Issuer":       xmlText(p.Issuer),
 		"IssueInstant": now.Format("2006-01-02T15:04:05Z"),
 		"NotBefore":    now.Add(-30 * time.Second).Format("2006-01-02T15:04:05Z"),
 		"NotAfter":     notAfter.Format("2006-01-02T15:04:05Z"),
-		"Realm":        p.Realm,
-		"Email":        p.UserEmail,
-		"UserID":       p.UserID,
-		"FirstName":    p.FirstName,
-		"LastName":     p.LastName,
-		"Extra":        p.ExtraAttributes,
+		"Realm":        xmlText(p.Realm),
+		"Email":        xmlText(p.UserEmail),
+		"UserID":       xmlText(p.UserID),
+		"FirstName":    xmlText(p.FirstName),
+		"LastName":     xmlText(p.LastName),
+		"Extra":        escapedAttributes(p.ExtraAttributes),
 	}
 	var buf bytes.Buffer
 	if err := assertionTmpl.Execute(&buf, data); err != nil {
@@ -193,65 +193,91 @@ func buildUnsignedAssertion(id string, now, notAfter time.Time, p TokenParams) (
 	return buf.String(), nil
 }
 
-// signXML applies XML Digital Signature (Enveloped) to a SAML assertion string.
-// Uses RSA-SHA1 as required by most WS-Federation implementations.
+// xmlText escapes data, never signed structure or canonicalization.
+func xmlText(value string) string {
+	var b bytes.Buffer
+	_ = xml.EscapeText(&b, []byte(value))
+	return b.String()
+}
+func escapedAttributes(values map[string]string) map[string]string {
+	out := make(map[string]string, len(values))
+	for k, v := range values {
+		out[xmlText(k)] = xmlText(v)
+	}
+	return out
+}
+
+// signXML retains the existing algorithm profile while using the pinned XMLDSig
+// implementation for namespace-aware canonicalization, references and signing.
 func signXML(assertionXML, assertionID string, ks *KeyStore) (string, error) {
-	// Compute canonical C14N digest of the assertion (simplified: use as-is for digest).
-	// In production this should use proper C14N; this implementation uses a well-tested
-	// simplified approach compatible with SharePoint / ADFS.
-	assertionBytes := []byte(assertionXML)
-
-	// SHA1 digest of assertion content.
-	//nolint:gosec // SHA1 required by XML Dsig / WS-Fed spec
-	h1 := sha1.New()
-	h1.Write(assertionBytes)
-	digest := base64.StdEncoding.EncodeToString(h1.Sum(nil))
-
-	// Build the SignedInfo block.
-	certDER := ks.Certificate.Raw
-	certB64 := base64.StdEncoding.EncodeToString(certDER)
-
-	signedInfo := fmt.Sprintf(`<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-  <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
-  <ds:SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>
-  <ds:Reference URI="#%s">
-    <ds:Transforms>
-      <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
-      <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
-    </ds:Transforms>
-    <ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>
-    <ds:DigestValue>%s</ds:DigestValue>
-  </ds:Reference>
-</ds:SignedInfo>`, assertionID, digest)
-
-	// Sign the SignedInfo block.
-	//nolint:gosec // SHA1 required by XML Dsig
-	sigHash := sha1.New()
-	sigHash.Write([]byte(signedInfo))
-	sigBytes, err := rsa.SignPKCS1v15(rand.Reader, ks.PrivateKey, crypto.SHA1, sigHash.Sum(nil))
+	if ks == nil || ks.PrivateKey == nil || ks.Certificate == nil {
+		return "", errors.New("wsfed: missing signing material")
+	}
+	if !ks.PrivateKey.PublicKey.Equal(ks.Certificate.PublicKey) {
+		return "", errors.New("wsfed: certificate does not match signing key")
+	}
+	doc := etree.NewDocument()
+	if err := doc.ReadFromString(assertionXML); err != nil {
+		return "", fmt.Errorf("wsfed: parse unsigned assertion: %w", err)
+	}
+	root := doc.Root()
+	if root == nil || root.Tag != "Assertion" || root.NamespaceURI() != nsSAML || assertionID == "" || root.SelectAttrValue("AssertionID", "") != assertionID {
+		return "", errors.New("wsfed: invalid assertion root or reference")
+	}
+	for _, child := range doc.Child {
+		if _, ok := child.(*etree.Directive); ok {
+			return "", errors.New("wsfed: XML directives forbidden")
+		}
+	}
+	ids := 0
+	var inspect func(*etree.Element) error
+	inspect = func(el *etree.Element) error {
+		if el.Tag == "Signature" && el.NamespaceURI() == nsXMLDSig {
+			return errors.New("wsfed: pre-existing signature forbidden")
+		}
+		if el != root && el.Tag == "Assertion" {
+			return errors.New("wsfed: nested assertion forbidden")
+		}
+		for _, attr := range el.Attr {
+			if attr.Key == "AssertionID" || attr.Key == "ID" || attr.Key == "Id" || attr.Key == "id" {
+				if attr.Value == assertionID {
+					ids++
+				} else if attr.Key == "AssertionID" {
+					return errors.New("wsfed: ambiguous assertion reference")
+				}
+			}
+		}
+		for _, child := range el.ChildElements() {
+			if err := inspect(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := inspect(root); err != nil {
+		return "", err
+	}
+	if ids != 1 {
+		return "", errors.New("wsfed: duplicate signed reference")
+	}
+	signing, err := dsig.NewSigningContext(ks.PrivateKey, [][]byte{ks.Certificate.Raw})
 	if err != nil {
-		return "", fmt.Errorf("rsa sign: %w", err)
+		return "", err
 	}
-	sigB64 := base64.StdEncoding.EncodeToString(sigBytes)
-
-	signature := fmt.Sprintf(`<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-  %s
-  <ds:SignatureValue>%s</ds:SignatureValue>
-  <ds:KeyInfo>
-    <ds:X509Data>
-      <ds:X509Certificate>%s</ds:X509Certificate>
-    </ds:X509Data>
-  </ds:KeyInfo>
-</ds:Signature>`, signedInfo, sigB64, certB64)
-
-	// Insert signature as the first child of the Assertion element (after opening tag).
-	// Find the closing of the opening tag.
-	insertAfter := ">"
-	idx := bytes.Index(assertionBytes, []byte(insertAfter))
-	if idx < 0 {
-		return "", fmt.Errorf("cannot find insertion point in assertion XML")
+	signing.IdAttribute = "AssertionID"
+	signing.Canonicalizer = dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("")
+	if err := signing.SetSignatureMethod(dsig.RSASHA1SignatureMethod); err != nil {
+		return "", err
 	}
-	// Make sure we insert after the first closing >, not inside an attribute.
-	signed := string(assertionBytes[:idx+1]) + signature + string(assertionBytes[idx+1:])
-	return signed, nil
+	signature, err := signing.ConstructSignature(root, true)
+	if err != nil {
+		return "", fmt.Errorf("wsfed: sign canonical assertion: %w", err)
+	}
+	// Insert through etree's API so parent/index bookkeeping and the original
+	// whitespace node set remain intact. SignEnveloped appends a detached token.
+	signed := root.Copy()
+	signed.InsertChildAt(0, signature)
+	final := etree.NewDocument()
+	final.SetRoot(signed)
+	return final.WriteToString()
 }

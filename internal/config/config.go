@@ -229,10 +229,12 @@ type MQTTConnectorConfig struct {
 }
 
 type HTTPConfig struct {
-	Addr        string `mapstructure:"addr"`
-	BaseDomain  string `mapstructure:"base_domain"` // e.g. clavex.eu
-	TLSCertFile string `mapstructure:"tls_cert_file"`
-	TLSKeyFile  string `mapstructure:"tls_key_file"`
+	Addr string `mapstructure:"addr"`
+	// CustomDomainResolutionTimeout bounds all host-resolution I/O, including SQL pool waits.
+	CustomDomainResolutionTimeout time.Duration `mapstructure:"custom_domain_resolution_timeout"`
+	BaseDomain                    string        `mapstructure:"base_domain"` // e.g. clavex.eu
+	TLSCertFile                   string        `mapstructure:"tls_cert_file"`
+	TLSKeyFile                    string        `mapstructure:"tls_key_file"`
 	// MTLSClientCACertFile is the path to a PEM CA bundle used to verify client
 	// TLS certificates (RFC 8705 Mutual-TLS Client Authentication).
 	// When non-empty, the server requires clients to present a valid certificate
@@ -529,6 +531,7 @@ func LoadFrom(path string) (*Config, error) {
 	// Defaults
 	v.SetDefault("dev", false)
 	v.SetDefault("http.addr", ":8080")
+	v.SetDefault("http.custom_domain_resolution_timeout", "500ms")
 	v.SetDefault("http.base_domain", "localhost")
 	v.SetDefault("database.mode", "external")
 	v.SetDefault("database.max_conns", 20)
@@ -568,6 +571,7 @@ func LoadFrom(path string) (*Config, error) {
 		{"oid4vci.credential_key_file", "CLAVEX_OID4VCI_CREDENTIAL_KEY_FILE"},
 		{"oid4vci.wallet_vault_profiles_file", "CLAVEX_OID4VCI_WALLET_VAULT_PROFILES_FILE"},
 		{"http.addr", "CLAVEX_HTTP_ADDR"},
+		{"http.custom_domain_resolution_timeout", "CLAVEX_HTTP_CUSTOM_DOMAIN_RESOLUTION_TIMEOUT"},
 		{"http.base_domain", "CLAVEX_HTTP_BASE_DOMAIN"},
 		{"http.tls_cert_file", "CLAVEX_HTTP_TLS_CERT_FILE"},
 		{"http.tls_key_file", "CLAVEX_HTTP_TLS_KEY_FILE"},
@@ -694,6 +698,9 @@ func LoadFrom(path string) (*Config, error) {
 		}
 	} else if len(cfg.Federation.Contacts) == 1 && strings.Contains(cfg.Federation.Contacts[0], ",") {
 		cfg.Federation.Contacts = splitCSV(cfg.Federation.Contacts[0])
+	}
+	if cfg.HTTP.CustomDomainResolutionTimeout < 10*time.Millisecond || cfg.HTTP.CustomDomainResolutionTimeout > 30*time.Second {
+		return nil, fmt.Errorf("http.custom_domain_resolution_timeout must be between 10ms and 30s")
 	}
 	if !cfg.Dev && len(cfg.Auth.AdminSecret) < 32 {
 		return nil, fmt.Errorf("auth.admin_secret must be at least 32 characters in production")

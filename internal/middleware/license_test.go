@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/clavex-eu/clavex/internal/license"
 	"github.com/labstack/echo/v4"
@@ -38,13 +39,13 @@ func TestRequireBusinessLicense_CommunityBlocked(t *testing.T) {
 }
 
 func TestRequireBusinessLicense_BusinessAllowed(t *testing.T) {
-	if got := runBusinessGate(t, license.State{Valid: true, Tier: "business"}); got != http.StatusOK {
+	if got := runBusinessGate(t, license.State{Valid: true, Tier: "business", LicenseExpiresAt: time.Now().Add(time.Hour)}); got != http.StatusOK {
 		t.Errorf("valid business license publishing: want 200, got %d", got)
 	}
 }
 
 func TestRequireBusinessLicense_EnterpriseAllowed(t *testing.T) {
-	if got := runBusinessGate(t, license.State{Valid: true, Tier: "enterprise"}); got != http.StatusOK {
+	if got := runBusinessGate(t, license.State{Valid: true, Tier: "enterprise", LicenseExpiresAt: time.Now().Add(time.Hour)}); got != http.StatusOK {
 		t.Errorf("valid enterprise license publishing: want 200, got %d", got)
 	}
 }
@@ -60,7 +61,7 @@ func TestRequireBusinessLicense_ExpiredBlocked(t *testing.T) {
 func TestRequireBusinessLicense_TrialTierBusinessAllowed(t *testing.T) {
 	// A 30-day Business trial is a Tier="business" license carrying a plan claim;
 	// while valid it is entitled exactly like a paid Business license.
-	if got := runBusinessGate(t, license.State{Valid: true, Tier: "business", Plan: "business_trial"}); got != http.StatusOK {
+	if got := runBusinessGate(t, license.State{Valid: true, Tier: "business", Plan: "business_trial", LicenseExpiresAt: time.Now().Add(time.Hour)}); got != http.StatusOK {
 		t.Errorf("active business trial publishing: want 200, got %d", got)
 	}
 }
@@ -73,8 +74,8 @@ func TestHasBusinessEntitlement(t *testing.T) {
 	}{
 		{"invalid community", license.State{Valid: false, Tier: "community"}, false},
 		{"valid community", license.State{Valid: true, Tier: "community"}, false},
-		{"valid business", license.State{Valid: true, Tier: "business"}, true},
-		{"valid enterprise", license.State{Valid: true, Tier: "enterprise"}, true},
+		{"valid business", license.State{Valid: true, Tier: "business", LicenseExpiresAt: time.Now().Add(time.Hour)}, true},
+		{"valid enterprise", license.State{Valid: true, Tier: "enterprise", LicenseExpiresAt: time.Now().Add(time.Hour)}, true},
 		{"invalid business (expired)", license.State{Valid: false, Tier: "business"}, false},
 		{"unknown tier", license.State{Valid: true, Tier: "startup"}, false},
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/actionsrunner"
 	"github.com/clavex-eu/clavex/internal/alerting"
 	"github.com/clavex-eu/clavex/internal/audit"
+	"github.com/clavex-eu/clavex/internal/capability"
 	"github.com/clavex-eu/clavex/internal/config"
 	"github.com/clavex-eu/clavex/internal/connectorregistry"
 	"github.com/clavex-eu/clavex/internal/crypto"
@@ -56,28 +57,30 @@ import (
 
 // Server wraps the Echo instance and holds shared dependencies.
 type Server struct {
-	tenantKeyRotationH *handler.KeyRotationHandler
-	echo               *echo.Echo
-	cfg                *config.Config
-	pool               *pgxpool.Pool
-	enc                *crypto.Encryptor
-	dispatcher         *audit.Dispatcher
-	retention          *audit.RetentionWorker
-	gdprWorker         *gdprpkg.RetentionWorker
-	webhookDisp        *webhook.Dispatcher
-	webhookRepo        *repository.WebhookRepository
-	licenseChecker     *license.Checker
-	ssfDisp            *ssf.Dispatcher
-	pamNotifier        *alerting.PAMNotifier
-	feedClient         *shield.FeedClient      // nil when distributed threat feed disabled
-	merkleSealer       *merkle.Sealer          // nil when signing key is not configured
-	oidcH              *handler.OIDCHandler    // kept for post-New wiring (e.g. WithPQCSigner)
-	fedH               *federation.Handler     // kept for post-New wiring (WithEncKeys)
-	dbSigner           *oidc.DBSigner          // nil unless key_backend=db; target of scheduled global OIDC rotation
-	pqcSigner          *oidc.PQCSigner         // nil unless PQC enabled; target of scheduled global PQC rotation
-	orgSigners         *oidc.OrgSignerCache    // nil unless key_backend=db; target of scheduled per-org OIDC rotation
-	orgPQCSigners      *oidc.OrgPQCSignerCache // nil unless PQC enabled+key_backend=db; target of scheduled per-org PQC rotation
-	deviceMTLSSrv      *http.Server            // nil unless HTTP.DeviceMTLSAddr is configured
+	domainInvalidate    func(context.Context, string)
+	domainResolverClose func()
+	tenantKeyRotationH  *handler.KeyRotationHandler
+	echo                *echo.Echo
+	cfg                 *config.Config
+	pool                *pgxpool.Pool
+	enc                 *crypto.Encryptor
+	dispatcher          *audit.Dispatcher
+	retention           *audit.RetentionWorker
+	gdprWorker          *gdprpkg.RetentionWorker
+	webhookDisp         *webhook.Dispatcher
+	webhookRepo         *repository.WebhookRepository
+	licenseChecker      *license.Checker
+	ssfDisp             *ssf.Dispatcher
+	pamNotifier         *alerting.PAMNotifier
+	feedClient          *shield.FeedClient      // nil when distributed threat feed disabled
+	merkleSealer        *merkle.Sealer          // nil when signing key is not configured
+	oidcH               *handler.OIDCHandler    // kept for post-New wiring (e.g. WithPQCSigner)
+	fedH                *federation.Handler     // kept for post-New wiring (WithEncKeys)
+	dbSigner            *oidc.DBSigner          // nil unless key_backend=db; target of scheduled global OIDC rotation
+	pqcSigner           *oidc.PQCSigner         // nil unless PQC enabled; target of scheduled global PQC rotation
+	orgSigners          *oidc.OrgSignerCache    // nil unless key_backend=db; target of scheduled per-org OIDC rotation
+	orgPQCSigners       *oidc.OrgPQCSignerCache // nil unless PQC enabled+key_backend=db; target of scheduled per-org PQC rotation
+	deviceMTLSSrv       *http.Server            // nil unless HTTP.DeviceMTLSAddr is configured
 }
 
 // SSFDispatcher returns the SSF event dispatcher. Used by workers that need
@@ -137,8 +140,11 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 	// (with a Redis cache), and stores the org_id in the Echo context so
 	// downstream tenant routes can pick up the correct issuer.
 	customDomainRepo := repository.NewCustomDomainRepository(pool)
-	customDomainResolver := middleware.NewCustomDomainResolver(customDomainRepo, rdb)
+	customDomainResolver := middleware.NewCustomDomainResolver(customDomainRepo, rdb, middleware.DomainResolutionBudgets{Total: cfg.HTTP.CustomDomainResolutionTimeout})
 	e.Use(customDomainResolver.Middleware())
+	invalidateCustomDomain := func(ctx context.Context, host string) {
+		_ = rdb.Del(ctx, "clavex:custom_domain:"+host).Err()
+	}
 
 	// ── License warning header (global — added before the server is returned) ──
 	// Applied lazily in Start() after WithLicense() may have been called.
@@ -1076,7 +1082,12 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 		orgScoped.DELETE("/ip-allowlist/:entry_id", ipAllowlist.Delete, middleware.RequireResourcePermission("security"))
 
 		// Custom domains (SaaS Enterprise — CNAME + Let's Encrypt / Traefik)
-		customDomainH := handler.NewCustomDomainHandler(pool, enc)
+		customDomainH := handler.NewCustomDomainHandler(pool, enc, capability.New(func() license.State {
+			if srvRef == nil || srvRef.licenseChecker == nil {
+				return license.State{Tier: "community"}
+			}
+			return srvRef.licenseChecker.State()
+		})).WithRuntime(cfg, invalidateCustomDomain)
 		orgScoped.GET("/custom-domains", customDomainH.List, middleware.RequireResourcePermission("security"))
 		orgScoped.POST("/custom-domains", customDomainH.Create, middleware.RequireResourcePermission("security"))
 		orgScoped.DELETE("/custom-domains/:domain_id", customDomainH.Delete, middleware.RequireResourcePermission("security"))
@@ -2007,22 +2018,24 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 		Msg("routes registered")
 
 	srvRef = &Server{
-		tenantKeyRotationH: tenantKeyRotationH,
-		echo:               e,
-		cfg:                cfg,
-		pool:               pool,
-		enc:                enc,
-		dispatcher:         dispatcher,
-		retention:          retentionWorker,
-		gdprWorker:         gdprWorker,
-		webhookDisp:        webhooks.Dispatcher(),
-		webhookRepo:        webhookRepo,
-		ssfDisp:            ssfDisp,
-		pamNotifier:        pamNotifier,
-		feedClient:         feedClient,
-		merkleSealer:       merkleSealer,
-		oidcH:              oidcH,
-		fedH:               fedH,
+		domainInvalidate:    invalidateCustomDomain,
+		domainResolverClose: customDomainResolver.Close,
+		tenantKeyRotationH:  tenantKeyRotationH,
+		echo:                e,
+		cfg:                 cfg,
+		pool:                pool,
+		enc:                 enc,
+		dispatcher:          dispatcher,
+		retention:           retentionWorker,
+		gdprWorker:          gdprWorker,
+		webhookDisp:         webhooks.Dispatcher(),
+		webhookRepo:         webhookRepo,
+		ssfDisp:             ssfDisp,
+		pamNotifier:         pamNotifier,
+		feedClient:          feedClient,
+		merkleSealer:        merkleSealer,
+		oidcH:               oidcH,
+		fedH:                fedH,
 	}
 	// Keep a typed reference to the DB signer (if that is the active backend)
 	// so the scheduled key-rotation worker can call Rotate() on it.
@@ -2093,6 +2106,8 @@ func (s *Server) addLicenseRoutes() {
 	licGroup.GET("/license", licH.Get)
 	// PUT /api/v1/superadmin/license — hot-upload a new license JWT at runtime
 	licGroup.PUT("/license", licH.Upload)
+	licGroup.POST("/license/bootstrap", licH.Bootstrap, middleware.CSRFProtect(s.cfg), echomw.BodyLimit("64K"))
+	licGroup.DELETE("/license", licH.Clear, middleware.CSRFProtect(s.cfg))
 	// GET /api/v1/superadmin/license/installation-id — installation ID for the license portal
 	licGroup.GET("/license/installation-id", licH.InstallationID)
 }
@@ -2141,7 +2156,12 @@ func (s *Server) Start() error {
 	} else if enabled {
 		go worker.RunIngressReconcileWorker(ctx, s.pool, ir)
 	}
-	go worker.RunDomainVerifyWorker(ctx, s.pool, net.DefaultResolver)
+	go worker.RunDomainVerifyWorker(ctx, s.pool, net.DefaultResolver, worker.DomainVerifyOptions{Policy: capability.New(func() license.State {
+		if s.licenseChecker == nil {
+			return license.State{Tier: "community"}
+		}
+		return s.licenseChecker.State()
+	}), Invalidate: s.domainInvalidate})
 	if s.feedClient != nil {
 		if s.licenseChecker != nil {
 			s.feedClient.UpdateLicenseJWT(s.licenseChecker.RawToken())
@@ -2176,6 +2196,9 @@ func (s *Server) Start() error {
 
 // Shutdown gracefully drains in-flight requests and audit workers.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.domainResolverClose != nil {
+		defer s.domainResolverClose()
+	}
 	s.retention.Stop()
 	s.gdprWorker.Stop()
 	s.dispatcher.Stop()

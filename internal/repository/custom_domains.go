@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +44,44 @@ func (r *CustomDomainRepository) GetByDomain(ctx context.Context, domain string)
 
 	row := r.pool.QueryRow(ctx, q, domain)
 	return scanCustomDomain(row)
+}
+
+// ResolveByDomain bounds both pool acquisition and authoritative query work.
+// A transaction-local server timeout also stops work if the client disappears.
+// Other repository operations retain their existing timeout contracts.
+func (r *CustomDomainRepository) ResolveByDomain(ctx context.Context, domain string, acquireBudget, queryBudget time.Duration) (*CustomDomain, error) {
+	acquireCtx, cancel := context.WithTimeout(ctx, acquireBudget)
+	conn, err := r.pool.Acquire(acquireCtx)
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Release()
+	queryCtx, cancelQuery := context.WithTimeout(ctx, queryBudget)
+	defer cancelQuery()
+	tx, err := conn.BeginTx(queryCtx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	// Never detach rollback from the request or start our own background work.
+	defer tx.Rollback(queryCtx)
+	// Leave 20% of the client budget for the server error and rollback.
+	// Parent cancellation can still close a pgx connection; its existing
+	// bounded async transport cleanup is library-owned, not SQL retry work.
+	remaining := queryBudget
+	if deadline, ok := queryCtx.Deadline(); ok {
+		if until := time.Until(deadline); until < remaining {
+			remaining = until
+		}
+	}
+	ms := (remaining * 4 / 5).Milliseconds()
+	if ms < 1 {
+		ms = 1
+	}
+	if _, err = tx.Exec(queryCtx, "SELECT set_config('statement_timeout', $1, true)", fmt.Sprintf("%dms", ms)); err != nil {
+		return nil, err
+	}
+	return scanCustomDomain(tx.QueryRow(queryCtx, `SELECT `+customDomainCols+` FROM org_custom_domains WHERE domain = $1`, domain))
 }
 
 // ListByOrg returns all custom domains for an organisation.
@@ -219,4 +258,62 @@ func (r *CustomDomainRepository) ListActiveForReconcile(ctx context.Context) ([]
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// GetForOrg resolves an authoritative customer domain without disclosing a
+// different tenant's record. Raw repository methods are persistence primitives;
+// customer operations must use customdomain.Service.
+func (r *CustomDomainRepository) GetForOrg(ctx context.Context, id, orgID uuid.UUID) (*CustomDomain, error) {
+	return scanCustomDomain(r.pool.QueryRow(ctx, `SELECT `+customDomainCols+` FROM org_custom_domains WHERE id=$1 AND org_id=$2`, id, orgID))
+}
+
+type DomainMutation struct {
+	Kind    string // trusted service classification, never request-bound
+	CertPEM string
+	KeyEnc  []byte
+	Expiry  *time.Time
+}
+
+// MutateLocked serializes customer transitions with delete and ownership
+// revocation. DNS/TLS work happens before this transaction. admit only reads the
+// current immutable licence snapshot; no licensing writer lock is acquired.
+func (r *CustomDomainRepository) MutateLocked(ctx context.Context, id, orgID uuid.UUID, hostname string, admit func(*CustomDomain) (DomainMutation, error)) (*CustomDomain, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	d, err := scanCustomDomain(tx.QueryRow(ctx, `SELECT `+customDomainCols+` FROM org_custom_domains WHERE id=$1 AND org_id=$2 FOR UPDATE`, id, orgID))
+	if err != nil {
+		return nil, err
+	}
+	if d.Domain != hostname {
+		return nil, errors.New("custom domain changed during validation")
+	}
+	m, err := admit(d)
+	if err != nil {
+		return nil, err
+	}
+	switch m.Kind {
+	case "activate":
+		_, err = tx.Exec(ctx, `UPDATE org_custom_domains SET status='active',verified_at=NOW(),updated_at=NOW() WHERE id=$1 AND org_id=$2`, id, orgID)
+	case "failed":
+		_, err = tx.Exec(ctx, `UPDATE org_custom_domains SET status='failed',updated_at=NOW() WHERE id=$1 AND org_id=$2`, id, orgID)
+	case "certificate":
+		_, err = tx.Exec(ctx, `UPDATE org_custom_domains SET cert_source='byo',cert_pem=$3,cert_key_enc=$4,cert_expiry=$5,updated_at=NOW() WHERE id=$1 AND org_id=$2`, id, orgID, m.CertPEM, m.KeyEnc, m.Expiry)
+	case "acme":
+		_, err = tx.Exec(ctx, `UPDATE org_custom_domains SET cert_source='acme',cert_pem=NULL,cert_key_enc=NULL,updated_at=NOW() WHERE id=$1 AND org_id=$2`, id, orgID)
+	case "delete":
+		_, err = tx.Exec(ctx, `DELETE FROM org_custom_domains WHERE id=$1 AND org_id=$2`, id, orgID)
+	case "": // pending worker lost the race to a deliberate state change
+	default:
+		return nil, errors.New("unknown custom domain mutation")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return d, nil
 }

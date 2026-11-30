@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/clavex-eu/clavex/internal/config"
 	"github.com/clavex-eu/clavex/internal/models"
@@ -25,12 +28,12 @@ import (
 // WSFedHandler handles WS-Federation Passive Requestor Protocol endpoints
 // and admin CRUD for relying party (RP) registrations.
 type WSFedHandler struct {
-	cfg      *config.Config
-	wsfedR   *repository.WSFedRepository
-	samlR    *repository.SAMLRepository
-	orgR     *repository.OrgRepository
-	userR    *repository.UserRepository
-	store    *session.Store
+	cfg    *config.Config
+	wsfedR *repository.WSFedRepository
+	samlR  *repository.SAMLRepository
+	orgR   *repository.OrgRepository
+	userR  *repository.UserRepository
+	store  *session.Store
 }
 
 func NewWSFedHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient) *WSFedHandler {
@@ -75,19 +78,16 @@ func (h *WSFedHandler) Endpoint(c echo.Context) error {
 
 	// ── Sign-out ─────────────────────────────────────────────────────────────
 	if wa == "wsignout1.0" {
-		if cookie, err := c.Cookie("clavex_sso"); err == nil && cookie.Value != "" {
-			_ = h.store.DeleteSSOSession(ctx, cookie.Value)
-			c.SetCookie(&http.Cookie{
-				Name: "clavex_sso", Value: "", Path: "/", MaxAge: -1,
-				HttpOnly: true, SameSite: http.SameSiteLaxMode,
-			})
-		}
 		wreply := param("wreply")
 		if wreply != "" {
 			// Validate wreply against the org's registered RP reply URIs before
 			// redirecting — otherwise sign-out is an open redirect (CWE-601).
 			var allowed []string
-			if rps, lerr := h.wsfedR.List(ctx, org.ID); lerr == nil {
+			if realm := param("wtrealm"); realm != "" {
+				if rp, err := h.wsfedR.GetByRealm(ctx, org.ID, realm); err == nil && rp.IsActive {
+					allowed = rp.WreplyURIs
+				}
+			} else if rps, lerr := h.wsfedR.List(ctx, org.ID); lerr == nil {
 				for _, rp := range rps {
 					if rp.IsActive {
 						allowed = append(allowed, rp.WreplyURIs...)
@@ -97,6 +97,24 @@ func (h *WSFedHandler) Endpoint(c echo.Context) error {
 			if !isAllowedWreply(wreply, allowed) {
 				return echo.NewHTTPError(http.StatusForbidden, "wreply not registered")
 			}
+		}
+		if cookie, err := c.Cookie("clavex_sso"); err == nil && cookie.Value != "" {
+			sess, err := h.store.GetSSOSession(ctx, cookie.Value)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if sess != nil && !wsfedSessionTenant(sess, cookie.Value, org.ID, orgSlug) {
+				return echo.ErrUnauthorized
+			}
+			if err := h.store.DeleteSSOSession(ctx, cookie.Value); err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			c.SetCookie(&http.Cookie{
+				Name: "clavex_sso", Value: "", Path: "/", MaxAge: -1,
+				HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			})
+		}
+		if wreply != "" {
 			return c.Redirect(http.StatusFound, wreply)
 		}
 		return c.String(http.StatusOK, "<html><body>Signed out.</body></html>")
@@ -138,15 +156,18 @@ func (h *WSFedHandler) Endpoint(c echo.Context) error {
 	}
 
 	ssoSess, err := h.store.GetSSOSession(ctx, cookie.Value)
-	if err != nil || ssoSess == nil {
-		return c.Redirect(http.StatusFound, c.Request().URL.String())
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if !wsfedSessionTenant(ssoSess, cookie.Value, org.ID, orgSlug) || ssoSess.ClientID != "" {
+		return echo.ErrUnauthorized
 	}
 
 	userID, err := uuid.Parse(ssoSess.UserID)
 	if err != nil {
-		return echo.ErrInternalServerError
+		return echo.ErrUnauthorized
 	}
-	user, err := h.userR.GetByID(ctx, userID)
+	user, err := h.userR.GetForOrg(ctx, userID, org.ID)
 	if err != nil || !user.IsActive {
 		return echo.NewHTTPError(http.StatusUnauthorized, "user not found or inactive")
 	}
@@ -349,15 +370,66 @@ func (h *WSFedHandler) DeleteRP(c echo.Context) error {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 func isAllowedWreply(wreply string, allowed []string) bool {
-	if wreply == "" {
-		return len(allowed) > 0
+	candidate, ok := parseWSFedReply(wreply)
+	if !ok {
+		return false
 	}
-	for _, u := range allowed {
-		if strings.EqualFold(u, wreply) || strings.HasPrefix(wreply, u) {
+	for _, raw := range allowed {
+		registered, ok := parseWSFedReply(raw)
+		if ok && strings.EqualFold(candidate.Scheme, registered.Scheme) &&
+			strings.EqualFold(candidate.Hostname(), registered.Hostname()) &&
+			wsfedReplyPort(candidate) == wsfedReplyPort(registered) &&
+			candidate.EscapedPath() == registered.EscapedPath() &&
+			candidate.RawQuery == registered.RawQuery && candidate.ForceQuery == registered.ForceQuery {
 			return true
 		}
 	}
-	return len(allowed) == 0 // if no restrictions set, allow any
+	return false
+}
+
+// Only absolute HTTP(S) endpoints are meaningful form/redirect destinations.
+// Never decode or case-fold path/query components during authorization.
+func parseWSFedReply(raw string) (*url.URL, bool) {
+	if raw == "" || strings.ContainsAny(raw, "#\\") || strings.IndexFunc(raw, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}) >= 0 {
+		return nil, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.User != nil || u.Hostname() == "" ||
+		(!strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http")) ||
+		strings.Contains(u.Host, "%") || strings.HasSuffix(u.Host, ":") {
+		return nil, false
+	}
+	if p := u.Port(); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, false
+		}
+	}
+	if _, err := url.QueryUnescape(u.RawQuery); err != nil {
+		return nil, false
+	}
+	return u, true
+}
+
+func wsfedReplyPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
+}
+
+// The Redis key is opaque; its contents still require tenant binding here.
+func wsfedSessionTenant(s *session.SSOSession, cookieID string, orgID uuid.UUID, slug string) bool {
+	if s == nil || s.ID != cookieID || s.OrgSlug != slug {
+		return false
+	}
+	id, err := uuid.Parse(s.OrgID)
+	return err == nil && id == orgID
 }
 
 func loadSAMLCert(ctx context.Context, samlR *repository.SAMLRepository, orgR *repository.OrgRepository,
