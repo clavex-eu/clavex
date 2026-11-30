@@ -8,6 +8,7 @@ import (
 
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
+	policy "github.com/clavex-eu/clavex/internal/policy/workload"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -37,7 +38,8 @@ type createJWTBearerTrustedIssuerRequest struct {
 	// ClaimMappings maps assertion claim names to Clavex access-token claim names.
 	ClaimMappings map[string]string `json:"claim_mappings"`
 	// AllowedScopes, if non-empty, restricts which scopes this issuer's assertions may request.
-	AllowedScopes []string `json:"allowed_scopes"`
+	AllowedScopes  []string                        `json:"allowed_scopes"`
+	WorkloadPolicy *models.JWTBearerWorkloadPolicy `json:"workload_policy,omitempty"`
 }
 
 // List handles GET /api/v1/organizations/:org_id/jwt-bearer-trusted-issuers
@@ -81,6 +83,9 @@ func (h *JWTBearerTrustedIssuerHandler) Create(c echo.Context) error {
 		}
 	}
 
+	if err := policy.ValidateWorkloadTrust(req.ClaimMappings, req.WorkloadPolicy); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
 	var jwksPtr *json.RawMessage
 	if len(req.JWKS) > 0 {
 		jwksPtr = &req.JWKS
@@ -96,7 +101,7 @@ func (h *JWTBearerTrustedIssuerHandler) Create(c echo.Context) error {
 	}
 
 	issuer, err := h.repo.Create(ctx, orgID, req.Issuer, jwksPtr, jwksURIPtr,
-		req.ClaimMappings, req.AllowedScopes, createdBy)
+		req.ClaimMappings, req.AllowedScopes, createdBy, req.WorkloadPolicy)
 	if err != nil {
 		if strings.Contains(err.Error(), "uq_jwt_bearer_trusted_issuer") ||
 			strings.Contains(err.Error(), "unique") {

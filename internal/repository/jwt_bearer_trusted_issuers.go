@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/clavex-eu/clavex/internal/models"
+	policy "github.com/clavex-eu/clavex/internal/policy/workload"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,13 +22,13 @@ func NewJWTBearerTrustedIssuerRepository(pool *pgxpool.Pool) *JWTBearerTrustedIs
 }
 
 const jwtBearerTrustedIssuerCols = `id, org_id, issuer, jwks, jwks_uri, claim_mappings,
-	allowed_scopes, is_active, created_at, created_by`
+	allowed_scopes, is_active, created_at, created_by, workload_policy`
 
 func scanJWTBearerTrustedIssuer(row pgx.Row) (*models.JWTBearerTrustedIssuer, error) {
 	t := &models.JWTBearerTrustedIssuer{}
 	err := row.Scan(
 		&t.ID, &t.OrgID, &t.Issuer, &t.JWKS, &t.JWKSURI, &t.ClaimMappings,
-		&t.AllowedScopes, &t.IsActive, &t.CreatedAt, &t.CreatedBy,
+		&t.AllowedScopes, &t.IsActive, &t.CreatedAt, &t.CreatedBy, &t.WorkloadPolicy,
 	)
 	if err != nil {
 		return nil, err
@@ -46,17 +47,25 @@ func (r *JWTBearerTrustedIssuerRepository) Create(
 	claimMappings map[string]string,
 	allowedScopes []string,
 	createdBy string,
+	workloadPolicy ...*models.JWTBearerWorkloadPolicy,
 ) (*models.JWTBearerTrustedIssuer, error) {
+	var wp *models.JWTBearerWorkloadPolicy
+	if len(workloadPolicy) > 0 {
+		wp = workloadPolicy[0]
+	}
+	if err := policy.ValidateWorkloadTrust(claimMappings, wp); err != nil {
+		return nil, err
+	}
 	if claimMappings == nil {
 		claimMappings = map[string]string{}
 	}
 	return scanJWTBearerTrustedIssuer(r.pool.QueryRow(ctx, `
 		INSERT INTO jwt_bearer_trusted_issuers
-		    (org_id, issuer, jwks, jwks_uri, claim_mappings, allowed_scopes, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		    (org_id, issuer, jwks, jwks_uri, claim_mappings, allowed_scopes, created_by, workload_policy)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+jwtBearerTrustedIssuerCols,
 		orgID, issuer, jwks, jwksURI, claimMappings,
-		toNullableTextArray(allowedScopes), createdBy,
+		toNullableTextArray(allowedScopes), createdBy, wp,
 	))
 }
 

@@ -1095,9 +1095,10 @@ type JWTBearerTrustedIssuer struct {
 	JWKS    *json.RawMessage `json:"jwks,omitempty"`
 	JWKSURI *string          `json:"jwks_uri,omitempty"`
 	// ClaimMappings maps assertion claim names to Clavex access-token claim
-	// names. The "sub" claim is never remapped — it always becomes the
-	// issued token's subject.
-	ClaimMappings map[string]string `json:"claim_mappings"`
+	// names. Only distinct ext_ targets are accepted; reserved claims are
+	// rejected. External subjects are namespaced by tenant and issuer.
+	ClaimMappings  map[string]string        `json:"claim_mappings"`
+	WorkloadPolicy *JWTBearerWorkloadPolicy `json:"workload_policy,omitempty"`
 	// AllowedScopes, if non-nil, restricts which scopes assertions from this
 	// issuer may request.
 	AllowedScopes []string  `json:"allowed_scopes"`
