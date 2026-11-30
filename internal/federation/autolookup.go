@@ -2,8 +2,13 @@ package federation
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"github.com/jackc/pgx/v5"
 	"log/slog"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -54,7 +59,22 @@ func NewAutoRegisterLookup(
 func (a *AutoRegisterLookup) GetByClientID(ctx context.Context, clientID string) (*models.OIDCClient, error) {
 	client, err := a.inner.GetByClientID(ctx, clientID)
 	if err == nil {
-		return client, nil
+		if client.OrgID != a.orgID {
+			return nil, pgx.ErrNoRows
+		}
+		if _, federated := client.Metadata["federation_entity_id"]; !federated {
+			return client, nil
+		}
+		if FederationClientUsable(client, a.resolver.TrustAnchorIDs()) {
+			return client, nil
+		}
+		if client.Metadata["federation_registration_type"] != "automatic" || !client.IsActive {
+			return nil, fmt.Errorf("federated registration requires renewal")
+		}
+		err = pgx.ErrNoRows
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
 	}
 
 	// Automatic registration only applies to entity IDs (https:// URLs).
@@ -88,6 +108,8 @@ func (a *AutoRegisterLookup) GetByClientID(ctx context.Context, clientID string)
 		OrgID:                   a.orgID,
 		ClientID:                clientID, // entity ID IS the client_id
 		EntityID:                rpData.EntityID,
+		TrustAnchor:             rpData.TrustAnchor,
+		ExpiresAt:               rpData.ExpiresAt,
 		Name:                    rpData.Name,
 		RedirectURIs:            rpData.RedirectURIs,
 		PostLogoutRedirectURIs:  rpData.PostLogoutRedirectURIs,
@@ -120,4 +142,22 @@ func (a *AutoRegisterLookup) GetByClientID(ctx context.Context, clientID string)
 		return nil, err
 	}
 	return registered, nil
+}
+
+// FederationClientUsable checks the registration lease against the configured
+// anchors for the owning tenant. Other registrations retain their own policy.
+func FederationClientUsable(client *models.OIDCClient, anchors []string) bool {
+	if _, federated := client.Metadata["federation_entity_id"]; !federated {
+		return true
+	}
+	anchor, _ := client.Metadata["federation_trust_anchor"].(string)
+	expires, ok := client.Metadata["federation_expires_at"].(float64)
+	return ok && expires > float64(time.Now().Unix()) && slices.Contains(anchors, anchor)
+}
+
+func (r *Resolver) TrustAnchorIDs() []string {
+	if r == nil {
+		return nil
+	}
+	return r.trustAnchorList()
 }

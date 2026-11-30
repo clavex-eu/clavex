@@ -3,7 +3,9 @@ package federation
 import (
 	"encoding/json"
 	"errors"
+	"github.com/lestrrat-go/jwx/v2/jws"
 	"io"
+	"mime"
 	"net/http"
 	"time"
 
@@ -103,6 +105,7 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 	}
 	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
 
+	signer := h.keys
 	var token []byte
 	var err error
 
@@ -127,6 +130,7 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 
 		taCfg := TrustAnchorConfig{
 			Config: Config{
+				SigningKeys:      signer.JWKS(),
 				OrganizationName: fc.OrganizationName,
 				Contacts:         fc.Contacts,
 				HomepageURI:      fc.HomepageURI,
@@ -144,16 +148,18 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 	} else {
 		// ── Leaf OP mode ──────────────────────────────────────────────────────
 		fedCfg := Config{
-			OrganizationName: fc.OrganizationName,
-			AuthorityHints:   fc.AuthorityHints,
-			Contacts:         fc.Contacts,
-			HomepageURI:      fc.HomepageURI,
-			LogoURI:          fc.LogoURI,
+			SigningKeys:               signer.JWKS(),
+			DisableClientRegistration: len(fc.TrustAnchors) == 0,
+			OrganizationName:          fc.OrganizationName,
+			AuthorityHints:            fc.AuthorityHints,
+			Contacts:                  fc.Contacts,
+			HomepageURI:               fc.HomepageURI,
+			LogoURI:                   fc.LogoURI,
 		}
 		if fc.JWTLifetime > 0 {
 			fedCfg.Lifetime = fc.JWTLifetime
 		}
-		token, err = Build(fedCfg, issuer, h.keys.PrivateKey(), h.keys.KID(), h.encJWK())
+		token, err = buildOPConfig(fedCfg, issuer, signer.CryptoSigner(), opFederationSigningAlgorithm(signer), signer.KID(), h.encJWK())
 	}
 
 	if err != nil {
@@ -165,19 +171,7 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 	return c.Blob(http.StatusOK, ContentType, token)
 }
 
-// Register handles POST /:org_slug/federation/register.
-//
-// Implements OpenID Federation 1.0 §9.6 explicit client registration:
-//  1. Parse the RP's signed Entity Statement (compact JWS).
-//  2. Fetch the RP's Entity Configuration to obtain its JWKS.
-//  3. Verify the registration JWT signature.
-//  4. Resolve and validate the trust chain up to a configured trust anchor.
-//  5. Apply metadata policies from the chain.
-//  6. Upsert the OIDC client record.
-//
-// The request body must be a compact JWS with Content-Type
-// "application/entity-statement+jwt", or a form field named "entity_statement"
-// (application/x-www-form-urlencoded).
+// Register serves OpenID Federation Connect explicit client registration.
 func (h *Handler) Register(c echo.Context) error {
 	if !h.cfg.Federation.Enabled {
 		return echo.NewHTTPError(http.StatusNotFound, "openid federation is not enabled")
@@ -196,40 +190,34 @@ func (h *Handler) Register(c echo.Context) error {
 		})
 	}
 
-	// ── Read the registration JWT from the request ────────────────────────────
-	var regJWT []byte
-
-	ct := c.Request().Header.Get("Content-Type")
-	if ct == ContentType || ct == "application/jose" {
-		raw, err := io.ReadAll(io.LimitReader(c.Request().Body, 512*1024))
-		if err != nil {
-			return echo.NewHTTPError(http.StatusBadRequest, "failed to read request body")
-		}
-		regJWT = raw
-	} else {
-		// Accept form-encoded submissions too (interop with some OP stacks).
-		es := c.FormValue("entity_statement")
-		if es == "" {
-			return echo.NewHTTPError(http.StatusBadRequest,
-				"request must be application/entity-statement+jwt or contain entity_statement form field")
-		}
-		regJWT = []byte(es)
+	const invalid = "invalid_client_metadata"
+	mediaType, _, _ := mime.ParseMediaType(c.Request().Header.Get("Content-Type"))
+	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxStatementSize+1))
+	if err != nil || len(body) == 0 || len(body) > maxStatementSize {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": invalid})
 	}
-	if len(regJWT) == 0 {
-		return echo.NewHTTPError(http.StatusBadRequest, "empty registration JWT")
+	var chain []string
+	switch mediaType {
+	case ContentType, "application/jose":
+	case "application/trust-chain+json":
+		if json.Unmarshal(body, &chain) != nil || len(chain) < 2 || len(chain) > 10 {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": invalid})
+		}
+		body = []byte(chain[0])
+	default:
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 	}
-
-	// ── Validate trust chain ──────────────────────────────────────────────────
+	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
+	if fc.TrustAnchorMode && fc.TrustAnchorEntityID != "" {
+		issuer = fc.TrustAnchorEntityID
+	}
 	resolver := NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
-
-	rpData, err := resolver.Validate(ctx, regJWT)
+	rpData, err := resolver.Validate(ctx, body, issuer, chain)
 	if err != nil {
 		c.Logger().Warnf("federation: registration validation failed: %v", err)
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error":             "invalid_client_metadata",
-			"error_description": err.Error(),
-		})
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": invalid})
 	}
+	signer := h.keys
 
 	// ── Build the federation registration params ──────────────────────────────
 	var jwksURI *string
@@ -250,6 +238,8 @@ func (h *Handler) Register(c echo.Context) error {
 	params := repository.FederationRegisterParams{
 		OrgID:                   org.ID,
 		EntityID:                rpData.EntityID,
+		TrustAnchor:             rpData.TrustAnchor,
+		ExpiresAt:               rpData.ExpiresAt,
 		Name:                    rpData.Name,
 		RedirectURIs:            rpData.RedirectURIs,
 		PostLogoutRedirectURIs:  rpData.PostLogoutRedirectURIs,
@@ -275,32 +265,62 @@ func (h *Handler) Register(c echo.Context) error {
 		"entity_id":   rpData.EntityID,
 	})
 
-	// ── Return RFC 7591-style registration response ───────────────────────────
-	// OIDF §9.6 prescribes returning the client_id and registered metadata.
-	resp := map[string]interface{}{
-		"client_id":                  client.ClientID,
-		"client_name":                client.Name,
-		"redirect_uris":              client.RedirectURIs,
-		"post_logout_redirect_uris":  client.PostLogoutRedirectURIs,
-		"grant_types":                client.GrantTypes,
-		"response_types":             client.ResponseTypes,
+	metadata := map[string]any{
+		"client_id": client.ClientID, "client_name": client.Name,
+		"redirect_uris": client.RedirectURIs,
+		"grant_types":   client.GrantTypes, "response_types": client.ResponseTypes,
 		"token_endpoint_auth_method": client.TokenEndpointAuthMethod,
-		"federation_type":            "explicit",
-		"entity_id":                  rpData.EntityID,
-		"client_id_issued_at":        client.CreatedAt.Unix(),
+		"scope":                      joinScopes(client.Scopes),
+	}
+	if len(rpData.Contacts) != 0 {
+		metadata["contacts"] = rpData.Contacts
+	}
+	if client.LogoURL != nil {
+		metadata["logo_uri"] = *client.LogoURL
+	}
+	if len(client.PostLogoutRedirectURIs) != 0 {
+		metadata["post_logout_redirect_uris"] = client.PostLogoutRedirectURIs
 	}
 	if client.JWKSUri != nil {
-		resp["jwks_uri"] = *client.JWKSUri
+		metadata["jwks_uri"] = *client.JWKSUri
 	}
 	if client.JWKS != nil {
-		resp["jwks"] = *client.JWKS
+		metadata["jwks"] = *client.JWKS
 	}
-	if len(rpData.Scopes) > 0 {
-		resp["scope"] = joinScopes(rpData.Scopes)
+	const responseType = "explicit-registration-response+jwt"
+	alg := opFederationSigningAlgorithm(signer)
+	if fc.TrustAnchorMode {
+		alg = jwa.PS256
 	}
-
+	signed, err := signFederationJWT(signer, alg, responseType, map[string]any{
+		"iss": issuer, "sub": rpData.EntityID, "aud": rpData.EntityID,
+		"iat": time.Now().Unix(), "exp": rpData.ExpiresAt, "trust_anchor": rpData.TrustAnchor,
+		"authority_hints": []string{rpData.ImmediateSuperior},
+		"metadata":        map[string]any{rpEntityType: metadata},
+	})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusInternalServerError, "federation registration signing failed")
+	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusCreated, resp)
+	return c.Blob(http.StatusOK, "application/"+responseType, signed)
+}
+
+func opFederationSigningAlgorithm(signer oidc.Signer) jwa.SignatureAlgorithm {
+	if signer.PrivateKey() == nil {
+		return signer.Algorithm()
+	}
+	return jwa.RS256
+}
+
+func signFederationJWT(signer oidc.Signer, alg jwa.SignatureAlgorithm, typ string, claims map[string]any) ([]byte, error) {
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return nil, err
+	}
+	hdr := jws.NewHeaders()
+	_ = hdr.Set(jws.KeyIDKey, signer.KID())
+	_ = hdr.Set(jws.TypeKey, typ)
+	return jws.Sign(payload, jws.WithKey(alg, signer.CryptoSigner(), jws.WithProtectedHeaders(hdr)))
 }
 
 // joinScopes joins a scope list into a space-separated string.
@@ -354,11 +374,16 @@ func (h *Handler) FetchSubordinateStatement(c echo.Context) error {
 		return err
 	}
 
+	taEntityID := h.cfg.Federation.TrustAnchorEntityID
+	if taEntityID == "" {
+		taEntityID = issuer
+	}
+
 	subEntityID := c.QueryParam("sub")
-	if subEntityID == "" {
+	if !validEntityURL(subEntityID) || len(c.QueryParams()["sub"]) != 1 || subEntityID == taEntityID {
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error":             "invalid_request",
-			"error_description": "missing 'sub' query parameter",
+			"error_description": "sub must identify an immediate subordinate",
 		})
 	}
 
@@ -375,15 +400,10 @@ func (h *Handler) FetchSubordinateStatement(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "federation: internal error")
 	}
 	if sub.Status != "active" {
-		return c.JSON(http.StatusForbidden, map[string]string{
-			"error":             "entity_suspended",
+		return c.JSON(http.StatusNotFound, map[string]string{
+			"error":             "not_found",
 			"error_description": "subordinate entity is " + sub.Status,
 		})
-	}
-
-	taEntityID := h.cfg.Federation.TrustAnchorEntityID
-	if taEntityID == "" {
-		taEntityID = issuer
 	}
 
 	lifetime := DefaultLifetime
@@ -398,7 +418,13 @@ func (h *Handler) FetchSubordinateStatement(c echo.Context) error {
 		if tmErr != nil || tm.Revoked || tm.ExpiresAt.Before(time.Now()) {
 			continue
 		}
-		trustMarks = append(trustMarks, json.RawMessage(`"`+tm.IssuedJWT+`"`))
+		mark, err := json.Marshal(map[string]string{
+			"trust_mark_type": tmID, "id": tmID, "trust_mark": tm.IssuedJWT,
+		})
+		if err != nil {
+			return echo.ErrInternalServerError
+		}
+		trustMarks = append(trustMarks, mark)
 	}
 
 	token, signErr := BuildSubordinateStatement(
@@ -427,6 +453,11 @@ func (h *Handler) ListSubordinates(c echo.Context) error {
 		return err
 	}
 
+	for _, unsupported := range []string{"entity_type", "trust_marked", "trust_mark_type", "intermediate"} {
+		if c.QueryParams().Has(unsupported) {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "unsupported_parameter"})
+		}
+	}
 	ids, dbErr := h.fed.ListSubordinates(c.Request().Context(), org.id)
 	if dbErr != nil {
 		c.Logger().Errorf("federation/list: %v", dbErr)
@@ -658,7 +689,10 @@ func (h *Handler) TrustMarkListEndpoint(c echo.Context) error {
 		return err
 	}
 
-	trustMarkID := c.QueryParam("trust_mark_id")
+	trustMarkID := c.QueryParam("trust_mark_type")
+	if trustMarkID == "" {
+		trustMarkID = c.QueryParam("trust_mark_id")
+	}
 	if trustMarkID == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error": "invalid_request", "error_description": "missing trust_mark_id",
@@ -704,4 +738,79 @@ func (h *Handler) TrustMarkStatusEndpoint(c echo.Context) error {
 
 	active := !tm.Revoked && tm.ExpiresAt.After(time.Now())
 	return c.JSON(http.StatusOK, map[string]bool{"active": active})
+}
+
+// GetTrustMark serves the Final retrieval profile. Approval and legacy issuance
+// are separate operations. Retrieval never replaces a revoked credential.
+func (h *Handler) GetTrustMark(c echo.Context) error {
+	_, org, err := h.taGuard(c)
+	if err != nil {
+		return err
+	}
+	id, subject := c.QueryParam("trust_mark_type"), c.QueryParam("sub")
+	if id == "" || !validEntityURL(subject) {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+	}
+	mark, err := h.fed.GetTrustMark(c.Request().Context(), org.id, id, subject)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (mark.Revoked || !mark.ExpiresAt.After(time.Now())) {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "not_found"})
+	}
+	if err != nil {
+		return echo.ErrInternalServerError
+	}
+	c.Response().Header().Set("Cache-Control", "no-store")
+	return c.Blob(http.StatusOK, "application/trust-mark+jwt", []byte(mark.IssuedJWT))
+}
+
+const trustMarkStatusType = "trust-mark-status-response+jwt"
+
+func (h *Handler) SignedTrustMarkStatus(c echo.Context) error {
+	issuer, org, err := h.taGuard(c)
+	if err != nil {
+		return err
+	}
+	signer := h.keys
+	if h.cfg.Federation.TrustAnchorEntityID != "" {
+		issuer = h.cfg.Federation.TrustAnchorEntityID
+	}
+	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, maxStatementSize)
+	compact := c.FormValue("trust_mark")
+	if compact == "" || len(compact) > maxStatementSize {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+	}
+	status := "invalid"
+	msg, err := jws.Parse([]byte(compact))
+	if err == nil && len(msg.Signatures()) == 1 && msg.Signatures()[0].ProtectedHeaders().Type() == "trust-mark+jwt" {
+		var claims TrustMarkClaims
+		if json.Unmarshal(msg.Payload(), &claims) == nil && claims.Issuer == issuer {
+			id := claims.TrustMarkType
+			if id == "" {
+				id = claims.TrustMarkID
+			}
+			mark, err := h.fed.GetTrustMark(c.Request().Context(), org.id, id, claims.Subject)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return echo.ErrInternalServerError
+			}
+			// Exact match with the issuer's persisted signed JWT works across key rollover
+			// and keeps status tied to the presented credential.
+			if err == nil && mark.IssuedJWT == compact {
+				switch {
+				case mark.Revoked:
+					status = "revoked"
+				case !mark.ExpiresAt.After(time.Now()):
+					status = "expired"
+				default:
+					status = "active"
+				}
+			}
+		}
+	}
+	jwt, err := signFederationJWT(signer, jwa.PS256, trustMarkStatusType, map[string]any{
+		"iss": issuer, "iat": time.Now().Unix(), "trust_mark": compact, "status": status,
+	})
+	if err != nil {
+		return echo.ErrInternalServerError
+	}
+	c.Response().Header().Set("Cache-Control", "no-store")
+	return c.Blob(http.StatusOK, "application/"+trustMarkStatusType, jwt)
 }

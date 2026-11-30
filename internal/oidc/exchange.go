@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,6 +80,9 @@ func ExchangeCode(
 		return nil, &TokenError{Code: "invalid_grant", Description: "authorization code not found or already used"}
 	}
 
+	if !scopeWithinRegistration(ac.Scope, tc.RegisteredScopes) {
+		return nil, &TokenError{Code: "invalid_grant", Description: "authorization code scope is no longer registered"}
+	}
 	if ac.ClientID != clientID {
 		return nil, &TokenError{Code: "invalid_grant", Description: "code was not issued to this client"}
 	}
@@ -227,7 +231,10 @@ func ExchangeCode(
 		}
 	}
 
-	familyID := uuid.New()
+	familyID := uuid.Nil
+	if !tc.DisableRefreshToken {
+		familyID = uuid.New()
+	}
 	dpopJKT := ""
 	if dpop != nil {
 		dpopJKT = dpop.JKT
@@ -236,19 +243,22 @@ func ExchangeCode(
 	if mtls != nil {
 		mtlsThumb = mtls.X5TS256
 	}
-	refreshToken, err := IssueRefreshToken(ctx, tokens, repository.CreateRefreshTokenParams{
-		OrgID:          ac.OrgID,
-		ClientID:       clientID,
-		UserID:         &ac.UserID,
-		FamilyID:       familyID,
-		Scope:          ac.Scope,
-		ExpiresAt:      time.Now().Add(tc.RefreshTokenTTL),
-		DpopJKT:        dpopJKT,
-		MTLSX5TS256:    mtlsThumb,
-		AttestationJKT: attestationJKT,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("issue refresh token: %w", err)
+	var refreshToken string
+	if !tc.DisableRefreshToken {
+		refreshToken, err = IssueRefreshToken(ctx, tokens, repository.CreateRefreshTokenParams{
+			OrgID:          ac.OrgID,
+			ClientID:       clientID,
+			UserID:         &ac.UserID,
+			FamilyID:       familyID,
+			Scope:          ac.Scope,
+			ExpiresAt:      time.Now().Add(tc.RefreshTokenTTL),
+			DpopJKT:        dpopJKT,
+			MTLSX5TS256:    mtlsThumb,
+			AttestationJKT: attestationJKT,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("issue refresh token: %w", err)
+		}
 	}
 
 	// Store the access token JTI and refresh family_id on the auth code row so
@@ -343,6 +353,9 @@ func ExchangeRefreshToken(
 		rt = successor
 	}
 
+	if !scopeWithinRegistration(rt.Scope, tc.RegisteredScopes) {
+		return nil, &TokenError{Code: "invalid_grant", Description: "refresh token scope is no longer registered"}
+	}
 	if rt.ClientID != clientID {
 		return nil, &TokenError{Code: "invalid_grant", Description: "token was not issued to this client"}
 	}
@@ -680,4 +693,10 @@ func verifyMTLSRefreshBinding(storedThumb string, mtls *MTLSCert) error {
 		}
 	}
 	return nil
+}
+
+func scopeWithinRegistration(scope string, admitted []string) bool {
+	return admitted == nil || !slices.ContainsFunc(strings.Fields(scope), func(s string) bool {
+		return !slices.Contains(admitted, s)
+	})
 }

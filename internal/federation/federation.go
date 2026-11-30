@@ -16,6 +16,7 @@
 package federation
 
 import (
+	"crypto"
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
@@ -38,6 +39,9 @@ const DefaultLifetime = 24 * time.Hour
 
 // Config holds per-tenant federation parameters derived from the server config.
 type Config struct {
+	// SigningKeys carries the existing public rollover set for this entity.
+	SigningKeys               []byte
+	DisableClientRegistration bool
 	// EntityID is the canonical identifier for this entity — the URI that
 	// appears as both "iss" and "sub" in the Entity Configuration JWT.
 	// Defaults to the OIDC issuer URL when empty.
@@ -72,13 +76,13 @@ type Config struct {
 // The JWT is signed with the OP's federation signing key and published at
 // GET /.well-known/openid-federation.
 type EntityConfiguration struct {
-	Issuer         string         `json:"iss"`
-	Subject        string         `json:"sub"`
-	IssuedAt       int64          `json:"iat"`
-	ExpiresAt      int64          `json:"exp"`
+	Issuer         string          `json:"iss"`
+	Subject        string          `json:"sub"`
+	IssuedAt       int64           `json:"iat"`
+	ExpiresAt      int64           `json:"exp"`
 	JWKS           json.RawMessage `json:"jwks"`
-	Metadata       EntityMetadata `json:"metadata"`
-	AuthorityHints []string       `json:"authority_hints,omitempty"`
+	Metadata       EntityMetadata  `json:"metadata"`
+	AuthorityHints []string        `json:"authority_hints,omitempty"`
 }
 
 // EntityMetadata is the "metadata" claim — a map from entity-type identifiers
@@ -95,23 +99,24 @@ type EntityMetadata struct {
 // Only fields that affect federation-level interop are mandatory here; the full
 // set is served at /.well-known/openid-configuration.
 type OPMetadata struct {
-	Issuer                           string   `json:"issuer"`
-	AuthorizationEndpoint            string   `json:"authorization_endpoint"`
-	TokenEndpoint                    string   `json:"token_endpoint"`
-	UserinfoEndpoint                 string   `json:"userinfo_endpoint,omitempty"`
-	JWKSURI                          string   `json:"jwks_uri"`
-	ResponseTypesSupported           []string `json:"response_types_supported"`
-	SubjectTypesSupported            []string `json:"subject_types_supported"`
-	IDTokenSigningAlgValuesSupported []string `json:"id_token_signing_alg_values_supported"`
-	ScopesSupported                  []string `json:"scopes_supported,omitempty"`
-	ClaimsSupported                  []string `json:"claims_supported,omitempty"`
+	Issuer                            string   `json:"issuer"`
+	AuthorizationEndpoint             string   `json:"authorization_endpoint"`
+	TokenEndpoint                     string   `json:"token_endpoint"`
+	UserinfoEndpoint                  string   `json:"userinfo_endpoint,omitempty"`
+	JWKSURI                           string   `json:"jwks_uri"`
+	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported,omitempty"`
+	ResponseTypesSupported            []string `json:"response_types_supported"`
+	SubjectTypesSupported             []string `json:"subject_types_supported"`
+	IDTokenSigningAlgValuesSupported  []string `json:"id_token_signing_alg_values_supported"`
+	ScopesSupported                   []string `json:"scopes_supported,omitempty"`
+	ClaimsSupported                   []string `json:"claims_supported,omitempty"`
 
 	// Federation-specific fields (OIDF §10.1)
 
 	// ClientRegistrationTypesSupported declares the federation registration modes
 	// this OP accepts. "automatic" = federation-based implicit registration;
 	// "explicit" = OP stores a local entry for the RP after trust-chain validation.
-	ClientRegistrationTypesSupported []string `json:"client_registration_types_supported"`
+	ClientRegistrationTypesSupported []string `json:"client_registration_types_supported,omitempty"`
 
 	// FederationRegistrationEndpoint is the OP endpoint where an RP can
 	// request explicit (pre-registered) federation registration. Optional.
@@ -150,12 +155,17 @@ type FedEntityMetadata struct {
 //   - privateKey: RSA private key used to sign the JWT (typically the OP's OIDC signing key)
 //   - kid:        key ID embedded in the JWS protected header
 //   - encJWK:     optional request-object encryption public JWK (use=enc) as a
-//                 raw JSON object; when non-empty it is added to the published
-//                 JWKS and the OP advertises encrypted-request-object support.
+//     raw JSON object; when non-empty it is added to the published
+//     JWKS and the OP advertises encrypted-request-object support.
 //
 // The returned bytes are a compact JWS (three base64url segments separated by ".").
 // The Content-Type for the HTTP response must be ContentType.
 func Build(cfg Config, issuer string, privateKey *rsa.PrivateKey, kid string, encJWK []byte) ([]byte, error) {
+	return buildOPConfig(cfg, issuer, privateKey, jwa.RS256, kid, encJWK)
+}
+
+func buildOPConfig(cfg Config, issuer string, signer crypto.Signer, alg jwa.SignatureAlgorithm, kid string, encJWK []byte) ([]byte, error) {
+
 	lifetime := cfg.Lifetime
 	if lifetime == 0 {
 		lifetime = DefaultLifetime
@@ -166,21 +176,10 @@ func Build(cfg Config, issuer string, privateKey *rsa.PrivateKey, kid string, en
 		entityID = issuer
 	}
 
-	// Construct the federation signing JWKS (public key only — never the private key).
-	pubJWK, err := jwk.FromRaw(&privateKey.PublicKey)
+	jwksBytes, err := entitySigningJWKS(signer, alg, kid, cfg.SigningKeys, encJWK)
 	if err != nil {
-		return nil, fmt.Errorf("federation: derive public JWK: %w", err)
+		return nil, err
 	}
-	_ = pubJWK.Set(jwk.KeyIDKey, kid)
-	_ = pubJWK.Set(jwk.AlgorithmKey, "RS256")
-	_ = pubJWK.Set(jwk.KeyUsageKey, "sig")
-
-	sigJWKBytes, err := json.Marshal(pubJWK)
-	if err != nil {
-		return nil, fmt.Errorf("federation: marshal signing JWK: %w", err)
-	}
-	// The signing JWK plus the optional request-object encryption JWK (use=enc).
-	jwksBytes := buildEntityJWKS(sigJWKBytes, encJWK)
 
 	now := time.Now()
 	ec := EntityConfiguration{
@@ -191,15 +190,16 @@ func Build(cfg Config, issuer string, privateKey *rsa.PrivateKey, kid string, en
 		JWKS:      json.RawMessage(jwksBytes),
 		Metadata: EntityMetadata{
 			OpenIDProvider: &OPMetadata{
-				Issuer:                issuer,
-				AuthorizationEndpoint: issuer + "/authorize",
-				TokenEndpoint:         issuer + "/token",
-				UserinfoEndpoint:      issuer + "/userinfo",
-				JWKSURI:               issuer + "/.well-known/jwks.json",
-				ResponseTypesSupported: []string{"code"},
-				SubjectTypesSupported:  []string{"public"},
-				IDTokenSigningAlgValuesSupported: []string{"PS256", "RS256"},
-				ScopesSupported: []string{"openid", "profile", "email"},
+				Issuer:                            issuer,
+				AuthorizationEndpoint:             issuer + "/authorize",
+				TokenEndpoint:                     issuer + "/token",
+				TokenEndpointAuthMethodsSupported: []string{"private_key_jwt"},
+				UserinfoEndpoint:                  issuer + "/userinfo",
+				JWKSURI:                           issuer + "/.well-known/jwks.json",
+				ResponseTypesSupported:            []string{"code"},
+				SubjectTypesSupported:             []string{"public"},
+				IDTokenSigningAlgValuesSupported:  []string{"PS256", "RS256"},
+				ScopesSupported:                   []string{"openid", "profile", "email"},
 				ClaimsSupported: []string{
 					"sub", "iss", "aud", "exp", "iat",
 					"given_name", "family_name", "email",
@@ -224,6 +224,11 @@ func Build(cfg Config, issuer string, privateKey *rsa.PrivateKey, kid string, en
 		AuthorityHints: cfg.AuthorityHints,
 	}
 
+	if cfg.DisableClientRegistration {
+		ec.Metadata.OpenIDProvider.ClientRegistrationTypesSupported = nil
+		ec.Metadata.OpenIDProvider.FederationRegistrationEndpoint = ""
+	}
+
 	// Advertise encrypted-request-object support only when a published enc key
 	// exists (RFC 9101 §6.2). Values match the OP's EncKeySet capabilities.
 	if len(encJWK) > 0 {
@@ -241,24 +246,46 @@ func Build(cfg Config, issuer string, privateKey *rsa.PrivateKey, kid string, en
 	_ = hdrs.Set(jws.KeyIDKey, kid)
 	_ = hdrs.Set("typ", "entity-statement+jwt")
 
-	signed, err := jws.Sign(payload, jws.WithKey(jwa.RS256, privateKey, jws.WithProtectedHeaders(hdrs)))
+	signed, err := jws.Sign(payload, jws.WithKey(alg, signer, jws.WithProtectedHeaders(hdrs)))
 	if err != nil {
 		return nil, fmt.Errorf("federation: sign entity configuration: %w", err)
 	}
 	return signed, nil
 }
 
-// buildEntityJWKS assembles a JWKS document from the signing JWK and an optional
-// encryption JWK (both raw JSON objects). Manual encoding preserves the encJWK's
-// use=enc / alg fields verbatim.
-func buildEntityJWKS(sigJWK, encJWK []byte) []byte {
-	out := make([]byte, 0, len(sigJWK)+len(encJWK)+16)
-	out = append(out, []byte(`{"keys":[`)...)
-	out = append(out, sigJWK...)
-	if len(encJWK) > 0 {
-		out = append(out, ',')
-		out = append(out, encJWK...)
+// entitySigningJWKS publishes the active signer and in-custody grace keys.
+func entitySigningJWKS(signer crypto.Signer, alg jwa.SignatureAlgorithm, kid string, rollover, enc []byte) ([]byte, error) {
+	pub, err := jwk.PublicKeyOf(signer.Public())
+	if err != nil {
+		return nil, err
 	}
-	out = append(out, []byte(`]}`)...)
-	return out
+	_ = pub.Set(jwk.KeyIDKey, kid)
+	_ = pub.Set(jwk.AlgorithmKey, alg)
+	_ = pub.Set(jwk.KeyUsageKey, "sig")
+	keys := []jwk.Key{pub}
+	if len(rollover) != 0 {
+		set, err := jwk.Parse(rollover)
+		if err != nil {
+			return nil, err
+		}
+		for i := 0; i < set.Len(); i++ {
+			key, _ := set.Key(i)
+			if _, public := key.(jwk.RSAPublicKey); !public || key.KeyID() == "" || key.KeyID() == kid || key.KeyUsage() == "enc" {
+				continue
+			}
+			_ = key.Remove(jwk.AlgorithmKey) // Let verifiers infer the algorithm on overlap keys.
+			keys = append(keys, key)
+		}
+	}
+	if len(enc) != 0 {
+		key, err := jwk.ParseKey(enc)
+		if err != nil {
+			return nil, err
+		}
+		if _, public := key.(jwk.RSAPublicKey); !public || key.KeyUsage() != "enc" {
+			return nil, fmt.Errorf("invalid public encryption JWK")
+		}
+		keys = append(keys, key)
+	}
+	return json.Marshal(map[string]any{"keys": keys})
 }

@@ -15,11 +15,13 @@ import (
 
 // TokenConfig holds the parameters needed to issue tokens.
 type TokenConfig struct {
-	Keys            Signer
-	Issuer          string // per-tenant issuer URL, e.g. https://clavex.eu/inwit
-	AccessTokenTTL  time.Duration
-	RefreshTokenTTL time.Duration
-	IDTokenTTL      time.Duration
+	Keys                Signer
+	Issuer              string // per-tenant issuer URL, e.g. https://clavex.eu/inwit
+	AccessTokenTTL      time.Duration
+	RefreshTokenTTL     time.Duration
+	IDTokenTTL          time.Duration
+	DisableRefreshToken bool
+	RegisteredScopes    []string // nil when the caller does not enforce a registration snapshot
 }
 
 // UserClaims groups the user attributes embedded into tokens.

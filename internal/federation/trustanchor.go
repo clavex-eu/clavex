@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/lestrrat-go/jwx/v2/jwa"
-	"github.com/lestrrat-go/jwx/v2/jwk"
 	"github.com/lestrrat-go/jwx/v2/jws"
 )
 
@@ -71,11 +70,11 @@ type TAFedEntityMetadata struct {
 // taEntityConfiguration mirrors EntityConfiguration but uses TAFedEntityMetadata
 // for the federation_entity claim so TA endpoints are advertised.
 type taEntityConfiguration struct {
-	Issuer    string         `json:"iss"`
-	Subject   string         `json:"sub"`
-	IssuedAt  int64          `json:"iat"`
-	ExpiresAt int64          `json:"exp"`
-	JWKS      json.RawMessage `json:"jwks"`
+	Issuer    string           `json:"iss"`
+	Subject   string           `json:"sub"`
+	IssuedAt  int64            `json:"iat"`
+	ExpiresAt int64            `json:"exp"`
+	JWKS      json.RawMessage  `json:"jwks"`
 	Metadata  taEntityMetadata `json:"metadata"`
 	// NOTE: No authority_hints — this is a self-signed Trust Anchor root.
 }
@@ -87,16 +86,16 @@ type taEntityMetadata struct {
 // SubordinateStatement is the payload signed into a subordinate entity statement
 // (OIDF §9.2). The TA signs it; the sub is the subordinate's entity ID.
 type SubordinateStatement struct {
-	Issuer         string          `json:"iss"`  // TA entity ID
-	Subject        string          `json:"sub"`  // subordinate entity ID
-	IssuedAt       int64           `json:"iat"`
-	ExpiresAt      int64           `json:"exp"`
-	JWKS           json.RawMessage `json:"jwks,omitempty"`
-	Metadata       json.RawMessage `json:"metadata,omitempty"`
-	MetadataPolicy json.RawMessage `json:"metadata_policy,omitempty"`
-	TrustMarkIDs   []string        `json:"trust_mark_ids,omitempty"`
+	Issuer         string            `json:"iss"` // TA entity ID
+	Subject        string            `json:"sub"` // subordinate entity ID
+	IssuedAt       int64             `json:"iat"`
+	ExpiresAt      int64             `json:"exp"`
+	JWKS           json.RawMessage   `json:"jwks,omitempty"`
+	Metadata       json.RawMessage   `json:"metadata,omitempty"`
+	MetadataPolicy json.RawMessage   `json:"metadata_policy,omitempty"`
+	TrustMarkIDs   []string          `json:"trust_mark_ids,omitempty"`
 	TrustMarks     []json.RawMessage `json:"trust_marks,omitempty"`
-	SourceEndpoint string          `json:"source_endpoint,omitempty"`
+	SourceEndpoint string            `json:"source_endpoint,omitempty"`
 }
 
 // BuildTAEntityConfig constructs and signs the Trust Anchor's own Entity
@@ -121,18 +120,9 @@ func BuildTAEntityConfig(cfg TrustAnchorConfig, signer crypto.Signer, alg jwa.Si
 		entityID = cfg.BaseURL
 	}
 
-	// ── Build the TA's federation signing JWKS (public key only) ─────────────
-	pubJWK, err := jwk.PublicKeyOf(signer.Public())
+	jwksBytes, err := entitySigningJWKS(signer, alg, kid, cfg.SigningKeys, nil)
 	if err != nil {
-		return nil, fmt.Errorf("federation/ta: derive public JWK: %w", err)
-	}
-	_ = pubJWK.Set(jwk.KeyIDKey, kid)
-	_ = pubJWK.Set(jwk.AlgorithmKey, alg.String())
-	_ = pubJWK.Set(jwk.KeyUsageKey, "sig")
-
-	jwksBytes, err := json.Marshal(map[string]any{"keys": []jwk.Key{pubJWK}})
-	if err != nil {
-		return nil, fmt.Errorf("federation/ta: marshal JWKS: %w", err)
+		return nil, err
 	}
 
 	// ── Build federation_entity metadata with TA endpoints ────────────────────

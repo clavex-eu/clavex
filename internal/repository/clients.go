@@ -502,6 +502,8 @@ type FederationRegisterParams struct {
 	// (OIDF §10.2) the RP's entity ID is its client_id; leave empty for
 	// explicit registration to auto-generate a random opaque client_id.
 	ClientID                string
+	TrustAnchor             string
+	ExpiresAt               int64
 	Name                    string
 	RedirectURIs            []string
 	PostLogoutRedirectURIs  []string
@@ -543,6 +545,10 @@ func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRe
 		"federation_entity_id":         p.EntityID,
 		"federation_registration_type": regType,
 	}
+	if p.TrustAnchor != "" && p.ExpiresAt > 0 {
+		meta["federation_trust_anchor"] = p.TrustAnchor
+		meta["federation_expires_at"] = p.ExpiresAt
+	}
 	metaJSON, _ := json.Marshal(meta)
 
 	clientID := p.ClientID
@@ -559,8 +565,8 @@ func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRe
 			redirect_uris, post_logout_redirect_uris,
 			grant_types, response_types,
 			token_endpoint_auth_method, logo_url,
-			metadata, jwks_uri, jwks
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			metadata, jwks_uri, jwks, scopes
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 		ON CONFLICT (org_id, (metadata->>'federation_entity_id'))
 		DO UPDATE SET
 			name                      = EXCLUDED.name,
@@ -572,8 +578,13 @@ func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRe
 			logo_url                  = EXCLUDED.logo_url,
 			jwks_uri                  = EXCLUDED.jwks_uri,
 			jwks                      = EXCLUDED.jwks,
+   scopes                    = EXCLUDED.scopes,
+   metadata                  = oidc_clients.metadata || EXCLUDED.metadata,
 			updated_at                = NOW()
-		RETURNING client_id, org_id, name,
+  WHERE oidc_clients.is_active AND
+        COALESCE(oidc_clients.metadata->>'federation_registration_type', 'explicit') =
+        EXCLUDED.metadata->>'federation_registration_type'
+  RETURNING client_id, org_id, name,
 		          redirect_uris, post_logout_redirect_uris,
 		          grant_types, response_types, scopes,
 		          token_endpoint_auth_method, logo_url,
@@ -584,7 +595,7 @@ func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRe
 		p.RedirectURIs, p.PostLogoutRedirectURIs,
 		p.GrantTypes, p.ResponseTypes,
 		p.TokenEndpointAuthMethod, p.LogoURL,
-		metaJSON, p.JWKSUri, p.JWKS,
+		metaJSON, p.JWKSUri, p.JWKS, p.Scopes,
 	).Scan(
 		&client.ClientID, &client.OrgID, &client.Name,
 		&client.RedirectURIs, &client.PostLogoutRedirectURIs,

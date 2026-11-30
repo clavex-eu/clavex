@@ -36,13 +36,14 @@ import (
 
 // TrustMarkClaims is the payload of a trust-mark+jwt.
 type TrustMarkClaims struct {
-	Issuer     string `json:"iss"`
-	Subject    string `json:"sub"`
-	TrustMarkID string `json:"id"`
-	IssuedAt   int64  `json:"iat"`
-	ExpiresAt  int64  `json:"exp"`
-	LogoURI    string `json:"logo_uri,omitempty"`
-	Ref        string `json:"ref,omitempty"`
+	Issuer        string `json:"iss"`
+	Subject       string `json:"sub"`
+	TrustMarkID   string `json:"id"` // 1.0 compatibility
+	TrustMarkType string `json:"trust_mark_type"`
+	IssuedAt      int64  `json:"iat"`
+	ExpiresAt     int64  `json:"exp"`
+	LogoURI       string `json:"logo_uri,omitempty"`
+	Ref           string `json:"ref,omitempty"`
 }
 
 // IssueTrustMark signs a Trust Mark JWT for the given subject.
@@ -74,13 +75,14 @@ func IssueTrustMark(
 	exp := now.Add(lifetime)
 
 	claims := TrustMarkClaims{
-		Issuer:      issuerEntityID,
-		Subject:     subject,
-		TrustMarkID: trustMarkID,
-		IssuedAt:    now.Unix(),
-		ExpiresAt:   exp.Unix(),
-		LogoURI:     logoURI,
-		Ref:         ref,
+		Issuer:        issuerEntityID,
+		Subject:       subject,
+		TrustMarkID:   trustMarkID,
+		TrustMarkType: trustMarkID,
+		IssuedAt:      now.Unix(),
+		ExpiresAt:     exp.Unix(),
+		LogoURI:       logoURI,
+		Ref:           ref,
 	}
 
 	payload, err := json.Marshal(claims)

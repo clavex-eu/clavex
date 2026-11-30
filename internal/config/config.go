@@ -182,6 +182,9 @@ type FederationConfig struct {
 	//   IDEM-GARR:  ["https://registry.idem.garr.it"]
 	//   GÉANT:      ["https://federation.geant.org"]
 	TrustAnchors []string `mapstructure:"trust_anchors"`
+	// TrustAnchorKeyPins constrains selected anchor IDs to independently
+	// provisioned RFC 7638 SHA-256 thumbprints (base64url, no padding).
+	TrustAnchorKeyPins map[string][]string `mapstructure:"trust_anchor_key_pins"`
 	// ConformanceTrustAnchor is an explicit installation-operator opt-in for
 	// the existing test tenant only; it never changes other tenants' trust.
 	ConformanceTrustAnchor string `mapstructure:"conformance_trust_anchor"`

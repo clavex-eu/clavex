@@ -42,7 +42,8 @@ type jarOptions struct {
 	strict bool
 	// decrypter, when set, is used to unwrap an encrypted request object before
 	// signature verification.
-	decrypter JWEDecrypter
+	decrypter      JWEDecrypter
+	federationHTTP *http.Client
 }
 
 // JAROption configures ParseJAR / FetchRequestURI.
@@ -57,6 +58,30 @@ func WithStrictIssAud() JAROption { return func(o *jarOptions) { o.strict = true
 func WithJWEDecrypter(d JWEDecrypter) JAROption {
 	return func(o *jarOptions) { o.decrypter = d }
 }
+
+// WithFederationHTTP scopes remote protocol retrieval for federation clients.
+func WithFederationHTTP(client *http.Client) JAROption {
+	return func(o *jarOptions) { o.federationHTTP = client }
+}
+
+func (o jarOptions) httpClient(client *models.OIDCClient, req *http.Request) (*http.Client, error) {
+	if !isFederationClient(client) {
+		return jarHTTPClient, nil
+	}
+	if req.URL.Scheme != "https" || req.URL.Hostname() == "" || req.URL.User != nil || req.URL.Fragment != "" {
+		return nil, fmt.Errorf("invalid federation HTTPS endpoint")
+	}
+	if o.federationHTTP != nil {
+		return o.federationHTTP, nil
+	}
+	return defaultFederationJARHTTP, nil
+}
+
+var defaultFederationJARHTTP = func() *http.Client {
+	client := safehttp.Client(10*time.Second, false)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client
+}()
 
 func collectJAROptions(opts []JAROption) jarOptions {
 	var o jarOptions
@@ -112,7 +137,7 @@ func ParseJAR(ctx context.Context, requestJWT string, client *models.OIDCClient,
 
 	if isUnsecuredJWT(requestJWT) {
 		// FAPI clients require a signed request object (FAPI 2.0 §5.3.1).
-		if client.RequestObjectSigningAlg != "" {
+		if client.RequestObjectSigningAlg != "" || isFederationClient(client) {
 			return nil, fmt.Errorf("%w: request object must be signed - alg=none is not permitted (RFC 7518 sec. 3.6, FAPI 2.0 sec. 5.3.1)", ErrFAPIJAR)
 		}
 		// Standard OIDC client: accept unsigned request object per RFC 9101.
@@ -121,7 +146,7 @@ func ParseJAR(ctx context.Context, requestJWT string, client *models.OIDCClient,
 
 	var token jwt.Token
 	// Signed JWT: resolve key set — inline JWKS takes precedence over jwks_uri.
-	keySet, err := resolveClientKeySet(ctx, client)
+	keySet, err := resolveClientKeySet(ctx, client, o)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errJAR, err)
 	}
@@ -250,6 +275,8 @@ func ParseJAR(ctx context.Context, requestJWT string, client *models.OIDCClient,
 	if isFederationClient(client) {
 		var desc string
 		switch {
+		case params["client_id"] != client.ClientID:
+			desc = "request object client_id does not match the federation registration"
 		case token.Issuer() == "":
 			desc = "request object is missing the required iss claim (OpenID Federation 12.1.1.1)"
 		case token.Issuer() != client.ClientID:
@@ -260,7 +287,9 @@ func ParseJAR(ctx context.Context, requestJWT string, client *models.OIDCClient,
 			desc = "request object aud claim must include the authorization server issuer (OpenID Federation 12.1.1.1)"
 		case token.Expiration().IsZero():
 			desc = "request object is missing the required exp claim (OpenID Federation 12.1.1.1)"
-		case token.JwtID() == "":
+		case time.Until(token.Expiration()) > time.Hour:
+			desc = "request object expiration exceeds the supported one-hour lifetime"
+		case token.JwtID() == "" || len(token.JwtID()) > 256:
 			desc = "request object is missing the required jti claim (OpenID Federation 12.1.1.1)"
 		}
 		if desc != "" {
@@ -341,7 +370,11 @@ func FetchRequestURI(ctx context.Context, requestURI string, client *models.OIDC
 		return nil, fmt.Errorf("%w: invalid request_uri: %v", errJAR, err)
 	}
 
-	resp, err := jarHTTPClient.Do(req)
+	httpClient, err := collectJAROptions(opts).httpClient(client, req)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: could not fetch request_uri: %v", errJAR, err)
 	}
@@ -417,7 +450,7 @@ func isUnsecuredJWT(raw string) bool {
 // Resolution order:
 //  1. Inline JWKS stored at registration time (client.JWKS) — no network call.
 //  2. Remote jwks_uri fetched on demand (client.JWKSUri).
-func resolveClientKeySet(ctx context.Context, client *models.OIDCClient) (jwk.Set, error) {
+func resolveClientKeySet(ctx context.Context, client *models.OIDCClient, options jarOptions) (jwk.Set, error) {
 	if client.JWKS != nil && len(*client.JWKS) > 2 { // "{}" is 2 bytes
 		ks, err := jwk.Parse(*client.JWKS)
 		if err != nil {
@@ -428,7 +461,7 @@ func resolveClientKeySet(ctx context.Context, client *models.OIDCClient) (jwk.Se
 	if client.JWKSUri != nil && *client.JWKSUri != "" {
 		fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		ks, err := fetchJWKS(fetchCtx, *client.JWKSUri)
+		ks, err := fetchJWKS(fetchCtx, *client.JWKSUri, client, options)
 		if err != nil {
 			return nil, fmt.Errorf("could not fetch client jwks_uri: %v", err)
 		}
@@ -438,12 +471,16 @@ func resolveClientKeySet(ctx context.Context, client *models.OIDCClient) (jwk.Se
 }
 
 // fetchJWKS retrieves a JWKS from the given URI.
-func fetchJWKS(ctx context.Context, uri string) (jwk.Set, error) {
+func fetchJWKS(ctx context.Context, uri string, client *models.OIDCClient, options jarOptions) (jwk.Set, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, uri, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := jarHTTPClient.Do(req)
+	httpClient, err := options.httpClient(client, req)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -451,5 +488,5 @@ func fetchJWKS(ctx context.Context, uri string) (jwk.Set, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("jwks_uri returned HTTP %d", resp.StatusCode)
 	}
-	return jwk.ParseReader(resp.Body)
+	return jwk.ParseReader(io.LimitReader(resp.Body, 512*1024))
 }

@@ -22,47 +22,47 @@ import (
 // FederationSubordinate is a registered subordinate entity in the private
 // Trust Anchor's federation.
 type FederationSubordinate struct {
-	ID               uuid.UUID
-	OrgID            uuid.UUID
-	EntityID         string
-	Name             string
-	EntityTypes      []string
-	JWKS             json.RawMessage // {"keys":[...]}
-	JWKSUri          string
-	MetadataOverride json.RawMessage
-	MetadataPolicy   json.RawMessage
-	TrustMarkIDs     []string
-	Status           string
+	ID                uuid.UUID
+	OrgID             uuid.UUID
+	EntityID          string
+	Name              string
+	EntityTypes       []string
+	JWKS              json.RawMessage // {"keys":[...]}
+	JWKSUri           string
+	MetadataOverride  json.RawMessage
+	MetadataPolicy    json.RawMessage
+	TrustMarkIDs      []string
+	Status            string
 	StatementLifetime int
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 // FederationTrustMarkType describes a Trust Mark that this TA can issue.
 type FederationTrustMarkType struct {
-	ID          uuid.UUID
-	OrgID       uuid.UUID
-	TrustMarkID string // URI identifier
-	Name        string
-	Description string
-	LogoURI     string
-	RefURI      string
+	ID           uuid.UUID
+	OrgID        uuid.UUID
+	TrustMarkID  string // URI identifier
+	Name         string
+	Description  string
+	LogoURI      string
+	RefURI       string
 	LifetimeSecs int
-	CreatedAt   time.Time
+	CreatedAt    time.Time
 }
 
 // FederationTrustMark is an issued (signed) trust mark for a specific subject.
 type FederationTrustMark struct {
-	ID          uuid.UUID
-	OrgID       uuid.UUID
-	TrustMarkID string
-	Subject     string
-	IssuedJWT   string
-	ExpiresAt   time.Time
-	Revoked     bool
-	RevokedAt   *time.Time
+	ID            uuid.UUID
+	OrgID         uuid.UUID
+	TrustMarkID   string
+	Subject       string
+	IssuedJWT     string
+	ExpiresAt     time.Time
+	Revoked       bool
+	RevokedAt     *time.Time
 	RevokedReason string
-	IssuedAt    time.Time
+	IssuedAt      time.Time
 }
 
 // ── Params ────────────────────────────────────────────────────────────────────
@@ -70,16 +70,16 @@ type FederationTrustMark struct {
 // UpsertSubordinateParams holds the data for registering or updating a
 // subordinate entity in the TA's federation.
 type UpsertSubordinateParams struct {
-	OrgID            uuid.UUID
-	EntityID         string
-	Name             string
-	EntityTypes      []string
-	JWKS             json.RawMessage
-	JWKSUri          string
-	MetadataOverride json.RawMessage
-	MetadataPolicy   json.RawMessage
-	TrustMarkIDs     []string
-	Status           string // "active" | "suspended" | "revoked"
+	OrgID             uuid.UUID
+	EntityID          string
+	Name              string
+	EntityTypes       []string
+	JWKS              json.RawMessage
+	JWKSUri           string
+	MetadataOverride  json.RawMessage
+	MetadataPolicy    json.RawMessage
+	TrustMarkIDs      []string
+	Status            string // "active" | "suspended" | "revoked"
 	StatementLifetime int
 }
 
@@ -108,6 +108,9 @@ func NewFederationRepository(pool *pgxpool.Pool) *FederationRepository {
 
 // UpsertSubordinate creates or updates a subordinate entity registration.
 func (r *FederationRepository) UpsertSubordinate(ctx context.Context, p UpsertSubordinateParams) (*FederationSubordinate, error) {
+	if p.TrustMarkIDs == nil {
+		p.TrustMarkIDs = []string{}
+	}
 	if p.Status == "" {
 		p.Status = "active"
 	}
@@ -303,6 +306,7 @@ ON CONFLICT (org_id, trust_mark_id, subject) DO UPDATE SET
     revoked_at = NULL,
     revoked_reason = NULL,
     issued_at  = now()
+WHERE NOT federation_trust_marks.revoked
 RETURNING id, org_id, trust_mark_id, subject, issued_jwt, expires_at,
           revoked, revoked_at, revoked_reason, issued_at`
 

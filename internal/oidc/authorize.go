@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -183,6 +184,10 @@ func ValidateAuthorizeRequest(
 			"request object must not contain a sub claim (OpenID Federation 12.1.1.1)")
 	}
 
+	if client.Metadata["federation_registration_type"] == "automatic" && !requestObjectProcessed {
+		return nil, authErr("invalid_request", "automatic registration requires a signed request object or authenticated PAR")
+	}
+
 	// A federation request-object policy violation detected while parsing the JAR
 	// (e.g. a missing required claim) is surfaced here, now that the redirect_uri
 	// is validated, as a redirectable error to the RP.
@@ -265,6 +270,9 @@ func ValidateAuthorizeRequest(
 	// as client scopes, and for authorization_details-only requests.
 	if !hasAuthDetails && !isAttestClient && !isCredentialScope {
 		scope = FilterScope(scope, client.Scopes)
+	}
+	if _, federated := client.Metadata["federation_entity_id"]; federated && (hasAuthDetails || !slices.Contains(strings.Fields(scope), "openid")) {
+		return nil, authErr("invalid_scope", "federation authorization requires an admitted openid scope")
 	}
 
 	// A client is "public" only when it explicitly declares no authentication

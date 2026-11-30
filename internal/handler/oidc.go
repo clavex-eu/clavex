@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -758,11 +759,9 @@ func (h *OIDCHandler) Discovery(c echo.Context) error {
 	// advertise higher assurance solely because an RP requested it.
 	resp["acr_values_supported"] = []string{"0"}
 
-	// OpenID Federation 1.0 — advertise federation support when enabled.
-	// OIDF §10.1: client_registration_types_supported and
-	// federation_registration_endpoint are required in the Discovery document
-	// when the OP participates in a federation.
-	if h.cfg.Federation.Enabled {
+	// Advertise federation registration only when this tenant has configured trust.
+	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
+	if fc.Enabled && !fc.TrustAnchorMode && len(fc.TrustAnchors) > 0 {
 		resp["client_registration_types_supported"] = []string{"automatic", "explicit"}
 		resp["federation_registration_endpoint"] = base + "/federation/register"
 		resp["request_object_signing_alg_values_supported"] = []string{"RS256", "PS256", "ES256"}
@@ -1022,12 +1021,14 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// federation RP is not yet in the database, so its request object can only be
 	// resolved and verified once auto-registration has fetched the RP's entity
 	// configuration (and thus its protocol jwks_uri).
-	clientLookup := oidc.ClientLookup(h.clients)
 	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
-	if fc.Enabled && len(fc.TrustAnchors) > 0 {
-		resolver := federation.NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
-		clientLookup = federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
+	jarOptions := h.jarDecryptOpts()
+	var resolver *federation.Resolver
+	if fc.Enabled {
+		resolver = federation.NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
+		jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
 	}
+	clientLookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
 
 	if requestURI := params["request_uri"]; requestURI != "" {
 		if strings.HasPrefix(requestURI, parURNPrefix) {
@@ -1078,7 +1079,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 			if err != nil {
 				return echo.NewHTTPError(http.StatusBadRequest, "unknown client_id")
 			}
-			jarParams, jarErr := oidc.FetchRequestURI(ctx, requestURI, jarClient, tc.Issuer, h.jarDecryptOpts()...)
+			jarParams, jarErr := oidc.FetchRequestURI(ctx, requestURI, jarClient, tc.Issuer, jarOptions...)
 			if jarErr != nil {
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid request_uri: "+jarErr.Error())
 			}
@@ -1094,6 +1095,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 				params["client_id"] = queryClientID
 			}
 			delete(params, "request_uri")
+			h.enforceRequestObjectJTIReplay(c, params)
 			requestObjectProcessed = true
 		} else {
 			return echo.NewHTTPError(http.StatusBadRequest, "unsupported request_uri format")
@@ -1108,7 +1110,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		clientID := params["client_id"]
 		if clientID != "" {
 			if jarClient, err := clientLookup.GetByClientID(ctx, clientID); err == nil {
-				jarParams, jarErr := oidc.ParseJAR(ctx, requestJWT, jarClient, tc.Issuer, h.jarDecryptOpts()...)
+				jarParams, jarErr := oidc.ParseJAR(ctx, requestJWT, jarClient, tc.Issuer, jarOptions...)
 				if jarErr != nil {
 					return echo.NewHTTPError(http.StatusBadRequest, "invalid request object: "+jarErr.Error())
 				}
@@ -1978,6 +1980,14 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		var cl *models.OIDCClient
 		if fetched, clErr := h.clients.GetByClientID(ctx, clientID); clErr == nil {
 			cl = fetched
+			if _, federated := cl.Metadata["federation_entity_id"]; federated {
+				if !slices.Contains(cl.GrantTypes, "authorization_code") ||
+					!slices.Contains(cl.RedirectURIs, c.FormValue("redirect_uri")) {
+					return tokenError(c, "invalid_grant", "federation client registration does not permit this exchange")
+				}
+				tc.DisableRefreshToken = !slices.Contains(cl.GrantTypes, "refresh_token")
+				tc.RegisteredScopes = cl.Scopes
+			}
 			idTokenAlg = cl.IDTokenSignedResponseAlg
 			// FAPI 2.0 §5.3.1.1-6: sender-constrained token required (DPoP or mTLS).
 			// Accept an mTLS client certificate as an alternative so that the same
@@ -2100,6 +2110,13 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		var clForRefresh *models.OIDCClient
 		if fetched, clErr := h.clients.GetByClientID(ctx, clientID); clErr == nil {
 			clForRefresh = fetched
+			if _, federated := fetched.Metadata["federation_entity_id"]; federated {
+				tc.RegisteredScopes = fetched.Scopes
+			}
+			if _, federated := fetched.Metadata["federation_entity_id"]; federated &&
+				!slices.Contains(fetched.GrantTypes, "refresh_token") {
+				return tokenError(c, "unauthorized_client", "federation client is not registered for refresh_token")
+			}
 			if clForRefresh.DpopBoundAccessTokens && dpop == nil && mtls == nil {
 				return tokenError(c, "invalid_request",
 					"sender-constrained access token required: provide a DPoP proof or mTLS client certificate")
@@ -2709,6 +2726,32 @@ func (h *OIDCHandler) CheckSession(c echo.Context) error {
 // client assertion (draft-ietf-oauth-attestation-based-client-auth).
 // Returns (clientID, clientSecret, error).
 func (h *OIDCHandler) authenticateClient(c echo.Context) (string, string, string, error) {
+	id, secret, proof, err := h.authenticateClientCredentials(c)
+	if err != nil {
+		return "", "", "", err
+	}
+	if slug := c.Param("org_slug"); slug != "" {
+		ctx := c.Request().Context()
+		org, err := h.orgs.GetBySlug(ctx, slug)
+		if err != nil || !org.IsActive {
+			return "", "", "", echo.ErrUnauthorized
+		}
+		client, err := h.clients.GetForOrg(ctx, id, org.ID)
+		if err != nil || !client.IsActive {
+			return "", "", "", echo.ErrUnauthorized
+		}
+		cfg := h.cfg.Federation.ForTenant(slug, org.ConformanceMode)
+		if !cfg.Enabled {
+			cfg.TrustAnchors = nil
+		}
+		if !federation.FederationClientUsable(client, cfg.TrustAnchors) {
+			return "", "", "", echo.ErrUnauthorized
+		}
+	}
+	return id, secret, proof, nil
+}
+
+func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, string, string, error) {
 	// SPIFFE profiles have their own transport/verifier and positive admission.
 	if c.FormValue("client_assertion_type") == spiffe.AssertionType {
 		id, err := h.authenticateSPIFFE(c, spiffe.Method)
@@ -2866,7 +2909,11 @@ func (h *OIDCHandler) authenticateClientByAssertionAt(c echo.Context, endpoint s
 	if requested := c.FormValue("client_id"); requested != "" && requested != clientID {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "client_id does not match client_assertion")
 	}
-	client, err := h.clients.GetByClientID(ctx, clientID)
+	lookup := oidc.ClientLookup(h.clients)
+	if parLookup, ok := ctx.Value(parFederationLookupKey{}).(oidc.ClientLookup); ok {
+		lookup = parLookup
+	}
+	client, err := lookup.GetByClientID(ctx, clientID)
 	if err != nil || !client.IsActive {
 		return "", echo.NewHTTPError(http.StatusUnauthorized, "unknown client")
 	}
@@ -2941,8 +2988,22 @@ func (h *OIDCHandler) resolveClientJWKS(ctx context.Context, client *models.OIDC
 	case client.JWKSUri != nil && *client.JWKSUri != "":
 		fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		req, _ := http.NewRequestWithContext(fetchCtx, http.MethodGet, *client.JWKSUri, nil)
-		resp, httpErr := http.DefaultClient.Do(req)
+		req, requestErr := http.NewRequestWithContext(fetchCtx, http.MethodGet, *client.JWKSUri, nil)
+		if requestErr != nil {
+			return nil, echo.NewHTTPError(http.StatusUnauthorized, "invalid client jwks_uri")
+		}
+		transport := http.DefaultClient
+		if _, federated := client.Metadata["federation_entity_id"]; federated {
+			if req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Hostname() == "" {
+				return nil, echo.NewHTTPError(http.StatusUnauthorized, "invalid federation protocol jwks_uri")
+			}
+			org, err := h.orgs.GetByID(ctx, client.OrgID)
+			if err != nil || !org.IsActive {
+				return nil, echo.ErrUnauthorized
+			}
+			transport = federation.NewTenantResolver(h.cfg.Federation, org.Slug, org.ConformanceMode).ProtocolHTTPClient()
+		}
+		resp, httpErr := transport.Do(req)
 		if httpErr != nil || resp.StatusCode != http.StatusOK {
 			if resp != nil {
 				resp.Body.Close()
@@ -2950,7 +3011,7 @@ func (h *OIDCHandler) resolveClientJWKS(ctx context.Context, client *models.OIDC
 			return nil, echo.NewHTTPError(http.StatusUnauthorized, "cannot fetch client jwks_uri")
 		}
 		defer resp.Body.Close()
-		keySet, err = jwkPkg.ParseReader(resp.Body)
+		keySet, err = jwkPkg.ParseReader(io.LimitReader(resp.Body, 512*1024))
 		if err != nil {
 			return nil, echo.NewHTTPError(http.StatusUnauthorized, "invalid JWKS at jwks_uri")
 		}
@@ -4003,7 +4064,7 @@ func loginActionToMethod(action string) string {
 // ParseJAR via reserved params (only for federation clients). A first sighting
 // is recorded in Redis with a TTL covering the request object's lifetime; a
 // repeat sighting records a redirectable invalid_request_object policy error.
-// Store errors fail open so a transient Redis issue cannot block valid requests.
+// Federation request objects require an available replay store.
 func (h *OIDCHandler) enforceRequestObjectJTIReplay(c echo.Context, params map[string]string) {
 	jti := params[oidc.JARJtiKey]
 	// jti/exp are internal markers — drop them so they never flow downstream.
@@ -4025,10 +4086,12 @@ func (h *OIDCHandler) enforceRequestObjectJTIReplay(c echo.Context, params map[s
 	}
 
 	// Scope by client_id so distinct RPs reusing a jti value cannot collide.
-	key := "oidc:jarjti:" + params["client_id"] + ":" + jti
+	key := "oidc:jarjti:" + oidc.HashToken(c.Param("org_slug")+"\x00"+params["client_id"]+"\x00"+jti)
 	firstUse, err := h.rdb.SetNX(c.Request().Context(), key, "1", ttl).Result()
 	if err != nil {
-		c.Logger().Warnf("federation: jti replay check failed (failing open): %v", err)
+		c.Logger().Warnf("federation: jti replay check unavailable: %v", err)
+		params[oidc.JARPolicyErrorKey] = "temporarily_unavailable"
+		params[oidc.JARPolicyDescKey] = "federation request replay protection unavailable"
 		return
 	}
 	if !firstUse {

@@ -4,8 +4,10 @@ package handler
 // Methods on OIDCHandler.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"github.com/clavex-eu/clavex/internal/federation"
 	"net/http"
 	"time"
 
@@ -29,12 +31,24 @@ const parKeyPrefix = "par:"
 // client sends the parameters inside a signed JAR (RFC 9101 `request` JWT).
 // We parse the JWT and merge its claims before validating required fields so
 // that parameters carried only inside the JWT are correctly accepted.
+type parFederationLookupKey struct{}
+
 func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 	ctx := c.Request().Context()
 	orgSlug := c.Param("org_slug")
 	ctx, span := tracing.Tracer("clavex/handler").Start(ctx, "handler.oidc.par")
 	defer span.End()
 	span.SetAttributes(attribute.String("org_slug", orgSlug))
+
+	jarOptions := h.jarDecryptOpts()
+	if c.FormValue("client_assertion") != "" && h.cfg.Federation.Enabled {
+		if org, err := h.orgs.GetBySlug(ctx, orgSlug); err == nil && org.IsActive {
+			resolver := federation.NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
+			jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
+			lookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
+			c.SetRequest(c.Request().WithContext(context.WithValue(ctx, parFederationLookupKey{}, lookup)))
+		}
+	}
 
 	// Client authentication required.
 	clientID, _, _, err := h.authenticateClient(c)
@@ -51,7 +65,7 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 	// Build canonical parameter map (exclude client_secret).
 	params := make(map[string]string)
 	for k, vs := range c.Request().Form {
-		if k == "client_secret" {
+		if k == "client_secret" || k == "client_assertion" || k == "client_assertion_type" {
 			continue
 		}
 		if len(vs) > 0 {
@@ -73,10 +87,14 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 	// as plain form fields, which is required by fapi_request_method=signed_non_repudiation.
 	if requestJWT := params["request"]; requestJWT != "" {
 		if jarClient, jarErr := h.clients.GetByClientID(ctx, clientID); jarErr == nil {
-			jarParams, parseErr := oidc.ParseJAR(ctx, requestJWT, jarClient, h.issuerFromRequest(c, orgSlug), h.jarDecryptOpts()...)
+			jarParams, parseErr := oidc.ParseJAR(ctx, requestJWT, jarClient, h.issuerFromRequest(c, orgSlug), jarOptions...)
 			if parseErr != nil {
 				// JAR RFC 9101 §6.3: request object violations use "invalid_request_object".
 				return tokenError(c, "invalid_request_object", parseErr.Error())
+			}
+			h.enforceRequestObjectJTIReplay(c, jarParams)
+			if jarParams[oidc.JARPolicyErrorKey] != "" {
+				return tokenError(c, jarParams[oidc.JARPolicyErrorKey], jarParams[oidc.JARPolicyDescKey])
 			}
 			// JAR RFC 9101 §6.2: the request object MUST NOT contain
 			// a "request" or "request_uri" authorization request parameter.

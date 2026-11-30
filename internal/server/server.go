@@ -290,7 +290,6 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		enrichment.SetHTTPClient(relaxed)
 		// Same opt-out for the SSRF-guarded fetchers: federation trust-chain
 		// resolution, OIDC request_uri/jwks_uri, and Vault SSH CA.
-		federation.SetDefaultHTTPClient(relaxed)
 		oidc.SetJARHTTPClient(relaxed)
 		handler.SetVaultHTTPClient(relaxed)
 		// Same opt-out for admin-configured upstream IdP (token/userinfo) and
@@ -590,10 +589,12 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		tenant.GET("/federation/subordinates", fedH.SubordinatesDiscovery)
 		// OIDF §7.4 — issue a trust mark to a subject entity
 		tenant.POST("/federation/trust-mark", fedH.TrustMarkEndpoint)
+		tenant.GET("/federation/trust-mark", fedH.GetTrustMark)
 		// OIDF §7.5 — list subjects holding a given trust mark
 		tenant.GET("/federation/trust-mark/list", fedH.TrustMarkListEndpoint)
 		// OIDF §7.6 — check trust mark active/revoked status
 		tenant.GET("/federation/trust-mark/status", fedH.TrustMarkStatusEndpoint)
+		tenant.POST("/federation/trust-mark/status", fedH.SignedTrustMarkStatus)
 
 		// AuthZen Authorization API 1.0 (OpenID Foundation)
 		// POST /access/v1/evaluation  — single authorization decision (PDP)
