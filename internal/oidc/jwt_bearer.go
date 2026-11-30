@@ -2,6 +2,9 @@ package oidc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -34,7 +37,8 @@ import (
 // (draft-ietf-oauth-identity-assertion-authz-grant) — see
 // docs/ID-JAG-ROADMAP.md.
 //
-// Errors are *TokenError with Code "invalid_grant" (RFC 7523 §3.1).
+// Validation errors are *TokenError with Code "invalid_grant" (RFC 7523 §3.1).
+// A failed replay store returns ErrClientReplayUnavailable.
 func ValidateJWTBearerGrant(
 	ctx context.Context,
 	assertion string,
@@ -65,20 +69,21 @@ func ValidateJWTBearerGrant(
 	}
 
 	// ── Step 2: verify signature + exp/nbf/iat (with clock-skew tolerance) ───
-	if _, err = jwt.Parse([]byte(assertion),
+	verified, err := jwt.Parse([]byte(assertion),
 		jwt.WithKeySet(keySet,
 			jws.WithRequireKid(false),
 			jws.WithInferAlgorithmFromKey(true),
 		),
 		jwt.WithValidate(true),
 		jwt.WithAcceptableSkew(30*time.Second),
-	); err != nil {
+	)
+	if err != nil {
 		return invalid("assertion verification failed: " + strings.ReplaceAll(err.Error(), `"`, ""))
 	}
 
 	// ── Step 3: aud MUST identify the token endpoint (RFC 7523 §3 item 3) ────
 	audOK := false
-	for _, a := range unverified.Audience() {
+	for _, a := range verified.Audience() {
 		if a == tokenEndpoint {
 			audOK = true
 			break
@@ -88,19 +93,58 @@ func ValidateJWTBearerGrant(
 		return invalid("assertion aud must include the token endpoint (RFC 7523 sec. 3)")
 	}
 
-	// ── Step 4: JTI replay prevention ─────────────────────────────────────────
-	if jtiCache != nil {
-		if jti := unverified.JwtID(); jti != "" {
-			ttl := time.Until(unverified.Expiration())
-			if ttl <= 0 {
-				ttl = 5 * time.Minute
-			}
-			used, cacheErr := jtiCache.CheckAndSet(ctx, "jwtbearer:jti:"+jti, ttl)
-			if cacheErr == nil && used {
-				return invalid("assertion jti already used")
-			}
-		}
+	// Generic RFC 7523 retains optional jti. A configured store fails closed.
+	if err := ConsumeJWTBearerAssertion(ctx, verified, jtiCache, tokenEndpoint, false); err != nil {
+		return nil, err
 	}
+	return verified, nil
+}
 
-	return unverified, nil
+// ConsumeJWTBearerAssertion atomically consumes a verified assertion. Workload
+// callers invoke this after policy evaluation and require both jti and a store.
+// The namespace binds replay state to the tenant/trust (or endpoint for generic
+// callers); issuer and jti are hashed to avoid delimiter and cross-issuer collisions.
+func ConsumeJWTBearerAssertion(ctx context.Context, tok jwt.Token, cache JTICache, namespace string, required bool) error {
+	invalid := func(s string) error { return &TokenError{Code: "invalid_grant", Description: s} }
+	if tok.JwtID() == "" {
+		if required {
+			return invalid("assertion jti is required by the workload profile")
+		}
+		return nil
+	}
+	if cache == nil {
+		if required {
+			return ErrClientReplayUnavailable
+		}
+		return nil
+	}
+	tuple, _ := json.Marshal([]string{namespace, tok.Issuer(), tok.JwtID()})
+	sum := sha256.Sum256(tuple)
+	// Generic validation accepts 30 seconds skew; retain replay state throughout
+	// that acceptance window too. Workload issuance separately rejects expired JWTs.
+	ttl := time.Until(tok.Expiration().Add(30 * time.Second))
+	if ttl <= 0 {
+		return invalid("assertion expired")
+	}
+	used, err := cache.CheckAndSet(ctx, "jwtbearer:jti:"+hex.EncodeToString(sum[:]), ttl)
+	if err != nil {
+		return ErrClientReplayUnavailable
+	}
+	if used {
+		return invalid("assertion jti already used")
+	}
+	return nil
+}
+
+// ValidateWorkloadAssertionTimes adds the explicit workload profile restrictions
+// without changing the generic RFC 7523 validation contract.
+func ValidateWorkloadAssertionTimes(tok jwt.Token, maxLifetime time.Duration, now time.Time) error {
+	if tok.JwtID() == "" || tok.IssuedAt().IsZero() || maxLifetime <= 0 ||
+		!tok.Expiration().After(now) || tok.NotBefore().After(now) ||
+		tok.IssuedAt().After(now.Add(30*time.Second)) ||
+		!tok.Expiration().After(tok.IssuedAt()) ||
+		tok.Expiration().Sub(tok.IssuedAt()) > maxLifetime || now.Sub(tok.IssuedAt()) > maxLifetime {
+		return &TokenError{Code: "invalid_grant", Description: "assertion does not satisfy workload lifetime/jti policy"}
+	}
+	return nil
 }
