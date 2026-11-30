@@ -4,15 +4,15 @@ package handler
 //
 // These endpoints allow TA operators to manage the federation via the admin API:
 //
-//   POST   /api/v1/organizations/:id/federation/subordinates
-//   GET    /api/v1/organizations/:id/federation/subordinates
-//   PUT    /api/v1/organizations/:id/federation/subordinates/:entity_id
-//   DELETE /api/v1/organizations/:id/federation/subordinates/:entity_id  (revoke)
+//   POST   /api/v1/organizations/:org_id/federation/subordinates
+//   GET    /api/v1/organizations/:org_id/federation/subordinates
+//   PUT    /api/v1/organizations/:org_id/federation/subordinates/:entity_id
+//   DELETE /api/v1/organizations/:org_id/federation/subordinates/:entity_id  (revoke)
 //
-//   POST   /api/v1/organizations/:id/federation/trust-mark-types
-//   GET    /api/v1/organizations/:id/federation/trust-mark-types
-//   POST   /api/v1/organizations/:id/federation/trust-marks             (issue)
-//   DELETE /api/v1/organizations/:id/federation/trust-marks             (revoke)
+//   POST   /api/v1/organizations/:org_id/federation/trust-mark-types
+//   GET    /api/v1/organizations/:org_id/federation/trust-mark-types
+//   POST   /api/v1/organizations/:org_id/federation/trust-marks             (issue)
+//   DELETE /api/v1/organizations/:org_id/federation/trust-marks             (revoke)
 
 import (
 	"encoding/json"
@@ -59,9 +59,9 @@ type upsertSubordinateRequest struct {
 	StatementLifetime int             `json:"statement_lifetime_seconds,omitempty"`
 }
 
-// RegisterSubordinate handles POST /api/v1/organizations/:id/federation/subordinates
+// RegisterSubordinate handles POST /api/v1/organizations/:org_id/federation/subordinates
 func (h *FederationTAHandler) RegisterSubordinate(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -99,20 +99,20 @@ func (h *FederationTAHandler) RegisterSubordinate(c echo.Context) error {
 	entityType := "subordinate"
 	entityID := req.EntityID
 	h.fedAudit(c, orgID, "federation.subordinate.register", entityID, "success", map[string]any{
-		"name":          req.Name,
-		"entity_types":  req.EntityTypes,
+		"name":           req.Name,
+		"entity_types":   req.EntityTypes,
 		"trust_mark_ids": req.TrustMarkIDs,
-		"status":        sub.Status,
+		"status":         sub.Status,
 	})
 	_ = entityType
 	return c.JSON(http.StatusCreated, subordinateResponse(sub))
 }
 
-// ListSubordinatesAdmin handles GET /api/v1/organizations/:id/federation/subordinates
+// ListSubordinatesAdmin handles GET /api/v1/organizations/:org_id/federation/subordinates
 //
 // Optional query param: status — filter by "active" (default), "suspended", "revoked", or "all".
 func (h *FederationTAHandler) ListSubordinatesAdmin(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -135,9 +135,9 @@ func (h *FederationTAHandler) ListSubordinatesAdmin(c echo.Context) error {
 	})
 }
 
-// GetSubordinate handles GET /api/v1/organizations/:id/federation/subordinates/detail?entity_id=...
+// GetSubordinate handles GET /api/v1/organizations/:org_id/federation/subordinates/detail?entity_id=...
 func (h *FederationTAHandler) GetSubordinate(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -152,9 +152,9 @@ func (h *FederationTAHandler) GetSubordinate(c echo.Context) error {
 	return c.JSON(http.StatusOK, subordinateResponse(sub))
 }
 
-// UpdateSubordinate handles PUT /api/v1/organizations/:id/federation/subordinates?entity_id=...
+// UpdateSubordinate handles PUT /api/v1/organizations/:org_id/federation/subordinates?entity_id=...
 func (h *FederationTAHandler) UpdateSubordinate(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -190,18 +190,18 @@ func (h *FederationTAHandler) UpdateSubordinate(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to update subordinate")
 	}
 	h.fedAudit(c, orgID, "federation.subordinate.update", entityID, "success", map[string]any{
-		"name":          req.Name,
-		"entity_types":  req.EntityTypes,
+		"name":           req.Name,
+		"entity_types":   req.EntityTypes,
 		"trust_mark_ids": req.TrustMarkIDs,
-		"status":        sub.Status,
+		"status":         sub.Status,
 	})
 	return c.JSON(http.StatusOK, subordinateResponse(sub))
 }
 
-// RevokeSubordinate handles DELETE /api/v1/organizations/:id/federation/subordinates
+// RevokeSubordinate handles DELETE /api/v1/organizations/:org_id/federation/subordinates
 // Query param: entity_id — the subordinate to revoke.
 func (h *FederationTAHandler) RevokeSubordinate(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -230,9 +230,9 @@ type upsertTrustMarkTypeRequest struct {
 	LifetimeSecs int    `json:"lifetime_seconds,omitempty"`
 }
 
-// UpsertTrustMarkType handles POST /api/v1/organizations/:id/federation/trust-mark-types
+// UpsertTrustMarkType handles POST /api/v1/organizations/:org_id/federation/trust-mark-types
 func (h *FederationTAHandler) UpsertTrustMarkType(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -272,9 +272,9 @@ func (h *FederationTAHandler) UpsertTrustMarkType(c echo.Context) error {
 	return c.JSON(http.StatusCreated, t)
 }
 
-// ListTrustMarkTypes handles GET /api/v1/organizations/:id/federation/trust-mark-types
+// ListTrustMarkTypes handles GET /api/v1/organizations/:org_id/federation/trust-mark-types
 func (h *FederationTAHandler) ListTrustMarkTypes(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -293,9 +293,9 @@ type revokeTrustMarkRequest struct {
 	Reason      string `json:"reason,omitempty"`
 }
 
-// RevokeTrustMark handles DELETE /api/v1/organizations/:id/federation/trust-marks
+// RevokeTrustMark handles DELETE /api/v1/organizations/:org_id/federation/trust-marks
 func (h *FederationTAHandler) RevokeTrustMark(c echo.Context) error {
-	orgID, err := fedUUIDParam(c, "id")
+	orgID, err := fedUUIDParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -371,14 +371,14 @@ func isValidURI(s string) bool {
 
 func subordinateResponse(s *repository.FederationSubordinate) map[string]any {
 	return map[string]any{
-		"id":                        s.ID,
-		"entity_id":                 s.EntityID,
-		"name":                      s.Name,
-		"entity_types":              s.EntityTypes,
-		"trust_mark_ids":            s.TrustMarkIDs,
-		"status":                    s.Status,
+		"id":                         s.ID,
+		"entity_id":                  s.EntityID,
+		"name":                       s.Name,
+		"entity_types":               s.EntityTypes,
+		"trust_mark_ids":             s.TrustMarkIDs,
+		"status":                     s.Status,
 		"statement_lifetime_seconds": s.StatementLifetime,
-		"created_at":                s.CreatedAt,
-		"updated_at":                s.UpdatedAt,
+		"created_at":                 s.CreatedAt,
+		"updated_at":                 s.UpdatedAt,
 	}
 }

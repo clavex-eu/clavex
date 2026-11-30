@@ -1207,6 +1207,136 @@
             }
           }
         }
+      },
+      "WalletNotificationRequest": {
+        "properties": {
+          "credential_id": {
+            "deprecated": true,
+            "description": "Ignored legacy extension. Credential correlation uses only the issuer-generated notification binding."
+          },
+          "event": {
+            "enum": [
+              "credential_accepted",
+              "credential_deleted",
+              "credential_failure"
+            ],
+            "type": "string"
+          },
+          "event_description": {
+            "pattern": "^[\\x20-\\x21\\x23-\\x5B\\x5D-\\x7E]*$",
+            "type": "string"
+          },
+          "notification_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "notification_id",
+          "event"
+        ],
+        "type": "object"
+      },
+      "WorkloadGrantPolicy": {
+        "type": "object",
+        "description": "When configured, admission requires a matching registered client and verified assertion claims. Registered client and issuer scopes remain upper bounds.",
+        "required": [
+          "max_assertion_lifetime_seconds",
+          "max_token_ttl_seconds",
+          "bindings"
+        ],
+        "properties": {
+          "max_assertion_lifetime_seconds": {
+            "type": "integer"
+          },
+          "max_token_ttl_seconds": {
+            "type": "integer"
+          },
+          "mapped_claims": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bindings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "subject",
+                "client_id"
+              ],
+              "properties": {
+                "subject": {
+                  "type": "string"
+                },
+                "client_id": {
+                  "type": "string"
+                },
+                "claims": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "AuditSinkRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "org_id",
+          "name",
+          "sink_type",
+          "is_active",
+          "config"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sink_type": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object"
+          },
+          "native_delivery_mode": {
+            "enum": [
+              "licensed",
+              "continuity",
+              "disabled",
+              "authorization_required"
+            ]
+          },
+          "native_entitled": {
+            "type": "boolean"
+          },
+          "native_entitlement_expired": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -1239,6 +1369,12 @@
         "scheme": "bearer",
         "bearerFormat": "OAuth access token",
         "description": "Tenant OAuth user access token; distinct from management HMAC session. Sender proof is required if cnf is present."
+      },
+      "walletIssuanceAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Issuer access token. This is not the console administrator credential."
       }
     }
   },
@@ -1248,7 +1384,7 @@
     },
     "description": "Clavex is a multi-tenant OIDC/OAuth2 identity platform. All admin endpoints require a Bearer JWT obtained from POST /api/v1/auth/login. Tenant OIDC endpoints follow RFC 8414 discovery and are prefixed with /{org_slug}.",
     "title": "Clavex Identity Platform API",
-    "version": "1.0.0"
+    "version": "3.0.0-rc.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10789,19 +10925,6 @@
           }
         },
         "summary": "Nonce",
-        "tags": [
-          "OID4VCI"
-        ]
-      }
-    },
-    "/oid4vci/notification": {
-      "post": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "summary": "Notification",
         "tags": [
           "OID4VCI"
         ]
@@ -27218,6 +27341,9 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "workload_policy": {
+                    "$ref": "#/components/schemas/WorkloadGrantPolicy"
                   }
                 },
                 "required": [
@@ -30186,6 +30312,663 @@
           "internal/middleware/csrf.go",
           "internal/handler/connector_catalog.go"
         ]
+      }
+    },
+    "/{org_slug}/oid4vci/notification": {
+      "post": {
+        "responses": {
+          "204": {
+            "description": "Accepted; empty body"
+          },
+          "400": {
+            "description": "Invalid notification binding, request or event"
+          },
+          "401": {
+            "description": "Missing/invalid/revoked issuance token or sender proof"
+          },
+          "503": {
+            "description": "Required storage unavailable"
+          }
+        },
+        "summary": "Notification",
+        "tags": [
+          "OID4VCI"
+        ],
+        "description": "Authenticated Final issuance feedback. notification_id must have been returned for this issuance response and access token or stable wallet grant. Sender constraints remain required; DPoP grants use Authorization: DPoP plus the DPoP proof header. Legacy credential_id is ignored. Recognised identical parameters are idempotent. Notifications do not revoke credentials. This historical path summary does not change the tenant-specific runtime route prefix.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WalletNotificationRequest"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "walletIssuanceAccessToken": []
+          }
+        ],
+        "operationId": "submitWalletIssuanceNotification",
+        "parameters": [
+          {
+            "name": "org_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "DPoP",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Proof required for a DPoP-bound issuance access token."
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/wsfed/relying-parties/{rp_id}/status": {
+      "patch": {
+        "tags": [
+          "WS-Federation"
+        ],
+        "summary": "Set a WS-Federation relying party’s status",
+        "description": "Requires organization identity provider permissions. Reactivation requires a valid Business or Enterprise entitlement. Disabling an existing party remains available after expiry.",
+        "operationId": "setWsFederationRelyingPartyStatus",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rp_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "is_active"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "is_active": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Status updated"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "402": {
+            "description": "Entitlement required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "404": {
+            "description": "Registration unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/superadmin/license/bootstrap": {
+      "post": {
+        "tags": [
+          "License"
+        ],
+        "summary": "Initialize licensing authority",
+        "operationId": "bootstrapInstallationLicense",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current verified installation licensing state"
+          },
+          "400": {
+            "description": "Invalid body"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Superadmin or request-origin check failed"
+          },
+          "409": {
+            "description": "Licensing authority already initialized or conflict"
+          },
+          "422": {
+            "description": "License rejected"
+          },
+          "503": {
+            "description": "License authority unavailable"
+          }
+        },
+        "description": "Superadmin session. A cookie-authenticated request must meet the configured CSRF policy.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "community": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/superadmin/license": {
+      "delete": {
+        "tags": [
+          "License"
+        ],
+        "summary": "Clear the installed license",
+        "operationId": "clearInstallationLicense",
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current verified installation licensing state"
+          },
+          "400": {
+            "description": "Invalid body"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Superadmin or request-origin check failed"
+          },
+          "409": {
+            "description": "Licensing authority already initialized or conflict"
+          },
+          "422": {
+            "description": "License rejected"
+          },
+          "503": {
+            "description": "License authority unavailable"
+          }
+        },
+        "description": "Superadmin session. A cookie-authenticated request must meet the configured CSRF policy."
+      }
+    },
+    "/api/v1/organizations/{org_id}/audit/sinks": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "List audit sinks",
+        "operationId": "listAuditSinks",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/components/schemas/AuditSinkRecord"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Create an audit sink",
+        "operationId": "createAuditSink",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "responses": {
+          "201": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSinkRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "400": {
+            "description": "Invalid sink configuration"
+          },
+          "402": {
+            "description": "Required entitlement unavailable"
+          },
+          "409": {
+            "description": "Sink state conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "sink_type": {
+                    "type": "string"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "config": {
+                    "type": "object",
+                    "description": "Native Sentinel creation requires delivery=logs_ingestion, ingestion_endpoint, dcr_immutable_id, stream and an opaque credential_ref. See the Sentinel deployment guide."
+                  },
+                  "filter_actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filter_statuses": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "sink_type",
+                  "config"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/audit/sinks/{sink_id}": {
+      "get": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Read an audit sink",
+        "operationId": "getAuditSink",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sink_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSinkRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Update an audit sink",
+        "operationId": "updateAuditSink",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sink_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSinkRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "400": {
+            "description": "Invalid sink configuration"
+          },
+          "402": {
+            "description": "Required entitlement unavailable"
+          },
+          "409": {
+            "description": "Sink state conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "sink_type": {
+                    "type": "string"
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  },
+                  "config": {
+                    "type": "object",
+                    "description": "Native Sentinel creation requires delivery=logs_ingestion, ingestion_endpoint, dcr_immutable_id, stream and an opaque credential_ref. See the Sentinel deployment guide."
+                  },
+                  "filter_actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "filter_statuses": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Delete an audit sink",
+        "operationId": "deleteAuditSink",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sink_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "responses": {
+          "200": {
+            "description": "Operation accepted"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/audit/sinks/{sink_id}/test": {
+      "post": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Send a synthetic event to an audit sink",
+        "operationId": "testAuditSink",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sink_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "400": {
+            "description": "Invalid sink configuration"
+          },
+          "402": {
+            "description": "Required entitlement unavailable"
+          },
+          "409": {
+            "description": "Sink state conflict"
+          }
+        }
       }
     }
   },
