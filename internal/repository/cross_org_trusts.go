@@ -23,7 +23,7 @@ func NewCrossOrgTrustRepository(pool *pgxpool.Pool) *CrossOrgTrustRepository {
 }
 
 const crossOrgTrustCols = `id, source_org_id, target_org_id, allowed_scopes,
-	allowed_client_ids, max_token_ttl, require_mfa, is_active, created_at, created_by`
+	allowed_client_ids, max_token_ttl, require_mfa, is_active, created_at, created_by, revision`
 
 func scanCrossOrgTrust(row pgx.Row) (*models.CrossOrgTrust, error) {
 	t := &models.CrossOrgTrust{}
@@ -31,7 +31,7 @@ func scanCrossOrgTrust(row pgx.Row) (*models.CrossOrgTrust, error) {
 		&t.ID, &t.SourceOrgID, &t.TargetOrgID,
 		&t.AllowedScopes, &t.AllowedClientIDs,
 		&t.MaxTokenTTL, &t.RequireMFA,
-		&t.IsActive, &t.CreatedAt, &t.CreatedBy,
+		&t.IsActive, &t.CreatedAt, &t.CreatedBy, &t.Revision,
 	)
 	if err != nil {
 		return nil, err
@@ -48,14 +48,27 @@ func (r *CrossOrgTrustRepository) Create(
 	requireMFA bool,
 	createdBy string,
 ) (*models.CrossOrgTrust, error) {
+	return r.CreateWithStatus(ctx, sourceOrgID, targetOrgID, allowedScopes, allowedClientIDs, maxTokenTTL, requireMFA, createdBy, true)
+}
+
+// CreateWithStatus creates a directional trust with the requested initial state.
+func (r *CrossOrgTrustRepository) CreateWithStatus(
+	ctx context.Context,
+	sourceOrgID, targetOrgID uuid.UUID,
+	allowedScopes, allowedClientIDs []string,
+	maxTokenTTL *int,
+	requireMFA bool,
+	createdBy string,
+	active bool,
+) (*models.CrossOrgTrust, error) {
 	if sourceOrgID == targetOrgID {
 		return nil, fmt.Errorf("source and target org must differ")
 	}
 	return scanCrossOrgTrust(r.pool.QueryRow(ctx, `
 		INSERT INTO cross_org_trusts
 		    (source_org_id, target_org_id, allowed_scopes, allowed_client_ids,
-		     max_token_ttl, require_mfa, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		     max_token_ttl, require_mfa, created_by, is_active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+crossOrgTrustCols,
 		sourceOrgID, targetOrgID,
 		toNullableTextArray(allowedScopes),
@@ -63,6 +76,7 @@ func (r *CrossOrgTrustRepository) Create(
 		maxTokenTTL,
 		requireMFA,
 		createdBy,
+		active,
 	))
 }
 

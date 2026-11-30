@@ -22,18 +22,21 @@ import (
 //	DELETE /api/v1/organizations/:org_id/cross-org-trusts/:trust_id
 //	GET    /api/v1/organizations/:org_id/cross-org-trusts/inbound  (trusts into this org)
 type CrossOrgTrustHandler struct {
-	repo *repository.CrossOrgTrustRepository
-	orgs *repository.OrgRepository
+	repo    *repository.CrossOrgTrustRepository
+	orgs    *repository.OrgRepository
+	clients *repository.ClientRepository
 }
 
 func NewCrossOrgTrustHandler(pool *pgxpool.Pool) *CrossOrgTrustHandler {
 	return &CrossOrgTrustHandler{
-		repo: repository.NewCrossOrgTrustRepository(pool),
-		orgs: repository.NewOrgRepository(pool),
+		repo:    repository.NewCrossOrgTrustRepository(pool),
+		orgs:    repository.NewOrgRepository(pool),
+		clients: repository.NewClientRepository(pool),
 	}
 }
 
 type createCrossOrgTrustRequest struct {
+	IsActive *bool `json:"is_active,omitempty"`
 	// TargetOrgSlug is the slug of the organization that users of the source org
 	// should be allowed to exchange tokens into.
 	TargetOrgSlug    string   `json:"target_org_slug"`
@@ -115,10 +118,27 @@ func (h *CrossOrgTrustHandler) Create(c echo.Context) error {
 		createdBy = claims.Email
 	}
 
-	trust, err := h.repo.Create(ctx, sourceOrgID, targetOrg.ID,
+	active := req.IsActive == nil || *req.IsActive
+	if active && (!targetOrg.IsActive || len(req.AllowedClientIDs) == 0) {
+		return echo.NewHTTPError(http.StatusBadRequest, "active trust needs explicit target clients")
+	}
+	if req.MaxTokenTTL != nil && *req.MaxTokenTTL < 1 {
+		return echo.NewHTTPError(http.StatusBadRequest, "max_token_ttl must be positive")
+	}
+	clients := h.clients
+	for _, id := range req.AllowedClientIDs {
+		client, err := clients.GetForOrg(ctx, id, targetOrg.ID)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && active && !client.IsActive {
+			return echo.NewHTTPError(http.StatusBadRequest, "client is unavailable in the target organization")
+		}
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+	}
+	trust, err := h.repo.CreateWithStatus(ctx, sourceOrgID, targetOrg.ID,
 		req.AllowedScopes, req.AllowedClientIDs,
 		req.MaxTokenTTL, req.RequireMFA,
-		createdBy)
+		createdBy, active)
 	if err != nil {
 		// Unique constraint violation: trust pair already exists.
 		if strings.Contains(err.Error(), "uq_cross_org_trust_pair") ||
@@ -128,6 +148,7 @@ func (h *CrossOrgTrustHandler) Create(c echo.Context) error {
 		}
 		return echo.ErrInternalServerError
 	}
+	trust.TargetOrgSlug = targetOrg.Slug
 	return c.JSON(http.StatusCreated, trust)
 }
 

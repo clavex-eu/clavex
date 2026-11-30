@@ -1066,9 +1066,11 @@ type RARGrant struct {
 // A trust A→B means: users from org A may exchange their tokens for tokens that
 // are valid in org B (subject to scope and client_id restrictions).
 type CrossOrgTrust struct {
-	ID          uuid.UUID `json:"id"`
-	SourceOrgID uuid.UUID `json:"source_org_id"`
-	TargetOrgID uuid.UUID `json:"target_org_id"`
+	Revision      int64     `json:"revision"`
+	TargetOrgSlug string    `json:"target_org_slug,omitempty"`
+	ID            uuid.UUID `json:"id"`
+	SourceOrgID   uuid.UUID `json:"source_org_id"`
+	TargetOrgID   uuid.UUID `json:"target_org_id"`
 	// AllowedScopes, if non-nil, further narrows the scopes the exchanged token may carry.
 	AllowedScopes []string `json:"allowed_scopes"`
 	// AllowedClientIDs, if non-nil, restricts which clients may trigger the exchange.

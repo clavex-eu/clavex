@@ -171,11 +171,12 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
 		AllowOriginFunc: cfg.HTTP.CORSAllowOrigin,
 		AllowMethods:    []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
-		AllowHeaders:    []string{echo.HeaderAuthorization, echo.HeaderContentType, echo.HeaderAccept, middleware.CSRFHeaderName},
+		AllowHeaders:    []string{echo.HeaderAuthorization, echo.HeaderContentType, echo.HeaderAccept, "If-Match", middleware.CSRFHeaderName},
 		// The browser console authenticates with the HttpOnly session cookie;
 		// credentialed CORS is required for cross-origin (subdomain) deploys.
 		// echo echoes the specific request origin (never "*") when this is set.
 		AllowCredentials: true,
+		ExposeHeaders:    []string{"ETag"},
 	}))
 
 	// ── Compute base URL for OID4VCI / OID4VP ────────────────────────────────
@@ -1278,6 +1279,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		crossOrgG.GET("", crossOrgTrustH.List)
 		crossOrgG.GET("/inbound", crossOrgTrustH.ListInbound)
 		crossOrgG.POST("", crossOrgTrustH.Create)
+		crossOrgG.GET("/:trust_id", crossOrgTrustH.Get)
+		crossOrgG.PUT("/:trust_id", crossOrgTrustH.Update)
 		crossOrgG.DELETE("/:trust_id", crossOrgTrustH.Revoke)
 
 		// RFC 7523 JWT Bearer authorization grant — per-org trusted issuers
