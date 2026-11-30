@@ -1,0 +1,3 @@
+DROP INDEX identity.wallet_notification_receipt_idempotency;
+ALTER TABLE identity.oid4vci_credential_notifications DROP COLUMN request_hash;
+DROP TABLE identity.wallet_notification_grants;

@@ -122,7 +122,7 @@ func (h *OID4VCIHandler) retrieveDeferredCredential(c echo.Context) error {
 		if err := repo.CloseWalletGrant(ctx, offer.ID); err != nil {
 			return echo.ErrServiceUnavailable
 		}
-		return finishCredentialResponse(c, tx, map[string]any{"credentials": []map[string]any{{"credential": *dc.CredentialJWT}}}, request.CredentialResponseEncryption)
+		return scoped.finishNotifiableCredentialResponse(c, tx, map[string]any{"credentials": []map[string]any{{"credential": *dc.CredentialJWT}}}, request.CredentialResponseEncryption, org.ID, &offer.ID, raw)
 	case "failed":
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "credential_request_denied"})
 	default:

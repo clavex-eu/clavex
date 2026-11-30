@@ -799,7 +799,7 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 	responseBody := map[string]any{
 		"credentials": credentials,
 	}
-	return finishCredentialResponse(c, tx, responseBody, req.CredentialResponseEncryption)
+	return h.finishNotifiableCredentialResponse(c, tx, responseBody, req.CredentialResponseEncryption, org.ID, &offer.ID, rawToken)
 }
 
 // batchCredentialRequest is the body for POST /:org_slug/oid4vci/batch-credential (OID4VCI Final §8).
@@ -971,156 +971,30 @@ func (h *OID4VCIHandler) DeferredCredential(c echo.Context) error {
 	return h.retrieveDeferredCredential(c)
 }
 
-// ── Notification endpoint (OID4VCI Final §7) ─────────────────────────────────
+// ── Notification endpoint (OID4VCI Final §11) ─────────────────────────────────
 
 // notificationRequest is the body of POST /:org_slug/oid4vci/notification.
-// OID4VCI Final §7.1.
+// OID4VCI Final §11.1.
 type notificationRequest struct {
 	// NotificationID is the opaque identifier originally issued by the issuer
 	// alongside the credential. The wallet echoes it back here.
 	NotificationID string `json:"notification_id"`
-	// Event is the lifecycle event type (OID4VCI Final §7.2).
+	// Event describes the issuance outcome (OID4VCI Final §11.1).
 	// Valid values: "credential_accepted", "credential_deleted", "credential_failure".
 	Event string `json:"event"`
 	// EventDescription is an optional human-readable description of the event,
-	// present only for "credential_failure".
+	// constrained to the ASCII characters specified in Final §11.1.
 	EventDescription *string `json:"event_description,omitempty"`
-	// CredentialID is the opaque identifier of the credential as returned in
-	// the credential response alongside the notification_id (optional,
-	// implementation-specific extension used for hash-based correlation).
+	// CredentialID is a legacy extension; ignored. Only the server-side
+	// notification binding determines credential correlation.
 	CredentialID *string `json:"credential_id,omitempty"`
 }
 
-// validNotificationEvents is the set of event values defined in OID4VCI Final §7.2.
+// validNotificationEvents is the set of event values defined in Final §11.1.
 var validNotificationEvents = map[string]bool{
 	"credential_accepted": true,
 	"credential_deleted":  true,
 	"credential_failure":  true,
-}
-
-// Notification handles POST /:org_slug/oid4vci/notification (OID4VCI Final §7).
-//
-// The wallet calls this endpoint after a post-issuance lifecycle event.
-// Authentication uses the same Bearer token issued by the token endpoint
-// (OID4VCI Final §7.1: "the Notification Request MUST be authenticated using
-// the access token").
-//
-// On success the issuer returns HTTP 204 No Content (OID4VCI Final §7.3).
-// If the access token is invalid the issuer returns 401 with error=invalid_token.
-//
-// Side effects:
-//   - The event is persisted to oid4vci_credential_notifications for audit/analytics.
-//   - For "credential_deleted" and "credential_failure" events the corresponding
-//     issued_credentials row is revoked automatically (best-effort; failures are
-//     logged but do not affect the HTTP response to the wallet).
-func (h *OID4VCIHandler) Notification(c echo.Context) error {
-	rawToken := extractBearerToken(c)
-	if rawToken == "" {
-		return c.JSON(http.StatusUnauthorized, map[string]string{
-			"error":             "invalid_token",
-			"error_description": "missing access token",
-		})
-	}
-
-	ctx := c.Request().Context()
-	tokenHash := hashToken(rawToken)
-	offer, err := h.repo.GetOfferByAccessToken(ctx, tokenHash)
-	if err != nil {
-		// Also accept JWT access tokens issued by the OIDC token endpoint
-		// (authorization_code flow) — resolve org from URL and accept any valid JWT.
-		offer = nil
-	}
-
-	// Resolve org from URL slug.
-	org, err := h.resolveOrg(c)
-	if err != nil {
-		return err
-	}
-
-	// When using a pre-auth access token the offer's org must match the URL slug.
-	if offer != nil && offer.OrgID != org.ID {
-		return c.JSON(http.StatusUnauthorized, map[string]string{
-			"error": "invalid_token",
-		})
-	}
-
-	// Read and cap body size (OID4VCI Final §7.1 does not constrain payload size
-	// but 64 KiB is more than sufficient).
-	body, err := io.ReadAll(io.LimitReader(c.Request().Body, 64<<10))
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error": "invalid_request",
-		})
-	}
-
-	var req notificationRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error":             "invalid_request",
-			"error_description": "request body must be valid JSON",
-		})
-	}
-
-	// OID4VCI Final §7.1: notification_id and event are REQUIRED.
-	if req.NotificationID == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error":             "invalid_notification_id",
-			"error_description": "notification_id is required",
-		})
-	}
-	if !validNotificationEvents[req.Event] {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error":             "invalid_request",
-			"error_description": "event must be credential_accepted, credential_deleted, or credential_failure",
-		})
-	}
-
-	// Try to correlate the notification to an issued_credentials row via the
-	// credential_id (interpreted as sd_jwt_hash when present).
-	var issuedCredID *uuid.UUID
-	if req.CredentialID != nil && *req.CredentialID != "" {
-		if ic, lookupErr := h.repo.GetIssuedCredentialByHash(ctx, org.ID, *req.CredentialID); lookupErr == nil && ic != nil {
-			issuedCredID = &ic.ID
-		}
-	}
-
-	// Persist the notification for audit/analytics (best-effort; do not fail
-	// the wallet request on storage errors).
-	_ = h.repo.RecordCredentialNotification(
-		ctx,
-		org.ID,
-		req.NotificationID,
-		req.Event,
-		req.EventDescription,
-		issuedCredID,
-		body,
-	)
-
-	// Auto-revoke on credential_deleted or credential_failure when the
-	// credential can be correlated.
-	if issuedCredID != nil &&
-		(req.Event == "credential_deleted" || req.Event == "credential_failure") {
-		reason := "wallet_" + req.Event
-		if revokeErr := h.repo.RevokeIssuedCredential(ctx, *issuedCredID, reason); revokeErr != nil {
-			log.Warn().
-				Err(revokeErr).
-				Str("issued_credential_id", issuedCredID.String()).
-				Str("event", req.Event).
-				Msg("oid4vci: auto-revocation on notification failed")
-		} else {
-			log.Info().
-				Str("issued_credential_id", issuedCredID.String()).
-				Str("org_id", org.ID.String()).
-				Str("event", req.Event).
-				Msg("oid4vci: credential auto-revoked on wallet notification")
-			if h.statusDispatcher != nil {
-				h.statusDispatcher.Publish(*issuedCredID, "revoked")
-			}
-		}
-	}
-
-	// OID4VCI Final §7.3: success response is 204 No Content.
-	return c.NoContent(http.StatusNoContent)
 }
 
 // ── Admin deferred credential endpoints ──────────────────────────────────────
@@ -1480,7 +1354,7 @@ func (h *OID4VCIHandler) credentialFromAuthCode(c echo.Context, ctx context.Cont
 		}
 		credentials = append(credentials, item)
 	}
-	return finishCredentialResponse(c, tx, map[string]any{"credentials": credentials}, req.CredentialResponseEncryption)
+	return h.finishNotifiableCredentialResponse(c, tx, map[string]any{"credentials": credentials}, req.CredentialResponseEncryption, org.ID, nil, rawToken)
 }
 
 // encryptCredentialResponse wraps a plaintext credential response JSON in a JWE

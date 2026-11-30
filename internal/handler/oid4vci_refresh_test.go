@@ -505,6 +505,9 @@ func TestVCIDeferredTransactionIsolationAndDeliveryRollback(t *testing.T) {
 	var delivered bool
 	require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT delivered_at IS NOT NULL FROM identity.deferred_credentials WHERE transaction_id=$1`, txn).Scan(&delivered))
 	require.False(t, delivered, "failed response encryption must roll back transaction consumption")
+	var notificationBindings int
+	require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT count(*) FROM identity.wallet_notification_grants WHERE org_id=$1`, f.org.ID).Scan(&notificationBindings))
+	require.Zero(t, notificationBindings, "failed encryption must not leave notification authority")
 	enc.Enc = "A256GCM"
 	rec = encryptedPoll(enc)
 	require.Equal(t, 200, rec.Code, rec.Body.String())
@@ -512,6 +515,13 @@ func TestVCIDeferredTransactionIsolationAndDeliveryRollback(t *testing.T) {
 	plain, err := jwe.Decrypt(rec.Body.Bytes(), jwe.WithKey(jwa.ECDH_ES, responseKey))
 	require.NoError(t, err)
 	require.Contains(t, string(plain), "credentials")
+	var issued notificationCredentialResponse
+	require.NoError(t, json.Unmarshal(plain, &issued))
+	require.NotEmpty(t, issued.NotificationID)
+	require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT count(*) FROM identity.wallet_notification_grants WHERE org_id=$1`, f.org.ID).Scan(&notificationBindings))
+	require.Equal(t, 1, notificationBindings)
+	feedback := f.request(t, f.h.Notification, first.Access, notificationBody(issued.NotificationID, "credential_accepted"))
+	require.Equal(t, 204, feedback.Code, feedback.Body.String())
 	rec = encryptedPoll(enc)
 	require.Equal(t, 400, rec.Code)
 	require.Contains(t, rec.Body.String(), "invalid_transaction_id")
