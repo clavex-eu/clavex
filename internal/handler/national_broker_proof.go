@@ -185,6 +185,10 @@ func brokerTokenHash(claim, raw string) bool {
 }
 
 func readNationalBrokerResponse(client *http.Client, req *http.Request, out any) error {
+	return readBrokerResponse(client, req, out, http.StatusOK)
+}
+
+func readBrokerResponse(client *http.Client, req *http.Request, out any, status int) error {
 	// Keep the installation's dial policy. A redirect must not forward an
 	// authorization code, client secret or bearer token to another endpoint.
 	bounded := *client
@@ -194,7 +198,7 @@ func readNationalBrokerResponse(client *http.Client, req *http.Request, out any)
 		return errNationalBrokerProof
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
+	if response.StatusCode != status {
 		return errNationalBrokerProof
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, brokerDocumentLimit+1))
@@ -207,6 +211,14 @@ func readNationalBrokerResponse(client *http.Client, req *http.Request, out any)
 
 func verifiedNationalBrokerResponse(ctx context.Context, client *http.Client, registration *models.IdentityProvider, policy repository.NationalBrokerPolicy,
 	code, secret, redirect, verifier, nonce string, started time.Time, enrollment bool) (nationalBrokerClaims, map[string]interface{}, error) {
+	return exchangeVerifiedBrokerResponse(ctx, client, registration, code, secret, redirect, verifier, nil, func(raw, access string) (nationalBrokerClaims, error) {
+		return verifyNationalBrokerToken(raw, access, code, nonce, registration.ClientID, policy, time.Now(), started, enrollment)
+	})
+}
+
+func exchangeVerifiedBrokerResponse(ctx context.Context, client *http.Client, registration *models.IdentityProvider, code, secret, redirect, verifier string, authentication url.Values,
+	verify func(string, string) (nationalBrokerClaims, error)) (nationalBrokerClaims, map[string]any, error) {
+
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if _, ok := brokerHTTPS(registration.TokenURL); !ok || registration.UserinfoURL == nil && registration.ProviderType != "apple" {
@@ -222,6 +234,9 @@ func verifiedNationalBrokerResponse(ctx context.Context, client *http.Client, re
 	if secret != "" {
 		form.Set("client_secret", secret)
 	}
+	for k, v := range authentication {
+		form[k] = v
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, registration.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nationalBrokerClaims{}, nil, errNationalBrokerProof
@@ -236,7 +251,7 @@ func verifiedNationalBrokerResponse(ctx context.Context, client *http.Client, re
 	if err := readNationalBrokerResponse(client, req, &tokens); err != nil || !strings.EqualFold(tokens.Type, "Bearer") {
 		return nationalBrokerClaims{}, nil, errNationalBrokerProof
 	}
-	id, err := verifyNationalBrokerToken(tokens.ID, tokens.Access, code, nonce, registration.ClientID, policy, time.Now(), started, enrollment)
+	id, err := verify(tokens.ID, tokens.Access)
 	if err != nil {
 		return id, nil, err
 	}

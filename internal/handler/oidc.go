@@ -1020,6 +1020,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// PAR (RFC 9126): if request_uri is present, load the stored authorization
 	// parameters from Redis and merge them on top of the query-string values.
 	// PAR params take precedence; query string may only carry client_id (RFC 9126 §4).
+	delete(params, oidc.JARFederationExpiry)
 	const parURNPrefix = "urn:ietf:params:oauth:request-uri:"
 	// requestObjectProcessed is set to true once a request object (PAR or JAR) has
 	// been parsed. Used below for FAPI2 PAR enforcement and state-stripping.
@@ -1038,7 +1039,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	jarOptions := h.jarDecryptOpts()
 	resolver := view.Resolver(orgSlug, org.ConformanceMode)
 	if resolver != nil {
-		jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
+		jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()), oidc.WithFederationChains(resolver.ValidateAuthorizationChains))
 	}
 
 	clientLookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
@@ -1199,6 +1200,15 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "federation trust changed since the pushed request was accepted")
 		}
 	}
+	if req.OpenIDFederationRevision != nil && params[oidc.JARFederationExpiry] != "" {
+		expiry, err := strconv.ParseInt(params[oidc.JARFederationExpiry], 10, 64)
+		if err != nil || expiry <= time.Now().Unix() {
+			return echo.NewHTTPError(http.StatusBadRequest, "federation trust expired before authorization")
+		}
+		if req.OpenIDFederationExpiry == 0 || expiry < req.OpenIDFederationExpiry {
+			req.OpenIDFederationExpiry = expiry
+		}
+	}
 
 	var authorizationDetails []map[string]any
 	if rawAD := params["authorization_details"]; rawAD != "" {
@@ -1291,6 +1301,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 				}
 				code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
 					OpenIDFederationRevision: req.OpenIDFederationRevision,
+					OpenIDFederationExpiry:   req.OpenIDFederationExpiry,
 					OrgSlug:                  orgSlug,
 					OrgID:                    ssoSess.OrgID,
 					ClientID:                 req.ClientID,
@@ -1366,6 +1377,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 				if !maxAgeExceeded {
 					code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
 						OpenIDFederationRevision: req.OpenIDFederationRevision,
+						OpenIDFederationExpiry:   req.OpenIDFederationExpiry,
 						OrgSlug:                  orgSlug,
 						OrgID:                    ssoSess.OrgID,
 						ClientID:                 req.ClientID,
@@ -1406,6 +1418,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	sessID := uuid.NewString()
 	loginSess := &session.LoginSession{
 		OpenIDFederationRevision: req.OpenIDFederationRevision,
+		OpenIDFederationExpiry:   req.OpenIDFederationExpiry,
 		ID:                       sessID,
 		OrgSlug:                  orgSlug,
 		OrgID:                    org.ID.String(),
@@ -1897,6 +1910,7 @@ skipMFA:
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
 		OrgID:                    loginSess.OrgID,
 		ClientID:                 loginSess.ClientID,
@@ -3538,6 +3552,7 @@ func (h *OIDCHandler) MFAChallengeSubmit(c echo.Context) error {
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
 		OrgID:                    loginSess.OrgID,
 		ClientID:                 loginSess.ClientID,
@@ -3750,6 +3765,7 @@ func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
 		OrgID:                    loginSess.OrgID,
 		ClientID:                 loginSess.ClientID,
@@ -3900,6 +3916,7 @@ func (h *OIDCHandler) OID4VPResume(c echo.Context) error {
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
 		OrgID:                    loginSess.OrgID,
 		ClientID:                 loginSess.ClientID,

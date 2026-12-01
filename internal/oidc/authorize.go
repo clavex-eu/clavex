@@ -25,6 +25,7 @@ import (
 // AuthorizeRequest represents the validated parameters of an authorization request.
 type AuthorizeRequest struct {
 	OpenIDFederationRevision *string
+	OpenIDFederationExpiry   int64
 	OrgSlug                  string
 	OrgID                    string
 	ClientID                 string
@@ -324,12 +325,17 @@ func ValidateAuthorizeRequest(
 		attribute.Bool("oauth.public_client", isPublic),
 	)
 	var federationRevision *string
+	var federationExpiry int64
 	if _, ok := client.Metadata["federation_entity_id"]; ok {
 		revision, _ := client.Metadata["federation_authority_version"].(string)
 		federationRevision = &revision
+		if expiry, ok := client.Metadata["federation_expires_at"].(float64); ok {
+			federationExpiry = int64(expiry)
+		}
 	}
 	return &AuthorizeRequest{
 		OpenIDFederationRevision: federationRevision,
+		OpenIDFederationExpiry:   federationExpiry,
 		OrgSlug:                  orgSlug,
 		OrgID:                    orgID,
 		ClientID:                 clientID,
@@ -399,7 +405,17 @@ func IssueAuthorizationCode(
 		return "", fmt.Errorf("invalid user id: %w", err)
 	}
 
-	expires := time.Now().Add(60 * time.Second)
+	now := time.Now()
+	expires := now.Add(60 * time.Second)
+	if req.OpenIDFederationExpiry != 0 {
+		deadline := time.Unix(req.OpenIDFederationExpiry, 0)
+		if !deadline.After(now) {
+			return "", repository.ErrOpenIDFederationRevision
+		}
+		if deadline.Before(expires) {
+			expires = deadline
+		}
+	}
 	if err := codes.Create(ctx, repository.CreateAuthCodeParams{
 		OpenIDFederationRevision: req.OpenIDFederationRevision,
 		OrgID:                    orgID,

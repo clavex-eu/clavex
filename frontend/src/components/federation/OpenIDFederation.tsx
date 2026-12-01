@@ -14,6 +14,10 @@ type Settings = {
   authority_hints: string[] | null
   automatic_registration: boolean
   explicit_registration: boolean
+  required_rp_trust_marks?: string[]
+  required_op_trust_marks?: string[]
+  resolve_subjects?: string[]
+  historical_keys?: boolean
   signing_credential_id?: string
   anchors?: Anchor[]
   shared_anchors?: string[]
@@ -54,6 +58,9 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
 }) {
   const current = (orgId ? data.authority.tenant : data.authority.platform)
   const [settings, setSettings] = useState<Settings>(current ?? data.bootstrap_preview)
+  const [resolveSubjects, setResolveSubjects] = useState((settings.resolve_subjects ?? []).join('\n'))
+  const [rpMarks, setRPMarks] = useState((settings.required_rp_trust_marks ?? []).join('\n'))
+  const [opMarks, setOPMarks] = useState((settings.required_op_trust_marks ?? []).join('\n'))
   const [hints, setHints] = useState((settings.authority_hints ?? []).join('\n'))
   const [anchorID, setAnchorID] = useState('')
   const [pins, setPins] = useState('')
@@ -70,7 +77,10 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
         platform_revision: data.authority.platform_revision,
         tenant_revision: data.authority.tenant_revision,
         ...(importBootstrap ? { import_bootstrap: true } : {
-          settings: { ...settings, authority_hints: hints.split(/\s+/).filter(Boolean) },
+          settings: { ...settings, authority_hints: hints.split(/\s+/).filter(Boolean),
+            required_rp_trust_marks: rpMarks.split(/\s+/).filter(Boolean),
+            required_op_trust_marks: opMarks.split(/\s+/).filter(Boolean),
+            ...(orgId ? { resolve_subjects: resolveSubjects.split(/\s+/).filter(Boolean) } : {}) },
         }),
       })
     },
@@ -103,12 +113,34 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
           <label className="block text-sm">Authority hints, one HTTPS Entity ID per line
             <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={hints} onChange={e => setHints(e.target.value)} />
           </label>}
-        <Select label="Signing credential" aria-label="Signing credential" value={settings.signing_credential_id ?? ''} onChange={e => assign('signing_credential_id', e.target.value || undefined)}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm">Required Trust Marks for incoming RPs
+            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={rpMarks} onChange={e => setRPMarks(e.target.value)} />
+          </label>
+          <label className="block text-sm">Required Trust Marks for upstream OPs
+            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={opMarks} onChange={e => setOPMarks(e.target.value)} />
+          </label>
+        </div>
+        <p className="text-sm text-gray-600">Enter one HTTPS Trust Mark type per line. Platform requirements also apply to organizations. Each required mark needs a fresh signed active status.</p>
+        <Select label="Signing credential" aria-label="Signing credential" value={settings.signing_credential_id ?? ''} onChange={e => setSettings(previous => ({ ...previous, signing_credential_id: e.target.value || undefined, historical_keys: e.target.value ? previous.historical_keys : false }))}>
           <option value="">Existing OIDC signing custody</option>
           {settings.signing_credential_id && !keys.some(key => key.id === settings.signing_credential_id) &&
             <option value={settings.signing_credential_id}>Currently assigned credential</option>}
           {keys.map(key => <option key={key.id} value={key.id}>{key.certificate_sha256.slice(0, 24)}… · {new Date(key.not_after).toLocaleDateString()}</option>)}
         </Select>
+        {orgId && <div className="space-y-3 rounded border p-3">
+          <h3 className="font-medium">Optional federation endpoints</h3>
+          <label className="block text-sm">Resolve subjects, one exact HTTPS Entity ID per line
+            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={resolveSubjects} onChange={e => setResolveSubjects(e.target.value)} />
+          </label>
+          <p className="text-sm text-gray-600">Only listed subjects can be resolved through the public endpoint. Leave empty to keep Resolve disabled.</p>
+          <label className="block text-sm">
+            <input type="checkbox" className="mr-2" checked={settings.historical_keys ?? false}
+              disabled={!settings.signing_credential_id && !settings.historical_keys} onChange={e => assign('historical_keys', e.target.checked)} />
+            Publish managed signing key history
+          </label>
+          <p className="text-sm text-gray-600">Select a managed signing credential to publish public key history from activation onward.</p>
+        </div>}
         <div className="space-y-2">
           <h3 className="font-medium">Trust anchors</h3>
           {orgId && data.shared_anchors.map(anchor => <label className="flex flex-wrap items-center gap-2 text-sm" key={anchor.entity_id}>

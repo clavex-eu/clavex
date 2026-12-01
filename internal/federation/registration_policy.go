@@ -14,18 +14,22 @@ var supportedRPMetadata = []string{
 	"token_endpoint_auth_method", "token_endpoint_auth_methods_supported", "client_registration_types",
 }
 
-func resolveRPMetadata(leaf *entityStatementClaims, chain []chainStatement, mode string) (*rpOIDCMetadata, error) {
+func resolveRoleMetadata(leaf *entityStatementClaims, chain []chainStatement, entityType string, supported []string) (map[string]json.RawMessage, error) {
 	var values map[string]json.RawMessage
-	if json.Unmarshal(leaf.Metadata[rpEntityType], &values) != nil || values == nil {
-		return nil, fmt.Errorf("missing RP entity metadata")
+	if json.Unmarshal(leaf.Metadata[entityType], &values) != nil || values == nil {
+		return nil, fmt.Errorf("missing entity role metadata")
 	}
-	if raw := chain[0].claims.Metadata[rpEntityType]; raw != nil {
+	var override json.RawMessage
+	if len(chain) != 0 {
+		override = chain[0].claims.Metadata[entityType]
+	}
+	if raw := override; raw != nil {
 		var over map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &over); err != nil || over == nil {
 			return nil, fmt.Errorf("invalid RP metadata override")
 		}
 		for name, value := range over {
-			if !slices.Contains(supportedRPMetadata, name) {
+			if supported != nil && !slices.Contains(supported, name) {
 				return nil, fmt.Errorf("unsupported superior metadata parameter %q", name)
 			}
 			values[name] = value
@@ -40,8 +44,8 @@ func resolveRPMetadata(leaf *entityStatementClaims, chain []chainStatement, mode
 				return nil, fmt.Errorf("unsupported critical metadata policy operator %q", op)
 			}
 		}
-		for name, rules := range stmt.Policy[rpEntityType] {
-			if !slices.Contains(supportedRPMetadata, name) {
+		for name, rules := range stmt.Policy[entityType] {
+			if supported != nil && !slices.Contains(supported, name) {
 				return nil, fmt.Errorf("unsupported RP metadata policy parameter %q", name)
 			}
 			if policy[name] == nil {
@@ -86,6 +90,14 @@ func resolveRPMetadata(leaf *entityStatementClaims, chain []chainStatement, mode
 		if err != nil {
 			return nil, err
 		}
+	}
+	return values, nil
+}
+
+func resolveRPMetadata(leaf *entityStatementClaims, chain []chainStatement, mode string) (*rpOIDCMetadata, error) {
+	values, err := resolveRoleMetadata(leaf, chain, rpEntityType, supportedRPMetadata)
+	if err != nil {
+		return nil, err
 	}
 	raw, err := json.Marshal(values)
 	if err != nil {

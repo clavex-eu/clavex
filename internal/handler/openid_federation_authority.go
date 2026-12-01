@@ -112,6 +112,15 @@ func (h *OpenIDFederationAdmin) Authority(platform bool, write bool) echo.Handle
 			if !platform {
 				owner = &orgID
 			}
+			if owner != nil {
+				ended, err := h.repo.OpenIDPublicationKeyEnded(ctx, orgID, *settings.SigningCredentialID)
+				if err != nil {
+					return echo.ErrServiceUnavailable
+				}
+				if ended {
+					return echo.NewHTTPError(http.StatusUnprocessableEntity, "Historical federation keys cannot be reassigned")
+				}
+			}
 			if _, err := h.keys.ResolveOpenIDFederationSigner(ctx, owner, *settings.SigningCredentialID); err != nil {
 				return echo.NewHTTPError(http.StatusUnprocessableEntity, "signing credential unavailable for this owner and purpose")
 			}

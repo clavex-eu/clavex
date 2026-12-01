@@ -1,0 +1,1 @@
+DROP TABLE identity.openid_federation_upstream_registrations;

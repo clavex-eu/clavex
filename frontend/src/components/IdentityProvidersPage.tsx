@@ -504,7 +504,7 @@ export function ProviderDirectory({ orgId, providers, manageLifecycle = false }:
           {([['configuration', 'Policy'], ['identities', 'External identities'], ['audit', 'Audit']] as const).map(([id, label]) =>
             <Button key={id} variant={id === section ? 'primary' : 'secondary'} aria-pressed={id === section} onClick={() => setSection(id)}>{label}</Button>)}
         </div>
-        <NationalIdentity key={lifecycle.id} orgId={orgId} scheme="enterprise" providerName={lifecycle.name} registrationId={lifecycle.id} section={section} />
+        <NationalIdentity key={lifecycle.id} orgId={orgId} scheme="enterprise" providerName={lifecycle.name} providerType={lifecycle.provider_type} registrationId={lifecycle.id} section={section} />
       </Modal>}
       {editing && <IDPFormModal key={editing.id} orgId={orgId} editing={editing} initialType={editing.provider_type} onClose={() => setEditing(null)} />}
     </>

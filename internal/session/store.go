@@ -163,6 +163,7 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
+	OpenIDFederationExpiry   int64                           `json:"openid_federation_expires_at,omitempty"`
 	OpenIDFederationRevision *string                         `json:"openid_federation_revision,omitempty"`
 	LegacyUpstreamAuthority  *models.BrokerCodeAuthority     `json:"legacy_upstream_authority,omitempty"`
 	NationalSAMLAuthority    *models.FederatedCodeProvenance `json:"national_saml_authority,omitempty"`
@@ -343,17 +344,18 @@ const prefixIDPState = "clavex:idp_state:"
 
 // IDPState holds the in-flight state during an upstream IdP OAuth2 redirect.
 type IDPState struct {
-	OrgID             uuid.UUID `json:"org_id,omitempty"`
-	ManagedProviderID uuid.UUID `json:"managed_provider_id,omitempty"`
-	EnrollmentID      uuid.UUID `json:"enrollment_id,omitempty"`
-	Epoch             int64     `json:"epoch,omitempty"`
-	RegistrationAt    time.Time `json:"registration_at,omitempty"`
-	StartedAt         time.Time `json:"started_at,omitempty"`
-	BrowserDigest     []byte    `json:"browser_digest,omitempty"`
-	RedirectURI       string    `json:"redirect_uri,omitempty"`
-	ProviderID        string    `json:"provider_id"`
-	LoginSessionID    string    `json:"login_session_id"`
-	OrgSlug           string    `json:"org_slug"`
+	UpstreamFederation *models.UpstreamFederationProof `json:"upstream_federation,omitempty"`
+	OrgID              uuid.UUID                       `json:"org_id,omitempty"`
+	ManagedProviderID  uuid.UUID                       `json:"managed_provider_id,omitempty"`
+	EnrollmentID       uuid.UUID                       `json:"enrollment_id,omitempty"`
+	Epoch              int64                           `json:"epoch,omitempty"`
+	RegistrationAt     time.Time                       `json:"registration_at,omitempty"`
+	StartedAt          time.Time                       `json:"started_at,omitempty"`
+	BrowserDigest      []byte                          `json:"browser_digest,omitempty"`
+	RedirectURI        string                          `json:"redirect_uri,omitempty"`
+	ProviderID         string                          `json:"provider_id"`
+	LoginSessionID     string                          `json:"login_session_id"`
+	OrgSlug            string                          `json:"org_slug"`
 	// CIE PKCE / OIDC nonce fields (populated only for provider_type == "cie")
 	CodeVerifier string `json:"code_verifier,omitempty"`
 	Nonce        string `json:"nonce,omitempty"`

@@ -51,6 +51,9 @@ func (h *OIDCHandler) BrokerIdentityPolicy(c echo.Context) error {
 			policy.Issuer = account.issuer
 		}
 	}
+	if policy.Federation != nil {
+		mode = "federation"
+	}
 	if p == nil {
 		return c.JSON(http.StatusOK, map[string]any{"revision": 0, "settings": policy, "enabled": false, "verification_mode": mode})
 	}
@@ -74,6 +77,15 @@ func (h *OIDCHandler) ChangeBrokerIdentityPolicy(c echo.Context) error {
 		return err
 	}
 	policy := req.Settings
+	previous, configured, err := h.federationDB().BrokerProvider(c.Request().Context(), r.OrgID, r.ID, r.ProviderType)
+	if err != nil {
+		return swedenDBErr(err)
+	}
+	if previous != nil && configured.Federation != nil &&
+		(policy.Federation == nil || configured.Issuer != policy.Issuer || configured.Federation.Mode != policy.Federation.Mode) {
+		return echo.NewHTTPError(http.StatusConflict, "changing the registered federation issuer or mode requires a separate provider")
+	}
+
 	account, oauthOnly := oauthAccounts[r.ProviderType]
 	if policy.MapRoles && (oauthOnly || !enterpriseBrokerScheme(r.ProviderType) || !slices.Contains(middleware.EffectivePermissions(middleware.GetClaims(c)), middleware.PermRolesWrite)) {
 		return echo.ErrForbidden
@@ -89,21 +101,28 @@ func (h *OIDCHandler) ChangeBrokerIdentityPolicy(c echo.Context) error {
 		len(policy.PublicKeyPEM) > 8192 || !brokerAssuranceCompatible(r, policy) || !brokerTrustCompatible(r, policy) {
 		return echo.ErrBadRequest
 	}
-	if _, err := brokerSigningKey(policy); !oauthOnly && (err != nil || r.ProviderType != "apple" && !slices.Contains(strings.Fields(r.Scopes), "openid")) {
-		return echo.NewHTTPError(http.StatusUnprocessableEntity, "a supported public signing key and algorithm are required")
-	}
-	auth, valid := brokerHTTPS(r.AuthorizationURL)
-	if !valid || auth.RawQuery != "" || (r.UserinfoURL == nil && r.ProviderType != "apple" && r.ProviderType != "notion") {
-		return echo.NewHTTPError(http.StatusUnprocessableEntity, "register HTTPS authorization, token and UserInfo endpoints")
-	}
-	if _, ok := brokerHTTPS(r.TokenURL); !ok {
-		return echo.ErrUnprocessableEntity
-	}
-	if r.UserinfoURL != nil {
-		if _, ok := brokerHTTPS(*r.UserinfoURL); !ok {
+	if policy.Federation != nil {
+		if err := h.validateUpstreamRPPolicy(c.Request().Context(), r, policy); err != nil {
+			return err
+		}
+	} else {
+		if _, err := brokerSigningKey(policy); !oauthOnly && (err != nil || r.ProviderType != "apple" && !slices.Contains(strings.Fields(r.Scopes), "openid")) {
+			return echo.NewHTTPError(http.StatusUnprocessableEntity, "a supported public signing key and algorithm are required")
+		}
+		auth, valid := brokerHTTPS(r.AuthorizationURL)
+		if !valid || auth.RawQuery != "" || (r.UserinfoURL == nil && r.ProviderType != "apple" && r.ProviderType != "notion") {
+			return echo.NewHTTPError(http.StatusUnprocessableEntity, "register HTTPS authorization, token and UserInfo endpoints")
+		}
+		if _, ok := brokerHTTPS(r.TokenURL); !ok {
 			return echo.ErrUnprocessableEntity
 		}
+		if r.UserinfoURL != nil {
+			if _, ok := brokerHTTPS(*r.UserinfoURL); !ok {
+				return echo.ErrUnprocessableEntity
+			}
+		}
 	}
+
 	key := h.federationDigestKey()
 	if len(key) == 0 {
 		return echo.ErrServiceUnavailable

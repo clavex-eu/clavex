@@ -37,6 +37,10 @@ type AuthoritySettings struct {
 	SharedAnchors         []string       `json:"shared_anchors,omitempty"`
 	AutomaticRegistration bool           `json:"automatic_registration"`
 	ExplicitRegistration  bool           `json:"explicit_registration"`
+	RequiredRPMarks       []string       `json:"required_rp_trust_marks,omitempty"`
+	RequiredOPMarks       []string       `json:"required_op_trust_marks,omitempty"`
+	ResolveSubjects       []string       `json:"resolve_subjects,omitempty"`
+	HistoricalKeys        bool           `json:"historical_keys,omitempty"`
 }
 
 type AuthorityView struct {
@@ -46,6 +50,10 @@ type AuthorityView struct {
 	Version             string
 	Automatic           bool
 	Explicit            bool
+	RequiredRPMarks     []string
+	RequiredOPMarks     []string
+	ResolveSubjects     []string
+	HistoricalKeys      bool
 }
 
 func LegacyAuthority(fc config.FederationConfig) AuthoritySettings {
@@ -121,6 +129,26 @@ func ParseAuthoritySettings(raw json.RawMessage, platform bool) (AuthoritySettin
 			return s, fmt.Errorf("invalid authority hint")
 		}
 	}
+	if platform && (len(s.ResolveSubjects) != 0 || s.HistoricalKeys) {
+		return s, fmt.Errorf("optional endpoints require explicit tenant configuration")
+	}
+	if s.HistoricalKeys && s.SigningCredentialID == nil {
+		return s, fmt.Errorf("historical keys require a managed federation signing credential")
+	}
+	if len(s.ResolveSubjects) > 32 {
+		return s, fmt.Errorf("resolve supports up to 32 explicitly allowed subjects")
+	}
+	for i, id := range s.ResolveSubjects {
+		if len(id) > 1024 || !validEntityURL(id) || slices.Contains(s.ResolveSubjects[:i], id) {
+			return s, fmt.Errorf("invalid or duplicated resolve subject")
+		}
+	}
+	if err := ValidateRequiredMarks(s.RequiredRPMarks); err != nil {
+		return s, err
+	}
+	if err := ValidateRequiredMarks(s.RequiredOPMarks); err != nil {
+		return s, err
+	}
 	return s, nil
 }
 
@@ -187,6 +215,9 @@ func EffectiveAuthority(rows repository.OpenIDFederationAuthority, bootstrap con
 			fc.TrustAnchorKeyPins[anchor.EntityID] = anchor.Pins
 		}
 	}
+	view.ResolveSubjects, view.HistoricalKeys = settings.ResolveSubjects, settings.HistoricalKeys
+	view.RequiredRPMarks = unionMarks(platform.RequiredRPMarks, settings.RequiredRPMarks)
+	view.RequiredOPMarks = unionMarks(platform.RequiredOPMarks, settings.RequiredOPMarks)
 	view.Automatic, view.Explicit = settings.AutomaticRegistration, settings.ExplicitRegistration
 	view.SigningCredentialID = settings.SigningCredentialID
 	if len(rows.Tenant) == 0 {
@@ -206,6 +237,8 @@ func (v AuthorityView) Resolver(slug string, conformance bool) *Resolver {
 	}
 	r := resolverForAuthority(v.Config, slug, conformance)
 	r.authorityVersion = v.Version
+	r.requiredRPMarks = v.RequiredRPMarks
+	r.requiredOPMarks = v.RequiredOPMarks
 	r.disableAuto, r.disableExplicit = !v.Automatic, !v.Explicit
 	return r
 }
@@ -250,4 +283,12 @@ func ValidSubordinate(id string, keys, metadata, policy, constraints json.RawMes
 		}
 	}
 	return true
+}
+
+// UpstreamResolver shares the trust authority independently of local OP
+// registration switches, which govern only inbound clients.
+func (v AuthorityView) UpstreamResolver(slug string, conformance bool) *Resolver {
+	r := resolverForAuthority(v.Config, slug, conformance)
+	r.requiredOPMarks = v.RequiredOPMarks
+	return r
 }

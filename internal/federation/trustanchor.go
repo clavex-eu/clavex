@@ -134,6 +134,7 @@ func BuildTAEntityConfig(cfg TrustAnchorConfig, signer crypto.Signer, alg jwa.Si
 			Contacts:         cfg.Contacts,
 			LogoURI:          cfg.LogoURI,
 			HomepageURI:      cfg.HomepageURI,
+			ResolveEndpoint:  cfg.ResolveEndpoint, HistoricalKeysEndpoint: cfg.HistoricalKeysEndpoint,
 		},
 		FederationFetchEndpoint:           base + "/federation/fetch",
 		FederationListEndpoint:            base + "/federation/list",

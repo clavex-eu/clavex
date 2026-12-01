@@ -75,6 +75,12 @@ const rpEntityType = "openid_relying_party"
 const maxStatementSize = 512 * 1024
 
 type entityStatementClaims struct {
+	TrustMarkIssuers map[string][]string       `json:"trust_mark_issuers"`
+	TrustMarkOwners  map[string]trustMarkOwner `json:"trust_mark_owners"`
+	TrustMarks       []struct {
+		Kind string `json:"trust_mark_type"`
+		JWT  string `json:"trust_mark"`
+	} `json:"trust_marks"`
 	Issuer         string                                           `json:"iss"`
 	Subject        string                                           `json:"sub"`
 	IssuedAt       int64                                            `json:"iat"`
@@ -106,6 +112,8 @@ type Resolver struct {
 	hc               *http.Client
 	trustAnchors     map[string]struct{}
 	anchorPins       map[string][]string
+	requiredRPMarks  []string
+	requiredOPMarks  []string
 }
 
 // NewResolver constructs a Resolver. trustAnchors must be non-empty for
@@ -158,22 +166,39 @@ func (r *Resolver) Validate(ctx context.Context, request []byte, audience string
 	}
 	msg, _ := jws.Parse(request)
 	hdr := msg.Signatures()[0].ProtectedHeaders()
-	if _, exists := hdr.Get("peer_trust_chain"); exists {
-		return nil, fmt.Errorf("peer trust chain is outside the supported registration profile")
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	peer, err := suppliedTrustHeader(hdr, "peer_trust_chain")
+	if err != nil {
+		return nil, err
 	}
-	if supplied, exists := hdr.Get("trust_chain"); exists {
+	supplied, err := suppliedTrustHeader(hdr, "trust_chain")
+	if err != nil {
+		return nil, err
+	}
+	if supplied != nil {
 		if chain != nil {
 			return nil, fmt.Errorf("multiple registration trust chains")
 		}
-		raw, err := json.Marshal(supplied)
-		if err != nil || json.Unmarshal(raw, &chain) != nil || len(chain) == 0 {
-			return nil, fmt.Errorf("invalid registration trust chain")
-		}
+		chain = supplied
 	}
+	var data *RPRegistrationData
 	if len(chain) != 0 {
-		return r.validateSuppliedChain(ctx, request, leaf, chain)
+		data, err = r.validateSuppliedChain(ctx, request, leaf, chain)
+	} else {
+		data, err = r.validateLeaf(ctx, request, leaf, "explicit")
 	}
-	return r.validateLeaf(ctx, request, leaf, "explicit")
+	if err != nil {
+		return nil, err
+	}
+	if peer != nil {
+		view, err := r.validateInboundOPPeer(ctx, peer, audience, data.TrustAnchor, "explicit")
+		if err != nil {
+			return nil, err
+		}
+		data.ExpiresAt = min(data.ExpiresAt, view.ExpiresAt)
+	}
+	return data, nil
 }
 
 func (r *Resolver) ValidateByEntityID(ctx context.Context, id string) (*RPRegistrationData, error) {
@@ -187,61 +212,84 @@ func (r *Resolver) ValidateByEntityID(ctx context.Context, id string) (*RPRegist
 }
 
 func (r *Resolver) validateSuppliedChain(ctx context.Context, raw []byte, leaf *entityStatementClaims, supplied []string) (*RPRegistrationData, error) {
-	if len(supplied) < 3 || len(supplied) > 10 || !validEntityURL(leaf.Subject) || leaf.Subject != leaf.Issuer {
-		return nil, fmt.Errorf("invalid supplied trust chain")
+	if leaf.Subject != leaf.Issuer {
+		return nil, fmt.Errorf("registration subject must match issuer")
+	}
+	admitted, err := r.resolveSuppliedChain(ctx, supplied, leaf.Subject, rpEntityType, "", supplied[0] == string(raw))
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(leaf.AuthorityHints, admitted.Superior) {
+		return nil, fmt.Errorf("registration does not name the admitted superior")
+	}
+	current, err := resolveRoleMetadata(admitted.leaf, admitted.chain, rpEntityType, supportedRPMetadata)
+	if err != nil {
+		return nil, err
+	}
+	requested, err := resolveRoleMetadata(leaf, admitted.chain, rpEntityType, supportedRPMetadata)
+	if err != nil || !equalPeerMetadata(current, requested) {
+		return nil, fmt.Errorf("registration changes the effective RP metadata of the supplied chain")
+	}
+	result, err := r.verifyPath(ctx, leaf, raw, admitted.leaf, admitted.root, admitted.Entities, admitted.chain, "explicit")
+	if err != nil {
+		return nil, err
+	}
+	result.ExpiresAt = min(result.ExpiresAt, admitted.ExpiresAt)
+	return result, nil
+}
+
+func (r *Resolver) resolveSuppliedChain(ctx context.Context, supplied []string, entity, entityType, selectedAnchor string, allowRegistrationLeaf bool) (UpstreamChain, error) {
+	if len(supplied) < 3 || len(supplied) > 10 || !validEntityURL(entity) {
+		return UpstreamChain{}, fmt.Errorf("invalid supplied trust chain")
 	}
 	config, err := parseEntityStatement([]byte(supplied[0]))
-	if err != nil || config.Issuer != leaf.Subject || config.Subject != leaf.Subject {
-		return nil, fmt.Errorf("supplied trust chain identifies a different leaf")
+	if err != nil || config.Issuer != entity || config.Subject != entity || !allowRegistrationLeaf && len(config.Audience) != 0 {
+		return UpstreamChain{}, fmt.Errorf("supplied trust chain identifies a different leaf")
 	}
 	keys, err := parseJWKS(config.JWKS)
 	if err != nil || verifyWithJWKS([]byte(supplied[0]), keys) != nil {
-		return nil, fmt.Errorf("invalid supplied leaf configuration")
+		return UpstreamChain{}, fmt.Errorf("invalid supplied leaf configuration")
 	}
-	keys, err = parseJWKS(leaf.JWKS)
-	if err != nil || verifyWithJWKS(raw, keys) != nil {
-		return nil, fmt.Errorf("invalid registration configuration signature")
-	}
-	path := []string{leaf.Subject}
+	path := []string{entity}
 	chain := make([]chainStatement, 0, len(supplied)-2)
 	for _, compact := range supplied[1 : len(supplied)-1] {
 		stmt, err := parseEntityStatement([]byte(compact))
-		if err != nil || !validEntityURL(stmt.Issuer) || stmt.Subject != path[len(path)-1] || slices.Contains(path, stmt.Issuer) {
-			return nil, fmt.Errorf("non-contiguous supplied trust chain")
+		if err != nil || !validEntityURL(stmt.Issuer) || stmt.Subject != path[len(path)-1] || len(stmt.Audience) != 0 || slices.Contains(path, stmt.Issuer) {
+			return UpstreamChain{}, fmt.Errorf("non-contiguous supplied trust chain")
 		}
 		path = append(path, stmt.Issuer)
 		chain = append(chain, chainStatement{[]byte(compact), stmt})
 	}
-	if !slices.Contains(leaf.AuthorityHints, path[1]) {
-		return nil, fmt.Errorf("supplied chain starts at an undeclared superior")
+	if !slices.Contains(config.AuthorityHints, path[1]) {
+		return UpstreamChain{}, fmt.Errorf("supplied chain starts at an undeclared superior")
 	}
 	id := path[len(path)-1]
-	if _, ok := r.trustAnchors[id]; !ok {
-		return nil, fmt.Errorf("supplied chain does not end at a configured trust anchor")
+	if _, ok := r.trustAnchors[id]; !ok || selectedAnchor != "" && id != selectedAnchor {
+		return UpstreamChain{}, fmt.Errorf("supplied chain does not end at a configured trust anchor")
 	}
 	rootRaw := []byte(supplied[len(supplied)-1])
 	root, err := parseEntityStatement(rootRaw)
-	if err != nil || root.Issuer != id || root.Subject != id {
-		return nil, fmt.Errorf("invalid supplied trust anchor")
+	if err != nil || root.Issuer != id || root.Subject != id || len(root.Audience) != 0 {
+		return UpstreamChain{}, fmt.Errorf("invalid supplied trust anchor")
 	}
 	_, anchor, err := r.fetchEntityConfig(ctx, id)
 	if err != nil {
-		return nil, err
+		return UpstreamChain{}, err
+	}
+	rootKeys, err := parseJWKS(root.JWKS)
+	if err != nil || verifyWithJWKS(rootRaw, rootKeys) != nil {
+		return UpstreamChain{}, fmt.Errorf("supplied root configuration is not self-signed")
 	}
 	trusted, err := r.trustedAnchorKeys(anchor)
 	if err != nil || verifyWithJWKS(rootRaw, trusted) != nil {
-		return nil, fmt.Errorf("supplied trust anchor configuration is not current or trusted")
+		return UpstreamChain{}, fmt.Errorf("supplied trust anchor configuration is not current or trusted")
 	}
-	keys, err = parseJWKS(chain[0].claims.JWKS)
-	if err != nil || verifyWithJWKS([]byte(supplied[0]), keys) != nil {
-		return nil, fmt.Errorf("supplied leaf configuration is not authorized")
-	}
-	result, err := r.verifyPath(leaf, raw, anchor, path, chain, "explicit")
+	exp, authorized, err := r.verifyChain(config, []byte(supplied[0]), anchor, path, chain, entityType)
 	if err != nil {
-		return nil, err
+		return UpstreamChain{}, err
 	}
-	result.ExpiresAt = min(result.ExpiresAt, root.ExpiresAt, config.ExpiresAt)
-	return result, nil
+	return UpstreamChain{Anchor: id, Superior: path[1], Entities: path, Statements: slices.Clone(supplied),
+		ExpiresAt: min(exp, root.ExpiresAt), authorizedKeys: authorized, leaf: config, chain: chain, root: anchor}, nil
 }
 
 type chainStatement struct {
@@ -260,14 +308,22 @@ func (r *Resolver) validateLeaf(ctx context.Context, raw []byte, leaf *entitySta
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	budget := 32
-	return r.walkChain(ctx, leaf, leaf, raw, []string{leaf.Subject}, nil, &budget, mode)
+	var data *RPRegistrationData
+	err = r.walkChain(ctx, leaf, []string{leaf.Subject}, nil, &budget, func(root *entityStatementClaims, rootRaw []byte, path []string, chain []chainStatement) error {
+		var err error
+		data, err = r.verifyPath(ctx, leaf, raw, leaf, root, path, chain, mode)
+		return err
+	})
+	return data, err
 }
 
 // Search each authority path independently. An invalid path cannot make keys
 // from a different path authoritative.
-func (r *Resolver) walkChain(ctx context.Context, leaf, current *entityStatementClaims, leafRaw []byte, path []string, chain []chainStatement, budget *int, mode string) (*RPRegistrationData, error) {
+type verifyCollectedChain func(*entityStatementClaims, []byte, []string, []chainStatement) error
+
+func (r *Resolver) walkChain(ctx context.Context, current *entityStatementClaims, path []string, chain []chainStatement, budget *int, validate verifyCollectedChain) error {
 	if len(path) > 8 {
-		return nil, fmt.Errorf("federation path too long")
+		return fmt.Errorf("federation path too long")
 	}
 	var lastErr error
 	for _, superior := range current.AuthorityHints {
@@ -310,23 +366,23 @@ func (r *Resolver) walkChain(ctx context.Context, leaf, current *entityStatement
 				lastErr = fmt.Errorf("trust anchor configuration signature does not match trusted keys")
 				continue
 			}
-			data, err := r.verifyPath(leaf, leafRaw, ec, nextPath, nextChain, mode)
+			err = validate(ec, ecRaw, nextPath, nextChain)
 			if err == nil {
-				return data, nil
+				return nil
 			}
 			lastErr = err
 			continue
 		}
-		data, err := r.walkChain(ctx, leaf, ec, leafRaw, nextPath, nextChain, budget, mode)
+		err = r.walkChain(ctx, ec, nextPath, nextChain, budget, validate)
 		if err == nil {
-			return data, nil
+			return nil
 		}
 		lastErr = err
 	}
 	if lastErr != nil {
-		return nil, lastErr
+		return lastErr
 	}
-	return nil, fmt.Errorf("no acceptable path to a configured trust anchor")
+	return fmt.Errorf("no acceptable path to a configured trust anchor")
 }
 
 func (r *Resolver) trustedAnchorKeys(anchor *entityStatementClaims) (jwk.Set, error) {
@@ -348,31 +404,43 @@ func (r *Resolver) trustedAnchorKeys(anchor *entityStatementClaims) (jwk.Set, er
 	return keys, nil
 }
 
-func (r *Resolver) verifyPath(leaf *entityStatementClaims, leafRaw []byte, anchor *entityStatementClaims, path []string, chain []chainStatement, mode string) (*RPRegistrationData, error) {
+func (r *Resolver) verifyChain(leaf *entityStatementClaims, leafRaw []byte, anchor *entityStatementClaims, path []string, chain []chainStatement, entityType string) (int64, jwk.Set, error) {
 	keys, err := r.trustedAnchorKeys(anchor)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	expires := min(leaf.ExpiresAt, anchor.ExpiresAt)
 	for i := len(chain) - 1; i >= 0; i-- {
 		stmt := chain[i]
 		if err := verifyWithJWKS(stmt.raw, keys); err != nil {
-			return nil, fmt.Errorf("subordinate statement is not signed by the superior's authorized key")
+			return 0, nil, fmt.Errorf("subordinate statement is not signed by the superior's authorized key")
 		}
-		if err := checkConstraints(stmt.claims, path[:i+1]); err != nil {
-			return nil, err
+		if err := checkConstraints(stmt.claims, path[:i+1], entityType); err != nil {
+			return 0, nil, err
 		}
 		expires = min(expires, stmt.claims.ExpiresAt)
 		keys, err = parseJWKS(stmt.claims.JWKS)
 		if err != nil {
-			return nil, err
+			return 0, nil, err
 		}
 	}
 	if err := verifyWithJWKS(leafRaw, keys); err != nil {
-		return nil, fmt.Errorf("leaf statement is not signed by an authorized subordinate key")
+		return 0, nil, fmt.Errorf("leaf statement is not signed by an authorized subordinate key")
 	}
 	if expires <= time.Now().Unix() {
-		return nil, fmt.Errorf("trust chain expired during resolution")
+		return 0, nil, fmt.Errorf("trust chain expired during resolution")
+	}
+	return expires, keys, nil
+}
+
+func (r *Resolver) verifyPath(ctx context.Context, leaf *entityStatementClaims, leafRaw []byte, markLeaf, anchor *entityStatementClaims, path []string, chain []chainStatement, mode string) (*RPRegistrationData, error) {
+	expires, _, err := r.verifyChain(leaf, leafRaw, anchor, path, chain, rpEntityType)
+	if err != nil {
+		return nil, err
+	}
+	proof := UpstreamChain{Anchor: anchor.Subject, ExpiresAt: expires, root: anchor, leaf: markLeaf}
+	if err := r.requireUpstreamMarks(ctx, &proof, r.requiredRPMarks); err != nil {
+		return nil, err
 	}
 	rp, err := resolveRPMetadata(leaf, chain, mode)
 	if err != nil {
@@ -384,16 +452,16 @@ func (r *Resolver) verifyPath(leaf *entityStatementClaims, leafRaw []byte, ancho
 		ResponseTypes: rp.ResponseTypes, Scopes: strings.Fields(rp.Scope), Contacts: rp.Contacts,
 		LogoURI: rp.LogoURI, JWKSUri: rp.JWKSUri, JWKS: rp.JWKS,
 		TokenEndpointAuthMethod: rp.TokenEndpointAuthMethod, TrustAnchor: anchor.Subject,
-		ImmediateSuperior: path[1], ExpiresAt: expires,
+		ImmediateSuperior: path[1], ExpiresAt: proof.ExpiresAt,
 	}, nil
 }
 
-func checkConstraints(stmt *entityStatementClaims, descendants []string) error {
+func checkConstraints(stmt *entityStatementClaims, descendants []string, entityType string) error {
 	constraints := stmt.Constraints
 	if constraints.MaxPathLength != nil && len(descendants)-1 > *constraints.MaxPathLength {
 		return fmt.Errorf("federation path length constraint exceeded")
 	}
-	if constraints.AllowedTypes != nil && !slices.Contains(constraints.AllowedTypes, rpEntityType) {
+	if entityType != "" && entityType != "federation_entity" && constraints.AllowedTypes != nil && !slices.Contains(constraints.AllowedTypes, entityType) {
 		return fmt.Errorf("federation RP entity type forbidden by trust chain")
 	}
 	for _, id := range descendants {

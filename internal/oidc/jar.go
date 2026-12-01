@@ -42,8 +42,9 @@ type jarOptions struct {
 	strict bool
 	// decrypter, when set, is used to unwrap an encrypted request object before
 	// signature verification.
-	decrypter      JWEDecrypter
-	federationHTTP *http.Client
+	decrypter        JWEDecrypter
+	federationHTTP   *http.Client
+	federationChains func(context.Context, string, *models.OIDCClient, string) (int64, error)
 }
 
 // JAROption configures ParseJAR / FetchRequestURI.
@@ -62,6 +63,11 @@ func WithJWEDecrypter(d JWEDecrypter) JAROption {
 // WithFederationHTTP scopes remote protocol retrieval for federation clients.
 func WithFederationHTTP(client *http.Client) JAROption {
 	return func(o *jarOptions) { o.federationHTTP = client }
+}
+
+// WithFederationChains validates protected chain headers after signature verification.
+func WithFederationChains(validate func(context.Context, string, *models.OIDCClient, string) (int64, error)) JAROption {
+	return func(o *jarOptions) { o.federationChains = validate }
 }
 
 func (o jarOptions) httpClient(client *models.OIDCClient, req *http.Request) (*http.Client, error) {
@@ -272,6 +278,7 @@ func ParseJAR(ctx context.Context, requestJWT string, client *models.OIDCClient,
 	// invalid_request_object error to the RP instead of a non-redirectable error
 	// page. Descriptions are kept within the RFC 6749 §4.1.2.1 error_description
 	// charset (plain ASCII, no quotes/backslash/non-ASCII).
+	delete(params, JARFederationExpiry)
 	if isFederationClient(client) {
 		var desc string
 		switch {
@@ -298,6 +305,15 @@ func ParseJAR(ctx context.Context, requestJWT string, client *models.OIDCClient,
 		} else {
 			// Surface jti and exp so the caller (which has the replay store) can
 			// enforce jti single-use per OpenID Federation §12.1.1.1.
+			if o.federationChains != nil {
+				expiry, err := o.federationChains(ctx, requestJWT, client, issuer)
+				if err != nil {
+					return nil, fmt.Errorf("%w: federation trust chain failed validation", errJAR)
+				}
+				if expiry > 0 {
+					params[JARFederationExpiry] = strconv.FormatInt(expiry, 10)
+				}
+			}
 			params[JARJtiKey] = token.JwtID()
 			if exp := token.Expiration(); !exp.IsZero() {
 				params[JARExpKey] = strconv.FormatInt(exp.Unix(), 10)
@@ -321,8 +337,9 @@ func audienceContains(aud []string, target string) bool {
 // violation detected during JAR parsing through to ValidateAuthorizeRequest,
 // where it can be turned into a redirectable authorization error.
 const (
-	JARPolicyErrorKey = "__jar_policy_error"
-	JARPolicyDescKey  = "__jar_policy_desc"
+	JARFederationExpiry = "__jar_federation_expiry"
+	JARPolicyErrorKey   = "__jar_policy_error"
+	JARPolicyDescKey    = "__jar_policy_desc"
 	// JARJtiKey / JARExpKey carry the request object's jti and exp (unix seconds)
 	// to the caller so it can enforce jti single-use against a replay store.
 	JARJtiKey = "__jar_jti"

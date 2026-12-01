@@ -604,6 +604,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		tenant.GET("/.well-known/openid-federation", fedH.EntityConfiguration)
 		// Explicit federation client registration (OIDF §9.6)
 		tenant.POST("/federation/register", fedH.Register)
+		tenant.GET("/federation/resolve", fedH.ResolveEntity, orgRateLimiter.OrgEndpointRateLimit("/federation/resolve", "org_slug", orgResolver))
+		tenant.GET("/federation/historical-keys", fedH.HistoricalKeys)
 		// Trust Anchor federation endpoints (active only when federation.trust_anchor_mode = true)
 		// OIDF §7.3.2 — fetch signed entity statement about a subordinate
 		tenant.GET("/federation/fetch", fedH.FetchSubordinateStatement)
@@ -1425,6 +1427,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 		brokerLifecycle := adminIDPs.Group("/:registration_id/lifecycle")
 		brokerLifecycle.GET("/config", oidcH.BrokerIdentityPolicy)
+		brokerLifecycle.GET("/federation-status", oidcH.UpstreamRPStatus)
 		brokerLifecycle.PUT("/config", oidcH.ChangeBrokerIdentityPolicy)
 		brokerLifecycle.GET("/enrollments", oidcH.BrokerIdentityEnrollmentStatus)
 		brokerLifecycle.POST("/enrollments", oidcH.BrokerIdentityEnroll)
@@ -2065,6 +2068,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	// Identity provider OAuth2 SSO flow (tenant-scoped, no admin JWT)
 	tenant.GET("/idp/:id", idpH.StartSSO)
 	tenant.GET("/idp/:id/callback", idpH.CallbackSSO)
+	tenant.GET("/idp/:id/federation/.well-known/openid-federation", oidcH.UpstreamRPEntityConfiguration)
 	tenant.POST("/idp/:id/callback", idpH.CallbackSSO)
 
 	// ── WS-Federation passive requestor endpoints (public, per-tenant) ────────

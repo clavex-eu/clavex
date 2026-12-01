@@ -118,12 +118,13 @@ func (h *OIDCHandler) TransitionFederationCredential(c echo.Context) error {
 		return echo.ErrBadRequest
 	}
 	var req struct {
-		State string `json:"state"`
+		State  string `json:"state"`
+		Reason string `json:"reason,omitempty"`
 	}
 	if err := swedenDecode(c, &req); err != nil {
 		return err
 	}
-	if req.State != "revoked" && req.State != "retired" {
+	if req.State != "revoked" && req.State != "retired" || req.Reason != "" && (req.Reason != "compromised" || req.State != "revoked") {
 		return echo.ErrBadRequest
 	}
 	err = h.federationDB().Transaction(c.Request().Context(), func(ctx context.Context, tx pgx.Tx) error {
@@ -138,10 +139,14 @@ func (h *OIDCHandler) TransitionFederationCredential(c echo.Context) error {
 			  AND v.value='managed:'||$2::uuid::text)`, owner, id); err != nil {
 			return err
 		}
-		if err := h.federationKeys().TransitionFederationCredential(ctx, owner, id, req.State); err != nil {
+		if err := h.federationKeys().TransitionFederationCredential(ctx, owner, id, req.State, req.Reason); err != nil {
 			return err
 		}
-		return h.federationCredentialAudit(ctx, owner, actor, id, req.State)
+		action := req.State
+		if req.Reason == "compromised" {
+			action = "revoked_compromised"
+		}
+		return h.federationCredentialAudit(ctx, owner, actor, id, action)
 	})
 	if err != nil {
 		return swedenDBErr(err)

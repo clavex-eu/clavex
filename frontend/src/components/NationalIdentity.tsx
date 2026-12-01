@@ -2,11 +2,32 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
+import type { FederationCredential } from '@/components/FederationCredentials'
 import { Button, Card, Input, Select } from '@/components/ui'
 import { FederationSelfServiceControl, FederatedIdentityAudit, FederatedIdentityLifecycle,
   type Binding, type Enrollment, type IdentityAuditEntry } from '@/components/FederatedIdentityLifecycle'
 
+interface FederationRP {
+  mode: 'automatic' | 'explicit'
+  anchor: string
+  signing_credential_id: string
+  required_trust_marks?: string[]
+}
+interface FederationStatus {
+  entity_id: string
+  redirect_uri: string
+  mode: string
+  anchor: string
+  configuration_status: string
+  expires_at?: string
+  authority_version: string
+  chain?: string[]
+  rp_chain?: string[]
+  metadata?: { authorization_endpoint: string; token_endpoint: string; userinfo_endpoint: string }
+  registration_valid?: boolean
+}
 interface Policy {
+  federation?: FederationRP
   id?: string
   policy: 'compatibility' | 'binding-only' | 'jit'
   revision: number
@@ -18,7 +39,7 @@ interface Policy {
   public_key_pem?: string
   algorithm?: string
   required_acr?: string
-  verification_mode?: 'oidc' | 'oauth2'
+  verification_mode?: 'oidc' | 'oauth2' | 'federation'
   map_roles?: boolean
 }
 interface NestedPolicy { verification_mode?: Policy['verification_mode']; id?: string; revision: number; enabled?: boolean; settings: Omit<Policy, 'id' | 'revision' | 'enabled'> }
@@ -26,8 +47,8 @@ interface IdentityStatus { enrollments: Enrollment[]; bindings: Binding[]; audit
 interface Launch { challenge: string; start_url: string }
 interface IdP { id: string; display_name: string; is_test: boolean }
 
-export default function NationalIdentity({ orgId, scheme, section, registrationId, registrationAssurance, providerName }: {
-  orgId: string; scheme: 'spid' | 'eidas' | 'bundid-saml' | 'cie' | 'bundid' | 'enterprise'; providerName?: string; registrationId?: string; registrationAssurance?: string; section: 'configuration' | 'identities' | 'audit'
+export default function NationalIdentity({ orgId, scheme, section, registrationId, registrationAssurance, providerName, providerType }: {
+  orgId: string; scheme: 'spid' | 'eidas' | 'bundid-saml' | 'cie' | 'bundid' | 'enterprise'; providerName?: string; providerType?: string; registrationId?: string; registrationAssurance?: string; section: 'configuration' | 'identities' | 'audit'
 }) {
   const isSPID = scheme === 'spid'
   const isBundID = scheme === 'bundid-saml'
@@ -53,16 +74,21 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
     enabled: section !== 'configuration' && !!policy.data?.id, retry: false })
   const idps = useQuery({ queryKey: ['spid-enrollment-idps', orgId], queryFn: async () =>
     (await api.get<IdP[]>(org + '/spid/identity-idps', { params: { include_test: true } })).data, enabled: isSPID && !!launch })
+  const canFederate = isEnterprise && providerType === 'oidc'
+  const keys = useQuery({ queryKey: ['openid-federation-keys', orgId],
+    queryFn: async () => (await api.get<FederationCredential[]>(org + '/federation-credentials')).data,
+    enabled: section === 'configuration' && canFederate && !!(draft ?? policy.data)?.federation, retry: false })
+  const resolved = useMutation({ mutationFn: async () => (await api.get<FederationStatus>(apiRoot + '/federation-status')).data })
   const save = useMutation({
     mutationFn: (value: Policy) => api.put<Policy | NestedPolicy>(policyPath, isSPID ? {
       expected_revision: value.revision, policy: value.policy,
       self_service_linking: !!value.self_service_linking, verified_attribute_matching: !!value.verified_attribute_matching,
     } : { expected_revision: value.revision, settings: {
       policy: value.policy, self_service_linking: !!value.self_service_linking, issuer: value.issuer,
-      ...(isBroker ? { verified_attribute_matching: attributeSupported && !!value.verified_attribute_matching, public_key_pem: value.public_key_pem, algorithm: value.verification_mode === 'oauth2' ? undefined : value.algorithm || 'RS256', required_acr: registrationAssurance || value.required_acr, map_roles: isEnterprise && !!value.map_roles } : {}),
+      ...(isBroker ? { verified_attribute_matching: attributeSupported && !!value.verified_attribute_matching, federation: value.federation && { ...value.federation, required_trust_marks: value.federation.required_trust_marks?.filter(Boolean) }, public_key_pem: value.federation ? undefined : value.public_key_pem, algorithm: value.federation || value.verification_mode === 'oauth2' ? undefined : value.algorithm || 'RS256', required_acr: registrationAssurance || value.required_acr, map_roles: isEnterprise && !!value.map_roles } : {}),
       ...(isBundID ? { idp_signing_sha256: value.idp_signing_sha256 } : {}),
     } }),
-    onSuccess: res => { queryClient.setQueryData(policyKey, decodePolicy(res.data)); setDraft(undefined); toast.success('Identity policy saved') },
+    onSuccess: res => { resolved.reset(); queryClient.setQueryData(policyKey, decodePolicy(res.data)); setDraft(undefined); toast.success('Identity policy saved') },
     onError: () => toast.error(`Could not save the ${label} identity policy. Check the provider configuration and current revision.`),
   })
   const action = useMutation({
@@ -79,21 +105,63 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
 
   if (section === 'configuration') {
     const value = draft ?? policy.data
+    const federation = value.federation
     const isOAuth = value.verification_mode === 'oauth2'
     const update = (patch: Partial<Policy>) => setDraft({ ...value, ...patch })
     return <Card className="space-y-4 p-5">
       <h2 className="font-semibold">Identity resolution</h2>
+      {canFederate && <Select aria-label="Trust mode" label="Trust mode" value={federation ? 'federation' : 'oidc'}
+        disabled={!!policy.data.federation} onChange={event => {
+          if (event.target.value === 'federation') update({ federation: { mode: 'automatic', anchor: '', signing_credential_id: '' }, policy: 'binding-only', algorithm: undefined, public_key_pem: undefined })
+          else update({ federation: undefined })
+        }}>
+        <option value="oidc">Conventional OIDC</option>
+        <option value="federation">OpenID Federation</option>
+      </Select>}
+      {federation && <>
+        <Select aria-label="Registration mode" label="Registration mode" value={federation.mode} disabled={!!policy.data.federation}
+          onChange={event => update({ federation: { ...federation, mode: event.target.value as FederationRP['mode'] } })}>
+          <option value="automatic">Automatic registration</option><option value="explicit">Explicit registration</option>
+        </Select>
+        <Input aria-label="Trusted anchor Entity ID" label="Trusted anchor Entity ID" value={federation.anchor}
+          onChange={event => update({ federation: { ...federation, anchor: event.target.value.trim() } })} />
+        <Select aria-label="Managed signing credential" label="Managed signing credential" value={federation.signing_credential_id}
+          onChange={event => update({ federation: { ...federation, signing_credential_id: event.target.value } })}>
+          <option value="">Select a tenant key</option>
+          {keys.data?.filter(key => key.purpose === 'openid-federation-signing' && key.state === 'ready').map(key =>
+            <option key={key.id} value={key.id}>{key.certificate_sha256.slice(0, 24)}…</option>)}
+        </Select>
+        <Input aria-label="Required Trust Mark types" label="Required Trust Mark types (space separated)" value={federation.required_trust_marks?.join(' ') ?? ''}
+          onChange={event => update({ federation: { ...federation, required_trust_marks: event.target.value.split(/\s+/) } })} />
+        {policy.data.federation && <Button variant="secondary" disabled={resolved.isPending} onClick={() => resolved.mutate()}>Inspect resolved trust</Button>}
+        {resolved.isError && <p role="alert" className="text-sm">Trust could not be established. Check the selected anchor, RP admission and OP metadata.</p>}
+        {resolved.data && <dl className="space-y-1 break-all text-sm">
+          <dt className="font-medium">RP Entity ID</dt><dd>{resolved.data.entity_id}</dd>
+          <dt className="font-medium">RP Entity Configuration</dt><dd>{resolved.data.entity_id}/.well-known/openid-federation</dd>
+          <dt className="font-medium">Callback</dt><dd>{resolved.data.redirect_uri}</dd>
+          <dt className="font-medium">Trust anchor</dt><dd>{resolved.data.anchor}</dd>
+          {resolved.data.chain && <><dt className="font-medium">OP trust chain</dt><dd>{resolved.data.chain.join(' → ')}</dd></>}
+          {resolved.data.rp_chain && <><dt className="font-medium">RP trust chain</dt><dd>{resolved.data.rp_chain.join(' → ')}</dd></>}
+          {resolved.data.metadata && <><dt className="font-medium">Resolved endpoints</dt>
+          <dd>{resolved.data.metadata.authorization_endpoint}</dd><dd>{resolved.data.metadata.token_endpoint}</dd><dd>{resolved.data.metadata.userinfo_endpoint}</dd></>}
+          {resolved.data.configuration_status !== 'resolved' && <dd role="status">{resolved.data.configuration_status === 'op_trust_unavailable'
+            ? 'Upstream OP trust is unavailable.' : 'Register this RP with its federation superior before signing in.'}</dd>}
+          <dt className="font-medium">Authority revision</dt><dd>{resolved.data.authority_version}</dd>
+          {resolved.data.expires_at && <><dt className="font-medium">Valid until</dt><dd>{new Date(resolved.data.expires_at).toLocaleString()}</dd></>}
+          {resolved.data.registration_valid !== undefined && <dd>{resolved.data.registration_valid ? 'Explicit registration is valid' : 'Explicit registration will be requested at sign-in'}</dd>}
+        </dl>}
+      </>}
       <Select aria-label="Policy" label="Policy" value={value.policy} onChange={event => update({
         policy: event.target.value as Policy['policy'],
       })}>
-        <option value="compatibility">Existing {label} behavior and managed bindings</option>
+        {!federation && <option value="compatibility">Existing {label} behavior and managed bindings</option>}
         <option value="binding-only">Existing bindings only</option>
         {isBroker && <option value="jit">Provision new external identities</option>}
       </Select>
-      {!isSPID && !isOAuth && <Input aria-label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} value={value.issuer ?? ''}
+      {!isSPID && !isOAuth && <Input aria-label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} readOnly={!!policy.data.federation} value={value.issuer ?? ''}
         onChange={event => update({ issuer: event.target.value })} />}
       {isOAuth && <p className="text-sm text-gray-600">Accounts are verified through the provider’s authenticated API.</p>}
-      {isBroker && !isOAuth && <>
+      {isBroker && !isOAuth && !federation && <>
         <Select aria-label="ID token signing algorithm" label="ID token signing algorithm" value={value.algorithm || 'RS256'} onChange={event => update({ algorithm: event.target.value })}>
           <option value="RS256">RS256</option><option value="PS256">PS256</option><option value="ES256">ES256</option>
         </Select>
@@ -117,7 +185,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
         Allow verified fiscal-number matching
         <span className="ml-6 mt-1 block text-gray-600">An administrator must authorize matching for each verified enrollment.</span>
       </label>}
-      <Button disabled={save.isPending || (!!policy.data.id && !draft) || (!isSPID && !value.issuer?.trim()) || (isBroker && !isOAuth && !value.public_key_pem?.trim()) || (isBundID && !/^[0-9a-f]{64}$/.test(value.idp_signing_sha256 ?? ''))} onClick={() => {
+      <Button disabled={save.isPending || (!!policy.data.id && !draft) || (!isSPID && !value.issuer?.trim()) || (isBroker && !isOAuth && !federation && !value.public_key_pem?.trim()) || (!!federation && (!federation.anchor || !federation.signing_credential_id)) || (isBundID && !/^[0-9a-f]{64}$/.test(value.idp_signing_sha256 ?? ''))} onClick={() => {
         if (value.policy === 'jit' && policy.data.policy !== 'jit' &&
           !window.confirm('Enable new user provisioning? Enroll existing users before changing policy.')) return
         if (value.policy === 'binding-only' && policy.data.policy !== 'binding-only' &&

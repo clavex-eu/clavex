@@ -13,14 +13,15 @@ import (
 )
 
 type NationalBrokerPolicy struct {
-	Policy                    FederatedIdentityPolicy `json:"policy"`
-	VerifiedAttributeMatching bool                    `json:"verified_attribute_matching"`
-	MapRoles                  bool                    `json:"map_roles,omitempty"`
-	SelfService               bool                    `json:"self_service_linking"`
-	Issuer                    string                  `json:"issuer"`
-	PublicKeyPEM              string                  `json:"public_key_pem"`
-	Algorithm                 string                  `json:"algorithm"`
-	RequiredACR               string                  `json:"required_acr,omitempty"`
+	Federation                *UpstreamFederationPolicy `json:"federation,omitempty"`
+	Policy                    FederatedIdentityPolicy   `json:"policy"`
+	VerifiedAttributeMatching bool                      `json:"verified_attribute_matching"`
+	MapRoles                  bool                      `json:"map_roles,omitempty"`
+	SelfService               bool                      `json:"self_service_linking"`
+	Issuer                    string                    `json:"issuer"`
+	PublicKeyPEM              string                    `json:"public_key_pem"`
+	Algorithm                 string                    `json:"algorithm"`
+	RequiredACR               string                    `json:"required_acr,omitempty"`
 }
 
 func (r *FederatedIdentityRepository) BrokerProvider(ctx context.Context, org, registration uuid.UUID, scheme string) (*FederationProvider, NationalBrokerPolicy, error) {
@@ -98,14 +99,26 @@ func lockBrokerProvider(ctx context.Context, tx pgx.Tx, org, provider, registrat
 
 func lockBrokerTrust(ctx context.Context, tx pgx.Tx, org, provider uuid.UUID, proof models.BrokerCodeAuthority) error {
 	var id uuid.UUID
+	var key *uuid.UUID
+	mode := ""
+	if proof.Federation != nil {
+		key = &proof.Federation.SigningCredentialID
+		mode = proof.Federation.Mode
+	}
 	err := tx.QueryRow(ctx, `SELECT i.id FROM identity_providers i JOIN federation_providers p ON p.org_id=i.org_id AND p.upstream_registration_id=i.id
 		WHERE p.id=$1 AND i.org_id=$2 AND i.id=$3 AND i.updated_at=$4 AND i.provider_type=$5
-		 AND i.client_id=$6 AND p.configuration->>'issuer'=$7 FOR SHARE OF i`,
-		provider, org, proof.RegistrationID, proof.SettingsAt, proof.Scheme, proof.Audience, proof.Issuer).Scan(&id)
+		 AND i.client_id=$6 AND p.configuration->>'issuer'=$7
+   AND CASE WHEN $8::uuid IS NULL THEN NOT (p.configuration ? 'federation')
+       ELSE p.configuration->'federation'->>'signing_credential_id'=$8::text AND p.configuration->'federation'->>'mode'=$9 END
+   FOR SHARE OF i`,
+		provider, org, proof.RegistrationID, proof.SettingsAt, proof.Scheme, proof.Audience, proof.Issuer, key, mode).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrFederationAuthority
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return LockUpstreamProof(ctx, tx, org, provider, proof)
 }
 
 func lockBrokerIssuance(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, client string, p FederatedCodeProvenance) error {

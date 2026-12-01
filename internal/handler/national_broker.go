@@ -80,21 +80,34 @@ func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.
 	if expected.Host != c.Request().Host {
 		return echo.ErrForbidden
 	}
-	dest, ok := brokerHTTPS(registration.AuthorizationURL)
-	if !ok || dest.RawQuery != "" {
-		return echo.ErrServiceUnavailable
-	}
-	_, oauthOnly := oauthAccounts[registration.ProviderType]
+	ctx := c.Request().Context()
+	var upstream *upstreamFederationRuntime
+	var dest *url.URL
+	var ok bool
+	wireID := registration.ClientID
 	cs := strings.Fields(registration.Scopes)
-	if !oauthOnly {
-		if _, err := brokerSigningKey(policy); err != nil || registration.ProviderType != "apple" && !slices.Contains(cs, "openid") {
+	_, oauthOnly := oauthAccounts[registration.ProviderType]
+	if policy.Federation != nil {
+		upstream, err = h.prepareUpstreamFederation(ctx, registration, slug, p, policy, true)
+		if err != nil {
 			return echo.ErrServiceUnavailable
+		}
+		wireID, cs = upstream.proof.ClientID, strings.Fields(upstream.scope)
+	} else {
+		dest, ok = brokerHTTPS(registration.AuthorizationURL)
+		if !ok || dest.RawQuery != "" {
+			return echo.ErrServiceUnavailable
+		}
+		if !oauthOnly {
+			if _, err := brokerSigningKey(policy); err != nil || registration.ProviderType != "apple" && !slices.Contains(cs, "openid") {
+				return echo.ErrServiceUnavailable
+			}
 		}
 	}
 
 	state, nonce, verifier, marker := rand.Text(), rand.Text(), rand.Text()+rand.Text(), rand.Text()
 	codeChallenge := sha256.Sum256([]byte(verifier))
-	query := url.Values{"response_type": {"code"}, "response_mode": {"query"}, "client_id": {registration.ClientID}, "redirect_uri": {redirect},
+	query := url.Values{"response_type": {"code"}, "response_mode": {"query"}, "client_id": {wireID}, "redirect_uri": {redirect},
 		"state": {state}, "nonce": {nonce}, "scope": {strings.Join(cs, " ")}, "code_challenge": {base64.RawURLEncoding.EncodeToString(codeChallenge[:])}, "code_challenge_method": {"S256"}}
 	if oauthOnly {
 		query.Del("nonce")
@@ -115,7 +128,6 @@ func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.
 	stored := &session.IDPState{ProviderID: registration.ID.String(), LoginSessionID: login, OrgSlug: slug, CodeVerifier: verifier, Nonce: nonce,
 		OrgID: registration.OrgID, ManagedProviderID: p.ID, Epoch: p.SecurityEpoch, RegistrationAt: registration.UpdatedAt,
 		StartedAt: time.Now(), BrowserDigest: hash[:], RedirectURI: redirect}
-	ctx := c.Request().Context()
 	if challenge != "" {
 		if !oauthOnly && registration.ProviderType != "apple" {
 			query.Set("max_age", "0")
@@ -126,14 +138,25 @@ func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.
 			return swedenDBErr(err)
 		}
 	}
+	location := ""
+	if upstream != nil {
+		location, err = upstream.authorize(ctx, query)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		stored.UpstreamFederation = &upstream.proof
+	} else {
+		dest.RawQuery = query.Encode()
+		location = dest.String()
+	}
+
 	if err := h.store.SaveIDPState(ctx, state, stored); err != nil {
 		return echo.ErrServiceUnavailable
 	}
 	setSPIDSessionCookie(c, "__Host-clavex-national-broker-"+state, marker, 600, brokerCookieMode(registration.ProviderType))
 	c.Response().Header().Set("Cache-Control", "no-store")
 	c.Response().Header().Set("Referrer-Policy", "no-referrer")
-	dest.RawQuery = query.Encode()
-	return c.Redirect(http.StatusSeeOther, dest.String())
+	return c.Redirect(http.StatusSeeOther, location)
 }
 
 func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repository.IDPRepository, scheme, state, code string,
@@ -177,28 +200,49 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	if c.Request().Host != expected.Host {
 		return echo.ErrForbidden
 	}
-	secret, err := registrations.NationalBrokerSecret(ctx, registration.OrgID, registration.ID, registration.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return echo.ErrForbidden
-	}
-	if err != nil {
-		return echo.ErrServiceUnavailable
-	}
-	if scheme == "apple" {
-		team, keyID, key, err := registrations.AppleBrokerMaterial(ctx, registration)
+	var upstream *upstreamFederationRuntime
+	var secret string
+	if policy.Federation != nil {
+		if data.UpstreamFederation == nil || !data.UpstreamFederation.ExpiresAt.After(time.Now()) {
+			return echo.ErrForbidden
+		}
+		upstream, err = h.prepareUpstreamFederation(ctx, registration, data.OrgSlug, p, policy, false)
+		if err != nil || !equivalentUpstreamProof(upstream.proof, *data.UpstreamFederation) {
+			return echo.ErrForbidden
+		}
+		if data.UpstreamFederation.ExpiresAt.Before(upstream.proof.ExpiresAt) {
+			upstream.proof.ExpiresAt = data.UpstreamFederation.ExpiresAt
+		}
+	} else {
+		if data.UpstreamFederation != nil {
+			return echo.ErrForbidden
+		}
+		secret, err = registrations.NationalBrokerSecret(ctx, registration.OrgID, registration.ID, registration.UpdatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.ErrForbidden
+		}
 		if err != nil {
 			return echo.ErrServiceUnavailable
 		}
-		secret, err = generateAppleClientSecret(registration.ClientID, team, keyID, key)
-		if err != nil {
-			return echo.ErrServiceUnavailable
+		if scheme == "apple" {
+			team, keyID, key, err := registrations.AppleBrokerMaterial(ctx, registration)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			secret, err = generateAppleClientSecret(registration.ClientID, team, keyID, key)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
 		}
+
 	}
 
 	protocol, format := "oidc", "sub"
 	var claims nationalBrokerClaims
 	var profile map[string]any
-	if account, ok := oauthAccounts[scheme]; ok {
+	if upstream != nil {
+		claims, profile, err = upstream.exchange(ctx, registration, policy, code, redirect, data)
+	} else if account, ok := oauthAccounts[scheme]; ok {
 		protocol, format = "oauth2", "account_id"
 		claims, profile, err = authenticateOAuthAccount(ctx, upstreamHTTPClient, registration, account, code, secret, redirect, data.CodeVerifier)
 	} else {
@@ -210,6 +254,9 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	}
 	proof := &models.BrokerCodeAuthority{RegistrationID: registration.ID, Scheme: scheme, SettingsAt: registration.UpdatedAt,
 		Issuer: claims.Issuer, Audience: registration.ClientID}
+	if upstream != nil {
+		proof.Federation = &upstream.proof
+	}
 	if protocol != "oidc" {
 		proof.Protocol = protocol
 	}
@@ -364,4 +411,9 @@ func brokerCookieMode(scheme string) http.SameSite {
 		return http.SameSiteNoneMode
 	}
 	return http.SameSiteLaxMode
+}
+
+func equivalentUpstreamProof(a, b models.UpstreamFederationProof) bool {
+	a.ExpiresAt, b.ExpiresAt = time.Time{}, time.Time{}
+	return a == b
 }

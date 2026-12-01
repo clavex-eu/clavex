@@ -272,17 +272,21 @@ func (h *IDPHandler) Update(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid provider id")
 	}
-	if _, err := h.repo.GetForOrg(c.Request().Context(), id, orgID); err != nil {
+	current, err := h.repo.GetForOrg(c.Request().Context(), id, orgID)
+	if err != nil {
 		return echo.ErrNotFound
 	}
 	var req updateIDPRequest
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
 	}
-	if h.identities != nil && enterpriseBrokerScheme(req.ProviderType) {
-		_, policy, err := h.identities.federationDB().BrokerProvider(c.Request().Context(), orgID, id, req.ProviderType)
+	if h.identities != nil && enterpriseBrokerScheme(current.ProviderType) {
+		_, policy, err := h.identities.federationDB().BrokerProvider(c.Request().Context(), orgID, id, current.ProviderType)
 		if err != nil {
 			return echo.ErrServiceUnavailable
+		}
+		if policy.Federation != nil && (req.ClientID != current.ClientID || req.ProviderType != current.ProviderType) {
+			return echo.NewHTTPError(http.StatusConflict, "federated identity registration scope is immutable")
 		}
 		if policy.MapRoles && !slices.Contains(middleware.EffectivePermissions(middleware.GetClaims(c)), middleware.PermRolesWrite) {
 			return echo.ErrForbidden

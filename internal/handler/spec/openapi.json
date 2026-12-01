@@ -2171,6 +2171,150 @@
             "nullable": true
           }
         }
+      },
+      "OpenIDFederationAuthoritySettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "trust_anchor_mode": {
+            "type": "boolean"
+          },
+          "trust_anchor_entity_id": {
+            "type": "string",
+            "format": "uri"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "homepage_uri": {
+            "type": "string",
+            "format": "uri"
+          },
+          "logo_uri": {
+            "type": "string",
+            "format": "uri"
+          },
+          "statement_lifetime_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          },
+          "authority_hints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entity_id": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "pinned",
+                    "https_bootstrap"
+                  ]
+                },
+                "pins": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "disabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "entity_id",
+                "mode"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "shared_anchors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "automatic_registration": {
+            "type": "boolean"
+          },
+          "explicit_registration": {
+            "type": "boolean"
+          },
+          "signing_credential_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "required_rp_trust_marks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "required_op_trust_marks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "resolve_subjects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "historical_keys": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpenIDFederationAuthorityView": {
+        "type": "object",
+        "properties": {
+          "platform_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          },
+          "tenant_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          },
+          "platform": {
+            "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
+          }
+        },
+        "required": [
+          "platform_revision",
+          "tenant_revision"
+        ]
       }
     },
     "securitySchemes": {
@@ -38274,6 +38418,1250 @@
           },
           "409": {
             "description": "Configuration revision or identity lifecycle conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/superadmin/federation/openid-authority": {
+      "get": {
+        "operationId": "getOpenIDFederationPlatformAuthority",
+        "summary": "Installation superadministrator reads SQL revisions, shared anchors and a bootstrap preview",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Current stored authority and bootstrap preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authority": {
+                      "$ref": "#/components/schemas/OpenIDFederationAuthorityView"
+                    },
+                    "bootstrap_preview": {
+                      "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
+                    },
+                    "shared_anchors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "entity_id": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "pinned",
+                              "https_bootstrap"
+                            ]
+                          },
+                          "pins": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "entity_id",
+                          "mode"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "authority",
+                    "bootstrap_preview"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid administrative authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient administrative permission or invalid tenant scope or CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authoritative configuration or licensed operation unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateOpenIDFederationPlatformAuthority",
+        "summary": "Installation superadministrator validates and updates settings at the two expected revisions",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Committed authority and revisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenIDFederationAuthorityView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing revisions, invalid settings or disallowed anchor removal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale revision or authority import state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Signing credential has the wrong scope, purpose or lifecycle state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid administrative authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient administrative permission or invalid tenant scope or CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authoritative configuration or licensed operation unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "platform_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "format": "int64"
+                  },
+                  "tenant_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "format": "int64"
+                  },
+                  "settings": {
+                    "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
+                  },
+                  "import_bootstrap": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "platform_revision",
+                  "tenant_revision"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/federation/openid-authority": {
+      "get": {
+        "operationId": "getOpenIDFederationTenantAuthority",
+        "summary": "Organization Federation permission reads SQL revisions, shared anchors and a bootstrap preview",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current stored authority and bootstrap preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "authority": {
+                      "$ref": "#/components/schemas/OpenIDFederationAuthorityView"
+                    },
+                    "bootstrap_preview": {
+                      "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
+                    },
+                    "shared_anchors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "entity_id": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "mode": {
+                            "type": "string",
+                            "enum": [
+                              "pinned",
+                              "https_bootstrap"
+                            ]
+                          },
+                          "pins": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "entity_id",
+                          "mode"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "authority",
+                    "bootstrap_preview"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid administrative authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient administrative permission or invalid tenant scope or CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authoritative configuration or licensed operation unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateOpenIDFederationTenantAuthority",
+        "summary": "Organization Federation permission validates and updates settings at the two expected revisions",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed authority and revisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenIDFederationAuthorityView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing revisions, invalid settings or disallowed anchor removal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stale revision or authority import state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Signing credential has the wrong scope, purpose or lifecycle state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid administrative authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient administrative permission or invalid tenant scope or CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authoritative configuration or licensed operation unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "platform_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "format": "int64"
+                  },
+                  "tenant_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "format": "int64"
+                  },
+                  "settings": {
+                    "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
+                  }
+                },
+                "required": [
+                  "platform_revision",
+                  "tenant_revision"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/federation/resolve": {
+      "get": {
+        "operationId": "resolveOpenIDFederationEntity",
+        "summary": "Resolve tenant-allowlisted entities into signed policy-filtered metadata and validated trust evidence",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "org_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sub",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "trust_anchor",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri"
+              },
+              "minItems": 1,
+              "maxItems": 4
+            }
+          },
+          {
+            "name": "entity_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "maxItems": 12
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compact signed Resolve response with bounded expiry and verified Trust Marks when applicable",
+            "content": {
+              "application/resolve-response+jwt": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or unsupported parameters, invalid metadata or trust chain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resolve disabled, subject outside the allowlist or no configured requested anchor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Organization endpoint rate limit exceeded"
+          },
+          "500": {
+            "description": "Signed result could not be generated within response bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority, signing or resolution capacity unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/federation/historical-keys": {
+      "get": {
+        "operationId": "getOpenIDFederationHistoricalKeys",
+        "summary": "Retrieve signed historical public key evidence for the selected federation issuer",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "org_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compact signed historical public JWK set including applicable expiry or revocation evidence",
+            "content": {
+              "application/jwk-set+jwt": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unexpected query parameters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Historical Keys disabled or unknown issuer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Invalid archived evidence or signed result outside response bounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authority or signing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/idp/{id}/federation/.well-known/openid-federation": {
+      "get": {
+        "operationId": "getUpstreamRPFederationEntityConfiguration",
+        "summary": "Retrieve the signed RP Entity Configuration for the active upstream OIDC registration",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "org_slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed federation Entity Configuration",
+            "content": {
+              "application/entity-statement+jwt": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Organization or provider unavailable, disabled or outside federation mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Trust authority or signing credential unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/{registration_id}/lifecycle/federation-status": {
+      "get": {
+        "operationId": "getUpstreamOIDCFederationStatus",
+        "summary": "Organization Identity Providers permission resolves upstream OP metadata and local RP admission",
+        "tags": [
+          "OpenID Federation"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "registration_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status and available resolved evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entity_id": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "redirect_uri": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "anchor": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "authority_version": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "automatic",
+                        "explicit"
+                      ]
+                    },
+                    "configuration_status": {
+                      "type": "string",
+                      "enum": [
+                        "op_trust_unavailable",
+                        "rp_admission_unavailable",
+                        "resolved"
+                      ]
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "properties": {
+                        "issuer": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "authorization_endpoint": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "token_endpoint": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "userinfo_endpoint": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "federation_registration_endpoint": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "pushed_authorization_request_endpoint": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "jwks_uri": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "signed_jwks_uri": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "jwks": {
+                          "type": "object"
+                        },
+                        "require_pushed_authorization_requests": {
+                          "type": "boolean"
+                        },
+                        "request_parameter_supported": {
+                          "type": "boolean"
+                        },
+                        "client_registration_types_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "response_types_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "grant_types_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "response_modes_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "scopes_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "id_token_signing_alg_values_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "token_endpoint_auth_methods_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "token_endpoint_auth_signing_alg_values_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "request_object_signing_alg_values_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "code_challenge_methods_supported": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "chain": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    },
+                    "rp_chain": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "entity_id",
+                    "redirect_uri",
+                    "anchor",
+                    "authority_version",
+                    "mode",
+                    "configuration_status"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Registration or federation mode unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid administrative authentication",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient administrative permission or invalid tenant scope or CSRF",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Authoritative configuration or licensed operation unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "message"
+                  ]
+                }
+              }
+            }
           }
         }
       }

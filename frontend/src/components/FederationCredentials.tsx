@@ -122,6 +122,11 @@ export default function FederationCredentials({ orgId }: { orgId?: string }) {
                 action.mutate({ suffix: `/${item.id}/state`, body: { state: 'revoked' } })
               }
             }}>Revoke</Button>}
+            {item.purpose === 'openid-federation-signing' && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={() => {
+              if (window.confirm('Record this federation credential as compromised? Historical verification will reject statements signed with it.')) {
+                action.mutate({ suffix: `/${item.id}/state`, body: { state: 'revoked', reason: 'compromised' } })
+              }
+            }}>Report compromise</Button>}
             {item.state !== 'retired' && expired && <Button variant="secondary" size="sm" disabled={action.isPending}
               onClick={() => action.mutate({ suffix: `/${item.id}/state`, body: { state: 'retired' } })}>Retire</Button>}
           </div>

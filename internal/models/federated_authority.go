@@ -47,7 +47,18 @@ type NationalSAMLCodeAuthority struct {
 }
 
 // BrokerCodeAuthority binds a verified OIDC result to its upstream registration.
+type UpstreamFederationProof struct {
+	AuthorityVersion    string
+	ExpiresAt           time.Time
+	SigningCredentialID uuid.UUID
+	ClientID            string
+	Mode                string
+	MetadataDigest      string
+	SecurityEpoch       int64
+}
+
 type BrokerCodeAuthority struct {
+	Federation     *UpstreamFederationProof `json:",omitempty"`
 	RegistrationID uuid.UUID
 	Scheme         string
 	SettingsAt     time.Time

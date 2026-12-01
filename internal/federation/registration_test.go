@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/lestrrat-go/jwx/v2/jwa"
 	"github.com/lestrrat-go/jwx/v2/jwk"
 	"github.com/lestrrat-go/jwx/v2/jws"
@@ -34,7 +35,7 @@ func TestFinalFederationRegistration(t *testing.T) {
 		require.NoError(t, pub.Set(jwk.KeyIDKey, "fixture"))
 		return pub
 	}
-	makeStatement := func(t *testing.T, key *ecdsa.PrivateKey, target *ecdsa.PrivateKey, issuer, subject string, extra map[string]any) string {
+	makeStatement := func(t *testing.T, key *ecdsa.PrivateKey, target *ecdsa.PrivateKey, issuer, subject string, extra map[string]any, headers ...map[string]any) string {
 		t.Helper()
 		now := time.Now().Unix()
 		claims := map[string]any{"iss": issuer, "sub": subject, "iat": now, "exp": now + 300,
@@ -47,6 +48,11 @@ func TestFinalFederationRegistration(t *testing.T) {
 		h := jws.NewHeaders()
 		require.NoError(t, h.Set(jws.KeyIDKey, "fixture"))
 		require.NoError(t, h.Set(jws.TypeKey, "entity-statement+jwt"))
+		for _, values := range headers {
+			for k, v := range values {
+				require.NoError(t, h.Set(k, v))
+			}
+		}
 		raw, err := jws.Sign(body, jws.WithKey(jwa.ES256, key, jws.WithProtectedHeaders(h)))
 		require.NoError(t, err)
 		return string(raw)
@@ -55,8 +61,8 @@ func TestFinalFederationRegistration(t *testing.T) {
 	mux := http.NewServeMux()
 	server := httptest.NewTLSServer(mux)
 	defer server.Close()
-	root, inter, leaf := server.URL+"/anchor", server.URL+"/intermediate", server.URL+"/leaf/"
-	anchorKey, interKey, rpKey, protocolKey := newKey(t), newKey(t), newKey(t), newKey(t)
+	root, inter, leaf, op := server.URL+"/anchor", server.URL+"/intermediate", server.URL+"/leaf/", server.URL+"/op"
+	anchorKey, interKey, rpKey, protocolKey, opKey := newKey(t), newKey(t), newKey(t), newKey(t), newKey(t)
 	withFetch := func(route string) map[string]any {
 		return map[string]any{"federation_entity": map[string]any{"federation_fetch_endpoint": server.URL + route + "?profile=oidc"}}
 	}
@@ -81,12 +87,27 @@ func TestFinalFederationRegistration(t *testing.T) {
 	mux.HandleFunc("/anchor/.well-known/openid-federation", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(rootEC)) })
 	mux.HandleFunc("/intermediate/.well-known/openid-federation", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(interEC)) })
 	mux.HandleFunc("/leaf/.well-known/openid-federation", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(rpEC)) })
+	opMetadata := func(tokenURL string) map[string]any {
+		return map[string]any{"authority_hints": []string{root}, "metadata": map[string]any{opEntityType: map[string]any{
+			"issuer": op, "token_endpoint": tokenURL,
+		}}}
+	}
+	opEC := makeStatement(t, opKey, opKey, op, op, opMetadata(op+"/token"))
+	opStatement := makeStatement(t, anchorKey, opKey, root, op, nil)
+	mux.HandleFunc("/op/.well-known/openid-federation", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(opEC)) })
 	mux.HandleFunc("/metadata-custom", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("sub") != inter || r.URL.Query().Get("profile") != "oidc" {
+		if r.URL.Query().Get("profile") != "oidc" {
 			http.Error(w, "unexpected fetch query", 400)
 			return
 		}
-		_, _ = w.Write([]byte(rootStatement))
+		switch r.URL.Query().Get("sub") {
+		case inter:
+			_, _ = w.Write([]byte(rootStatement))
+		case op:
+			_, _ = w.Write([]byte(opStatement))
+		default:
+			http.Error(w, "unknown subject", 404)
+		}
 	})
 	mux.HandleFunc("/statements", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("sub") != leaf || r.URL.Query().Get("profile") != "oidc" {
@@ -109,7 +130,6 @@ func TestFinalFederationRegistration(t *testing.T) {
 	require.Equal(t, root, data.TrustAnchor)
 	require.Equal(t, inter, data.ImmediateSuperior)
 
-	op := "https://op.example"
 	leafExtra["aud"] = op
 	registration := makeStatement(t, rpKey, rpKey, leaf, leaf, leafExtra)
 	chain := []string{registration, interStatement, rootStatement, rootEC}
@@ -120,6 +140,31 @@ func TestFinalFederationRegistration(t *testing.T) {
 	require.ErrorContains(t, err, "audience")
 	_, err = r.Validate(ctx, []byte(registration), op, nil)
 	require.NoError(t, err)
+
+	t.Run("peer chain exact identity and effective metadata", func(t *testing.T) {
+		rpChain := []string{rpEC, interStatement, rootStatement, rootEC}
+		opChain := []string{opEC, opStatement, rootEC}
+		makeRequest := func(peer []string) string {
+			return makeStatement(t, rpKey, rpKey, leaf, leaf, leafExtra, map[string]any{"trust_chain": rpChain, "peer_trust_chain": peer})
+		}
+		registered, err := r.Validate(ctx, []byte(makeRequest(opChain)), op, nil)
+		require.NoError(t, err)
+		require.Equal(t, root, registered.TrustAnchor)
+		client := &models.OIDCClient{ClientID: leaf, RedirectURIs: data.RedirectURIs, GrantTypes: data.GrantTypes, ResponseTypes: data.ResponseTypes, Scopes: data.Scopes, TokenEndpointAuthMethod: data.TokenEndpointAuthMethod,
+			Metadata: map[string]any{"federation_entity_id": leaf, "federation_trust_anchor": root, "federation_registration_type": "automatic"}}
+		expiry, err := r.ValidateAuthorizationChains(ctx, makeRequest(opChain), client, op)
+		require.NoError(t, err)
+		require.Equal(t, rootExpiry, expiry)
+		changed := makeStatement(t, opKey, opKey, op, op, opMetadata(op+"/changed"))
+		_, err = r.Validate(ctx, []byte(makeRequest([]string{changed, opStatement, rootEC})), op, nil)
+		require.ErrorContains(t, err, "effective federation metadata")
+		_, err = r.Validate(ctx, []byte(makeRequest(rpChain)), op, nil)
+		require.ErrorContains(t, err, "different leaf")
+		badKey := newKey(t)
+		unauthorized := makeStatement(t, badKey, badKey, op, op, opMetadata(op+"/token"))
+		_, err = r.Validate(ctx, []byte(makeRequest([]string{unauthorized, opStatement, rootEC})), op, nil)
+		require.ErrorContains(t, err, "authorized subordinate key")
+	})
 
 	t.Run("authoritative subordinate keys", func(t *testing.T) {
 		otherInterKey := newKey(t)

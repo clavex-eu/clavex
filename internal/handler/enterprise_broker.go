@@ -52,6 +52,10 @@ func brokerIdentityScheme(scheme string) bool {
 }
 
 func brokerTrustCompatible(reg *models.IdentityProvider, policy repository.NationalBrokerPolicy) bool {
+	if policy.Federation != nil {
+		return reg.ProviderType == "oidc" && policy.Policy != repository.FederationCompatibility &&
+			policy.PublicKeyPEM == "" && policy.Algorithm == "" && slices.Contains(strings.Fields(reg.Scopes), "openid")
+	}
 	if account, ok := oauthAccounts[reg.ProviderType]; ok {
 		def := connectorregistry.GetSocial(reg.ProviderType)
 		if def == nil || reg.AuthorizationURL != def.AuthorizationURL || reg.TokenURL != def.TokenURL || policy.Issuer != account.issuer ||

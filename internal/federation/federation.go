@@ -69,7 +69,9 @@ type Config struct {
 	HomepageURI string
 
 	// LogoURI is the URL of a logo shown in federation UIs.
-	LogoURI string
+	LogoURI                string
+	ResolveEndpoint        string
+	HistoricalKeysEndpoint string
 }
 
 // ── Entity Configuration types ───────────────────────────────────────────────
@@ -142,10 +144,12 @@ type OPMetadata struct {
 // It conveys human-readable and organisational information about the entity
 // and is present in every entity type's entity configuration.
 type FedEntityMetadata struct {
-	OrganizationName string   `json:"organization_name,omitempty"`
-	Contacts         []string `json:"contacts,omitempty"`
-	LogoURI          string   `json:"logo_uri,omitempty"`
-	HomepageURI      string   `json:"homepage_uri,omitempty"`
+	OrganizationName       string   `json:"organization_name,omitempty"`
+	Contacts               []string `json:"contacts,omitempty"`
+	LogoURI                string   `json:"logo_uri,omitempty"`
+	HomepageURI            string   `json:"homepage_uri,omitempty"`
+	ResolveEndpoint        string   `json:"federation_resolve_endpoint,omitempty"`
+	HistoricalKeysEndpoint string   `json:"federation_historical_keys_endpoint,omitempty"`
 }
 
 // ── JWT builder ──────────────────────────────────────────────────────────────
@@ -221,6 +225,7 @@ func buildOPConfig(cfg Config, issuer string, signer crypto.Signer, alg jwa.Sign
 				Contacts:         cfg.Contacts,
 				LogoURI:          cfg.LogoURI,
 				HomepageURI:      cfg.HomepageURI,
+				ResolveEndpoint:  cfg.ResolveEndpoint, HistoricalKeysEndpoint: cfg.HistoricalKeysEndpoint,
 			},
 		},
 		AuthorityHints: cfg.AuthorityHints,

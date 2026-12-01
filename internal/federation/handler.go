@@ -149,6 +149,20 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 	}
 
 	var token []byte
+	resolveURL, historyURL := "", ""
+	if len(view.ResolveSubjects) != 0 && len(fc.TrustAnchors) != 0 {
+		resolveURL = issuer + "/federation/resolve"
+	}
+	if view.HistoricalKeys {
+		historyURL = issuer + "/federation/historical-keys"
+	}
+
+	if view.HistoricalKeys {
+		_, err := h.fed.CommitOpenIDPublication(c.Request().Context(), org.ID, view.Version, endpointEntityID(issuer, view), view.SigningCredentialID, true, false)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+	}
 
 	if fc.TrustAnchorMode {
 		// ── Trust Anchor mode ─────────────────────────────────────────────────
@@ -176,6 +190,7 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 				Contacts:         fc.Contacts,
 				HomepageURI:      fc.HomepageURI,
 				LogoURI:          fc.LogoURI,
+				ResolveEndpoint:  resolveURL, HistoricalKeysEndpoint: historyURL,
 			},
 			EntityID:           fc.TrustAnchorEntityID,
 			BaseURL:            issuer,
@@ -197,6 +212,7 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 			Contacts:                  fc.Contacts,
 			HomepageURI:               fc.HomepageURI,
 			LogoURI:                   fc.LogoURI,
+			ResolveEndpoint:           resolveURL, HistoricalKeysEndpoint: historyURL,
 		}
 		if fc.JWTLifetime > 0 {
 			fedCfg.Lifetime = fc.JWTLifetime

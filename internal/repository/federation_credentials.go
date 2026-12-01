@@ -172,18 +172,35 @@ func LockFederationCredential(ctx context.Context, tx pgx.Tx, org, provider, id 
 	return err == nil, err
 }
 
-func (r *SigningKeyRepository) TransitionFederationCredential(ctx context.Context, owner *uuid.UUID, id uuid.UUID, state string) error {
-	if state != "revoked" && state != "retired" {
+func (r *SigningKeyRepository) TransitionFederationCredential(ctx context.Context, owner *uuid.UUID, id uuid.UUID, state string, reasons ...string) error {
+	reason := ""
+	if len(reasons) != 0 {
+		reason = reasons[0]
+	}
+	if state != "revoked" && state != "retired" ||
+		reason != "" && (state != "revoked" || reason != "compromised" && reason != "unspecified") {
 		return fmt.Errorf("invalid credential transition")
 	}
-	tag, err := queryForContext(ctx, r.pool).Exec(ctx, `UPDATE signing_keys SET federation_state=$3,federation_changed_at=clock_timestamp()
-	WHERE id=$1 AND org_id IS NOT DISTINCT FROM $2 AND
-	 (federation_state='ready' OR (federation_state='revoked' AND $3='retired'))
-	AND ($3='revoked' OR certificate_not_after<=clock_timestamp())`, id, owner, state)
+	var changed int
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `WITH changed AS (
+        UPDATE identity.signing_keys SET federation_state=$3,federation_changed_at=clock_timestamp()
+        WHERE id=$1 AND org_id IS NOT DISTINCT FROM $2
+        AND (federation_state='ready' OR (federation_state='revoked' AND $3='retired')
+             OR (key_use='openid-federation-signing' AND federation_state IN ('retired','revoked') AND $3='revoked' AND $4='compromised'))
+        AND ($3='revoked' OR certificate_not_after<=clock_timestamp())
+        AND ($4='' OR key_use='openid-federation-signing')
+        RETURNING id
+    ), recorded AS (
+        UPDATE identity.openid_federation_key_history h
+        SET revoked_at=COALESCE(h.revoked_at,clock_timestamp()),
+            revocation_reason=CASE WHEN $4='compromised' THEN 'compromised' ELSE COALESCE(h.revocation_reason,'unspecified') END,
+            ended_at=COALESCE(h.ended_at,clock_timestamp())
+        FROM changed WHERE $3='revoked' AND h.credential_id=changed.id
+    ) SELECT count(*) FROM changed`, id, owner, state, reason).Scan(&changed)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
+	if changed != 1 {
 		return pgx.ErrNoRows
 	}
 	return nil

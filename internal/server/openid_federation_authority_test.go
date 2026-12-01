@@ -108,7 +108,8 @@ func TestOpenIDFederationAuthorityTwoReplicas(t *testing.T) {
 
 	send(a, http.MethodPut, platform, super, `{"platform_revision":1,"tenant_revision":0,"settings":{
 		"enabled":true,"automatic_registration":true,"explicit_registration":true,
-		"anchors":[{"entity_id":"https://anchor.example","mode":"https_bootstrap","disabled":true}]}}`, 200)
+		"anchors":[{"entity_id":"https://anchor.example","mode":"https_bootstrap","disabled":true}],
+        "required_rp_trust_marks":["https://mark.example/platform"]}}`, 200)
 	resolved, err := repository.NewFederationRepository(poolB).ReadOpenIDAuthority(ctx, org.ID)
 	require.NoError(t, err)
 	require.Equal(t, "2:0", resolved.Version())
@@ -123,7 +124,11 @@ func TestOpenIDFederationAuthorityTwoReplicas(t *testing.T) {
 	signingKeys := repository.NewSigningKeyRepository(pool)
 	require.NoError(t, signingKeys.InsertFederationCredential(ctx, managed))
 	send(a, http.MethodPut, tenant+"/openid-authority", super, `{"platform_revision":2,"tenant_revision":0,"settings":{
-		"enabled":true,"trust_anchor_mode":true,"signing_credential_id":"`+managed.ID.String()+`"}}`, 200)
+		"enabled":true,"trust_anchor_mode":true,"signing_credential_id":"`+managed.ID.String()+`",
+        "required_rp_trust_marks":["https://mark.example/tenant"]}}`, 200)
+	current, err := federation.ResolveAuthority(ctx, repository.NewFederationRepository(poolB), cfg.Federation, org.ID, org.Slug, false)
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://mark.example/platform", "https://mark.example/tenant"}, current.RequiredRPMarks)
 	sub := "https://sub.example"
 	body := `{"entity_id":"` + sub + `","metadata_policy":{"openid_relying_party":{"scope":{"essential":true}}},"constraints":{"max_path_length":0}}`
 	send(a, http.MethodPost, tenant+"/subordinates", super, body, 201)

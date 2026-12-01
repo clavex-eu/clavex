@@ -47,7 +47,7 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 		if org, err := h.orgs.GetBySlug(ctx, orgSlug); err == nil && org.IsActive {
 			view, _ := h.openIDFederationAuthority(ctx, org)
 			if resolver := view.Resolver(orgSlug, org.ConformanceMode); resolver != nil {
-				jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
+				jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()), oidc.WithFederationChains(resolver.ValidateAuthorizationChains))
 				lookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
 				c.SetRequest(c.Request().WithContext(context.WithValue(ctx, parFederationLookupKey{}, lookup)))
 			}
@@ -76,6 +76,7 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 			params[k] = vs[0]
 		}
 	}
+	delete(params, oidc.JARFederationExpiry)
 	params["client_id"] = clientID
 
 	// RFC 9126 §2.1: the "request_uri" parameter is NOT allowed in a PAR request.
