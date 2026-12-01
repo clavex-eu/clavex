@@ -204,12 +204,12 @@ const itemJoin = `
     JOIN identity.roles  ro ON ro.id = i.role_id
     JOIN identity.users  rv ON rv.id = i.reviewer_id`
 
-func (r *AccessReviewRepository) ListItems(ctx context.Context, campaignID uuid.UUID) ([]*models.AccessReviewItem, error) {
+func (r *AccessReviewRepository) ListItems(ctx context.Context, orgID, campaignID uuid.UUID) ([]*models.AccessReviewItem, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT `+itemCols+itemJoin+`
-		 WHERE i.campaign_id = $1
+		 WHERE i.org_id = $1 AND i.campaign_id = $2
 		 ORDER BY rv.email, u.email`,
-		campaignID,
+		orgID, campaignID,
 	)
 	if err != nil {
 		return nil, err

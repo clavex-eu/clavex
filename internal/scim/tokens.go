@@ -75,8 +75,8 @@ func (r *SCIMTokenRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([
 	return out, rows.Err()
 }
 
-func (r *SCIMTokenRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM scim_tokens WHERE id = $1`, id)
+func (r *SCIMTokenRepository) Delete(ctx context.Context, orgID, id uuid.UUID) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM scim_tokens WHERE org_id = $1 AND id = $2`, orgID, id)
 	if err != nil {
 		return err
 	}

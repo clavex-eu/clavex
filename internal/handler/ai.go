@@ -547,7 +547,7 @@ func (h *AIHandler) SuggestAccessReview(c echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	items, err := h.arRepo.ListItems(ctx, campaignID)
+	items, err := h.arRepo.ListItems(ctx, orgID, campaignID)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}

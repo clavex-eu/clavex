@@ -190,7 +190,7 @@ func (h *AccessReviewHandler) Launch(c echo.Context) error {
 	}
 
 	// Fetch generated items (with denormalised fields) and send initial emails.
-	items, err := h.repo.ListItems(ctx, campaignID)
+	items, err := h.repo.ListItems(ctx, orgID, campaignID)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -254,11 +254,11 @@ func (h *AccessReviewHandler) Cancel(c echo.Context) error {
 
 // GET /api/v1/organizations/:org_id/access-reviews/:campaign_id/items
 func (h *AccessReviewHandler) ListItems(c echo.Context) error {
-	_, campaignID, err := h.parseCampaignParams(c)
+	orgID, campaignID, err := h.parseCampaignParams(c)
 	if err != nil {
 		return err
 	}
-	items, err := h.repo.ListItems(c.Request().Context(), campaignID)
+	items, err := h.repo.ListItems(c.Request().Context(), orgID, campaignID)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -291,7 +291,7 @@ func (h *AccessReviewHandler) Report(c echo.Context) error {
 		}
 		return echo.ErrInternalServerError
 	}
-	items, err := h.repo.ListItems(ctx, campaignID)
+	items, err := h.repo.ListItems(ctx, orgID, campaignID)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}

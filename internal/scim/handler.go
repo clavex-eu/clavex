@@ -31,10 +31,10 @@ const (
 
 // Handler is the SCIM 2.0 request handler.
 type Handler struct {
-	users      *repository.UserRepository
-	groups     *repository.GroupRepository
-	orgs       *repository.OrgRepository
-	tokens     *SCIMTokenRepository
+	users  *repository.UserRepository
+	groups *repository.GroupRepository
+	orgs   *repository.OrgRepository
+	tokens *SCIMTokenRepository
 	// outboundPusher fans out SCIM 2.0 PUT/PATCH/DELETE to all active external
 	// directories when a user is mutated via the inbound SCIM endpoint.
 	// Nil when not configured (no push targets or pusher not wired).
@@ -120,8 +120,8 @@ func (h *Handler) RequireSCIMToken() echo.MiddlewareFunc {
 			if !ok || org == nil {
 				return scimError(c, http.StatusUnauthorized, "Organization not found")
 			}
-			raw := strings.TrimPrefix(c.Request().Header.Get("Authorization"), "Bearer ")
-			if raw == "" {
+			scheme, raw, ok := strings.Cut(c.Request().Header.Get("Authorization"), " ")
+			if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" {
 				return scimError(c, http.StatusUnauthorized, "Missing Bearer token")
 			}
 			hash := hashToken(raw)
@@ -250,14 +250,8 @@ func (h *Handler) ListUsers(c echo.Context) error {
 	}
 
 	total := len(users)
-	end := min(startIndex-1+count, total)
-	start := startIndex - 1
-	if start < 0 {
-		start = 0
-	}
-	if start > total {
-		start = total
-	}
+	start := min(startIndex-1, total)
+	end := start + min(count, total-start)
 	page := users[start:end]
 
 	resources := make([]map[string]any, len(page))
@@ -567,11 +561,8 @@ func (h *Handler) ListGroups(c echo.Context) error {
 	}
 
 	total := len(groups)
-	end := min(startIndex-1+count, total)
-	start := max(startIndex-1, 0)
-	if start > total {
-		start = total
-	}
+	start := min(startIndex-1, total)
+	end := start + min(count, total-start)
 
 	resources := make([]map[string]any, 0)
 	for _, g := range groups[start:end] {
@@ -787,11 +778,15 @@ func (h *Handler) ListTokens(c echo.Context) error {
 }
 
 func (h *Handler) DeleteToken(c echo.Context) error {
+	orgID, err := uuid.Parse(c.Param("org_id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid org_id")
+	}
 	id, err := uuid.Parse(c.Param("token_id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid token id")
 	}
-	if err := h.tokens.Delete(c.Request().Context(), id); err != nil {
+	if err := h.tokens.Delete(c.Request().Context(), orgID, id); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "token not found")
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -879,7 +874,7 @@ func parsePagination(c echo.Context) (startIndex, count int) {
 	}
 	if cnt := c.QueryParam("count"); cnt != "" {
 		if v, err := strconv.Atoi(cnt); err == nil && v > 0 {
-			count = v
+			count = min(v, 200)
 		}
 	}
 	return
@@ -961,13 +956,6 @@ func generateToken() (string, error) {
 
 func min(a, b int) int {
 	if a < b {
-		return a
-	}
-	return b
-}
-
-func max(a, b int) int {
-	if a > b {
 		return a
 	}
 	return b

@@ -43,7 +43,7 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	}
 	db, err := pgxpool.ParseConfig(dsn)
 	require.NoError(t, err)
-	require.Equal(t, "clavex_fid04_owned", db.ConnConfig.Database)
+	require.Contains(t, []string{"clavex_fid04_owned", "clavex_fid04_owned_review"}, db.ConnConfig.Database)
 	require.Equal(t, "127.0.0.1", db.ConnConfig.Host)
 	require.True(t, strings.HasPrefix(redisAddr, "127.0.0.1:"))
 	db.ConnConfig.RuntimeParams["search_path"] = "identity,sessions,audit,public"
@@ -88,7 +88,7 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	signingKey, err := os.ReadFile(signing.keyPath)
 	require.NoError(t, err)
 	certString, keyString := string(signingCert), string(signingKey)
-	registration, err := idps.UpsertSPIDInstanceConfig(ctx, &models.SPIDInstanceConfig{EntityID: entity, EntityType: "private", SpCertPem: &certString, SpKeyPem: &keyString})
+	registration, err := idps.UpsertSPIDInstanceConfig(ctx, &models.SPIDInstanceConfig{EntityID: entity, EntityType: "private", OrgName: "Native fixture", OrgDisplayName: "Native fixture", OrgLocality: "Rome", OrgURL: "https://spid.example.test", ContactEmail: "fixture@example.test", SpCertPem: &certString, SpKeyPem: &keyString})
 	require.NoError(t, err)
 	issuer := "https://" + strings.ToLower(rand.Text()[:10]) + ".example.test/spid"
 	idpXML := fmt.Sprintf(`<md:EntityDescriptor xmlns:md="%s" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="%s"><md:IDPSSODescriptor protocolSupportEnumeration="%s"><md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>%s</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="%s"/></md:IDPSSODescriptor></md:EntityDescriptor>`, swedenTestMetadata, issuer, swedenTestProtocol, base64.StdEncoding.EncodeToString(idp.der), issuer)
@@ -173,6 +173,25 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	platform.OrgID, platform.IsSuperAdmin = "", true
 	platformToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, platform).SignedString([]byte(secret))
 	require.NoError(t, err)
+	const configPath = "/api/v1/spid/instance-config"
+	send("GET", base+configPath, "", token, nil, "", 403)
+	currentJSON, _ := send("GET", base+configPath, "", platformToken, nil, "", 200)
+	require.NotContains(t, string(currentJSON), "PRIVATE KEY")
+	var current models.SPIDInstanceConfig
+	require.NoError(t, json.Unmarshal(currentJSON, &current))
+	require.Equal(t, entity, current.EntityID)
+	update, err := json.Marshal(current)
+	require.NoError(t, err)
+	send("PUT", base+configPath, "", token, bytes.NewReader(update), "application/json", 403)
+	send("PUT", base+configPath, "", platformToken, strings.NewReader(`{}`), "application/json", 422)
+	saved, _ := send("PUT", base+configPath, "", platformToken, bytes.NewReader(update), "application/json", 200)
+	require.NotContains(t, string(saved), "PRIVATE KEY")
+	require.NoError(t, json.Unmarshal(saved, &current))
+	registration.UpdatedAt = current.UpdatedAt
+	send("GET", base+"/api/v1/spid/metadata", "", token, nil, "", 403)
+	adminMetadata, resp := send("GET", base+"/api/v1/spid/metadata", "", platformToken, nil, "", 200)
+	require.Contains(t, resp.Header.Get("Content-Type"), "application/samlmetadata+xml")
+	require.Contains(t, string(adminMetadata), base64.StdEncoding.EncodeToString(signing.der))
 	const importPath = "/api/v1/spid/instance-config/import-credential"
 	importBody := func(timestamp time.Time) io.Reader {
 		body, err := json.Marshal(map[string]time.Time{"expected_updated_at": timestamp})
