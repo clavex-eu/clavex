@@ -389,11 +389,12 @@ func TestPublicSPIFFERejectsValidIndependentFederationGrant(t *testing.T) {
 		return signed
 	}
 	endpoint := f.server.URL + "/" + f.org.Slug + "/token"
-	// Existing generic authorization-grant behavior remains supported.
-	legacy, _, err := f.h.clients.RegisterClient(context.Background(), repository.RegisterClientParams{OrgID: f.org.ID, TokenEndpointAuthMethod: "client_secret_basic", GrantTypes: []string{"urn:ietf:params:oauth:grant-type:jwt-bearer"}, RedirectURIs: []string{"https://rp.invalid/cb"}})
+	// Existing generic authorization-grant behavior requires the registered client credential.
+	legacy, secret, err := f.h.clients.RegisterClient(context.Background(), repository.RegisterClientParams{OrgID: f.org.ID, TokenEndpointAuthMethod: "client_secret_basic", GrantTypes: []string{"urn:ietf:params:oauth:grant-type:jwt-bearer"}, RedirectURIs: []string{"https://rp.invalid/cb"}})
 	require.NoError(t, err)
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "client_id": {legacy.ClientID}, "assertion": {assertion()}, "scope": {"openid"}}
-	code, data := spiffeForm(t, f.server.Client(), endpoint, form, nil)
+	basic := base64.StdEncoding.EncodeToString([]byte(legacy.ClientID + ":" + secret))
+	code, data := spiffeForm(t, f.server.Client(), endpoint, form, map[string]string{"Authorization": "Basic " + basic})
 	require.Equal(t, 200, code)
 	require.Contains(t, data, "access_token")
 	for _, method := range []string{spiffe.Method, spiffe.X509Method} {
