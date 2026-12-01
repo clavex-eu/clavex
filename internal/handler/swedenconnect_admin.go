@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -452,6 +453,13 @@ func (h *OIDCHandler) SwedenEnroll(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	if h.swedenConnect == nil {
+		return echo.ErrServiceUnavailable
+	}
+	return h.federationEnrollment(c, p, h.swedenConnect.config.ExternalBase+"/swedenconnect/enrollment/start")
+}
+
+func (h *OIDCHandler) federationEnrollment(c echo.Context, p *repository.FederationProvider, start string) error {
 	actor, err := h.swedenActor(c)
 	if err != nil {
 		return err
@@ -462,78 +470,18 @@ func (h *OIDCHandler) SwedenEnroll(c echo.Context) error {
 	if err := swedenDecode(c, &req); err != nil {
 		return err
 	}
-	ctx := c.Request().Context()
-	if h.swedenConnect == nil {
-		return echo.ErrServiceUnavailable
+	row, err := h.federationDB().NewEnrollment(c.Request().Context(), p, req.UserID, actor, nil)
+	if errors.Is(err, repository.ErrFederationAuthority) {
+		return echo.ErrForbidden
 	}
-	if err := h.eligibleSwedenEnrollment(ctx, p.OrgID, req.UserID); err != nil {
-		return err
-	}
-	challenge := rand.Text() + rand.Text()
-	digest := sha256.Sum256([]byte(challenge))
-	var id uuid.UUID
-	var expires time.Time
-	err = h.federationDB().Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if err := repository.LockFederationProvider(ctx, tx, p.OrgID, p.ID, p.ClientID, p.SecurityEpoch); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE federated_identity_enrollments SET evidence=NULL
-			WHERE org_id=$1 AND provider_id=$2 AND evidence IS NOT NULL AND expires_at<=clock_timestamp()`, p.OrgID, p.ID); err != nil {
-			return err
-		}
-		err := tx.QueryRow(ctx, `INSERT INTO federated_identity_enrollments
-			(org_id,provider_id,user_id,security_epoch,challenge_digest,created_by)
-			VALUES ($1,$2,$3,$4,$5,$6) RETURNING id,expires_at`, p.OrgID, p.ID, req.UserID, p.SecurityEpoch, digest[:], actor).Scan(&id, &expires)
-		if err != nil {
-			return err
-		}
-		return h.federationDB().Audit(ctx, p.OrgID, actor, id, "enrollment.created")
-	})
 	if err != nil {
 		return swedenDBErr(err)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.JSON(http.StatusCreated, map[string]any{"id": id, "challenge": challenge, "expires_at": expires, "start_url": h.swedenConnect.config.ExternalBase + "/swedenconnect/enrollment/start"})
-}
-
-func (h *OIDCHandler) startSwedenEnrollment(ctx context.Context, p *repository.FederationProvider, login, challenge string) (uuid.UUID, error) {
-	if len(challenge) != 52 {
-		return uuid.Nil, echo.ErrForbidden
-	}
-	challengeHash, loginHash := sha256.Sum256([]byte(challenge)), sha256.Sum256([]byte(login))
-	var id uuid.UUID
-	err := h.federationDB().Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if err := repository.LockFederationProvider(ctx, tx, p.OrgID, p.ID, p.ClientID, p.SecurityEpoch); err != nil {
-			return err
-		}
-		return tx.QueryRow(ctx, `UPDATE federated_identity_enrollments SET state='started',login_digest=$5
-			WHERE org_id=$1 AND provider_id=$2 AND security_epoch=$3 AND challenge_digest=$4
-			AND state='new' AND expires_at>clock_timestamp() RETURNING id`, p.OrgID, p.ID, p.SecurityEpoch, challengeHash[:], loginHash[:]).Scan(&id)
-	})
-	return id, err
-}
-
-func (h *OIDCHandler) completeSwedenEnrollment(ctx context.Context, p *repository.FederationProvider, id uuid.UUID, login string, evidence repository.VerifiedFederatedIdentity) error {
-	hash := sha256.Sum256([]byte(login))
-	data, err := json.Marshal(evidence)
-	if err != nil {
-		return err
-	}
-	return h.federationDB().Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if err := repository.LockFederationProvider(ctx, tx, p.OrgID, p.ID, p.ClientID, p.SecurityEpoch); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `UPDATE federated_identity_enrollments SET state='verified',evidence=$6
-			WHERE id=$1 AND org_id=$2 AND provider_id=$3 AND security_epoch=$4 AND login_digest=$5
-			AND state='started' AND expires_at>clock_timestamp()`, id, p.OrgID, p.ID, p.SecurityEpoch, hash[:], data)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return echo.ErrConflict
-		}
-		return h.federationDB().Audit(ctx, p.OrgID, uuid.Nil, id, "enrollment.verified")
-	})
+	return c.JSON(http.StatusCreated, struct {
+		repository.FederationEnrollment
+		StartURL string `json:"start_url"`
+	}{row, start})
 }
 
 func (h *OIDCHandler) SwedenDecide(c echo.Context) error {
@@ -541,6 +489,10 @@ func (h *OIDCHandler) SwedenDecide(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	return h.federationDecide(c, p)
+}
+
+func (h *OIDCHandler) federationDecide(c echo.Context, p *repository.FederationProvider) error {
 	actor, err := h.swedenActor(c)
 	if err != nil {
 		return err
@@ -550,48 +502,16 @@ func (h *OIDCHandler) SwedenDecide(c echo.Context) error {
 		return echo.ErrBadRequest
 	}
 	var req struct {
-		Approve *bool `json:"approve"`
+		Approve            *bool `json:"approve"`
+		AuthorizeAttribute bool  `json:"authorize_attribute,omitempty"`
 	}
 	if err := swedenDecode(c, &req); err != nil {
 		return err
 	}
-	if req.Approve == nil {
+	if req.Approve == nil || (p.ClientID != "" && req.AuthorizeAttribute) {
 		return echo.ErrBadRequest
 	}
-	err = h.federationDB().Transaction(c.Request().Context(), func(ctx context.Context, tx pgx.Tx) error {
-		if err := repository.LockFederationProvider(ctx, tx, p.OrgID, p.ID, p.ClientID, p.SecurityEpoch); err != nil {
-			return err
-		}
-		var evidence []byte
-		var user uuid.UUID
-		state := "rejected"
-		if *req.Approve {
-			state = "approved"
-		}
-		err := tx.QueryRow(ctx, `UPDATE federated_identity_enrollments SET state=$6,decided_by=$5,
-			decided_at=clock_timestamp(),evidence=NULL
-			FROM (SELECT id,evidence AS verified_evidence FROM federated_identity_enrollments WHERE id=$1) v
-			WHERE federated_identity_enrollments.id=v.id AND org_id=$2 AND provider_id=$3 AND security_epoch=$4
-			AND state='verified' AND expires_at>clock_timestamp()
-			RETURNING user_id,v.verified_evidence`, id, p.OrgID, p.ID, p.SecurityEpoch, actor, state).Scan(&user, &evidence)
-		if err != nil {
-			return err
-		}
-		if *req.Approve {
-			if err := h.eligibleSwedenEnrollment(ctx, p.OrgID, user); err != nil {
-				return err
-			}
-			var identity repository.VerifiedFederatedIdentity
-			if json.Unmarshal(evidence, &identity) != nil || len(identity.Digest) != sha256.Size {
-				return echo.ErrConflict
-			}
-			if _, err := repository.InsertFederatedBinding(ctx, tx, p.OrgID, p.ID, user, actor, identity); err != nil {
-				return err
-			}
-		}
-		return h.federationDB().Audit(ctx, p.OrgID, actor, id, "enrollment."+state)
-	})
-	if err != nil {
+	if err := h.federationDB().DecideEnrollment(c.Request().Context(), p, id, actor, nil, *req.Approve, req.AuthorizeAttribute); err != nil {
 		return swedenDBErr(err)
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -602,6 +522,10 @@ func (h *OIDCHandler) SwedenRevoke(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	return h.federationRevoke(c, p)
+}
+
+func (h *OIDCHandler) federationRevoke(c echo.Context, p *repository.FederationProvider) error {
 	actor, err := h.swedenActor(c)
 	if err != nil {
 		return err
@@ -610,22 +534,7 @@ func (h *OIDCHandler) SwedenRevoke(c echo.Context) error {
 	if err != nil {
 		return echo.ErrBadRequest
 	}
-	err = h.federationDB().Transaction(c.Request().Context(), func(ctx context.Context, tx pgx.Tx) error {
-		var locked uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM federation_providers WHERE id=$1 AND org_id=$2 FOR UPDATE`, p.ID, p.OrgID).Scan(&locked); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `UPDATE federated_identity_bindings SET revoked_at=clock_timestamp(),revoked_by=$4
-			WHERE id=$1 AND org_id=$2 AND provider_id=$3 AND revoked_at IS NULL`, id, p.OrgID, p.ID, actor)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return echo.ErrConflict
-		}
-		return h.federationDB().Audit(ctx, p.OrgID, actor, id, "binding.revoked")
-	})
-	if err != nil {
+	if err := h.federationDB().RevokeBinding(c.Request().Context(), p, id, actor); err != nil {
 		return swedenDBErr(err)
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -636,10 +545,14 @@ func (h *OIDCHandler) SwedenEnrollmentStatus(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	return h.federationEnrollmentStatus(c, p)
+}
+
+func (h *OIDCHandler) federationEnrollmentStatus(c echo.Context, p *repository.FederationProvider) error {
 	ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
 	defer cancel()
 	var enrollments, bindings, audit json.RawMessage
-	err = h.pool.QueryRow(ctx, `SELECT
+	err := h.pool.QueryRow(ctx, `SELECT
 		(SELECT COALESCE(jsonb_agg(to_jsonb(x)),'[]') FROM
 		 (SELECT id,user_id,CASE WHEN state IN ('new','started','verified') AND expires_at<=clock_timestamp()
 		   THEN 'expired' ELSE state END AS state, expires_at,created_by,decided_by,decided_at,
@@ -647,10 +560,10 @@ func (h *OIDCHandler) SwedenEnrollmentStatus(c echo.Context) error {
  CASE WHEN expires_at>clock_timestamp() THEN evidence->>'Issuer' END AS issuer,
  CASE WHEN expires_at>clock_timestamp() THEN evidence->>'Format' END AS subject_format,
  CASE WHEN expires_at>clock_timestamp() THEN evidence->>'Assurance' END AS assurance,
- CASE WHEN expires_at>clock_timestamp() THEN evidence->>'AuthenticatedAt' END AS authenticated_at FROM federated_identity_enrollments
-		  WHERE org_id=$1 AND provider_id=$2 ORDER BY expires_at DESC LIMIT 100) x),
+ CASE WHEN expires_at>clock_timestamp() THEN evidence->>'AuthenticatedAt' END AS authenticated_at, CASE WHEN expires_at>clock_timestamp() THEN evidence ? 'VerifiedAttributeDigest' END AS verified_attribute FROM federated_identity_enrollments
+		  WHERE org_id=$1 AND provider_id=$2 AND local_proof_digest IS NULL ORDER BY expires_at DESC LIMIT 100) x),
 		(SELECT COALESCE(jsonb_agg(to_jsonb(x)),'[]') FROM
-		 (SELECT id,user_id,issuer,subject_format,sp_scope,created_at,created_by,revoked_at,revoked_by FROM federated_identity_bindings
+		 (SELECT id,user_id,issuer,subject_format,sp_scope, verified_attribute_digest IS NOT NULL AS verified_attribute_matching,created_at,created_by,revoked_at,revoked_by FROM federated_identity_bindings
 		  WHERE org_id=$1 AND provider_id=$2 ORDER BY created_at DESC LIMIT 100) x),
 		(SELECT COALESCE(jsonb_agg(to_jsonb(x)),'[]') FROM
 		 (SELECT action,resource_id,user_id,created_at FROM audit.audit_logs WHERE org_id=$1

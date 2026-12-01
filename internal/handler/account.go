@@ -44,9 +44,9 @@ type AccountHandler struct {
 	erasure      *repository.ErasureRequestRepository
 	devices      *repository.TrustedDeviceRepository
 	pool         *pgxpool.Pool
-	webAuthn     *walib.WebAuthn        // nil when not configured
+	webAuthn     *walib.WebAuthn // nil when not configured
 	rdb          redis.UniversalClient
-	ssfDisp      *ssf.Dispatcher        // nil when not configured
+	ssfDisp      *ssf.Dispatcher // nil when not configured
 }
 
 func NewAccountHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, store *session.Store) *AccountHandler {
@@ -116,16 +116,16 @@ var (
 // PasskeyDevice is the view-model for a single WebAuthn passkey shown on the
 // account security page. It enriches the raw MFA credential with MDS3 metadata.
 type PasskeyDevice struct {
-	ID          uuid.UUID  // mfa_credentials.id — used in the remove form action
-	Name        string     // user-given name (e.g. "iPhone 15 Pro")
-	AAGUID      string     // extracted from data JSONB (may be empty for U2F keys)
-	CreatedAt   time.Time
-	LastUsedAt  *time.Time
-	IsPrimary   bool
+	ID         uuid.UUID // mfa_credentials.id — used in the remove form action
+	Name       string    // user-given name (e.g. "iPhone 15 Pro")
+	AAGUID     string    // extracted from data JSONB (may be empty for U2F keys)
+	CreatedAt  time.Time
+	LastUsedAt *time.Time
+	IsPrimary  bool
 	// MDS3-enriched fields (empty when AAGUID not in catalog)
-	MDSLabel    string // e.g. "YubiKey 5 NFC" (falls back to Name)
-	CertLevel   string // e.g. "L2", "L3+"
-	DeviceType  string // "platform" | "cross-platform" | "unknown"
+	MDSLabel   string // e.g. "YubiKey 5 NFC" (falls back to Name)
+	CertLevel  string // e.g. "L2", "L3+"
+	DeviceType string // "platform" | "cross-platform" | "unknown"
 }
 
 type accountData struct {
@@ -146,7 +146,8 @@ type accountData struct {
 	ErasurePending *repository.ErasureRequest
 	// WebAuthnEnabled is true when the server is configured with a WebAuthn RP ID.
 	// Used to conditionally render passkey enrollment buttons.
-	WebAuthnEnabled bool
+	WebAuthnEnabled       bool
+	FederationLinkSchemes []string
 }
 
 func renderAccount(c echo.Context, tmpl *template.Template, data accountData) error {
@@ -490,12 +491,21 @@ func (h *AccountHandler) Security(c echo.Context) error {
 	passkeys := h.buildPasskeyDevices(ctx, mfas)
 
 	trustedDevs, _ := h.devices.ListByUser(ctx, org.ID, user.ID)
+	var linkSchemes []string
+	if listErr == nil && len(mfas) == 0 && !org.MFARequired && !user.MFARequired &&
+		!sess.CreatedAt.After(time.Now()) && time.Since(sess.CreatedAt) < accountLinkAge {
+		identities := repository.NewFederatedIdentityRepository(h.pool)
+		if eligible, err := identities.EligibleUser(ctx, org.ID, user.ID); err == nil && eligible {
+			linkSchemes, _ = identities.SelfServiceSchemes(ctx, org.ID)
+		}
+	}
 
 	return renderAccount(c, accountSecurityTmpl, accountData{
 		OrgName: org.Name, LogoURL: org.LogoURL, OrgSlug: sess.OrgSlug,
 		User: user, MFAs: mfas, Passkeys: passkeys, TrustedDevices: trustedDevs, ActiveTab: "security",
-		Flash:           c.QueryParam("flash"),
-		WebAuthnEnabled: h.webAuthn != nil,
+		FederationLinkSchemes: linkSchemes,
+		Flash:                 c.QueryParam("flash"),
+		WebAuthnEnabled:       h.webAuthn != nil,
 	})
 }
 

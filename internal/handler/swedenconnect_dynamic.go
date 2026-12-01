@@ -55,6 +55,7 @@ type swedenProviderConfig struct {
 	NextSigningRef        string                             `json:"next_signing_ref,omitempty"`
 	AuthnContext          string                             `json:"authn_context"`
 	IdentityPolicy        repository.FederatedIdentityPolicy `json:"identity_policy"`
+	SelfService           bool                               `json:"self_service_linking,omitempty"`
 	Sector                string                             `json:"sector"`
 	EntityCategories      []string                           `json:"entity_categories"`
 	WantAssertionsSigned  bool                               `json:"want_assertions_signed"`

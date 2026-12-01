@@ -3,22 +3,26 @@ package handler
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	crewsaml "github.com/crewjam/saml"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/session"
 	"github.com/clavex-eu/clavex/internal/spid"
+	crewsaml "github.com/crewjam/saml"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/rs/zerolog/log"
@@ -26,12 +30,14 @@ import (
 
 // SPIDHandler manages SPID SP configuration and the SSO flow.
 type SPIDHandler struct {
-	repo    *repository.SPIDRepository
-	users   *repository.UserRepository
-	orgs    *repository.OrgRepository
-	store   *session.Store
-	oid4w   *repository.OID4WRepository
-	baseURL string
+	reuseOIDC    *OIDCHandler
+	identityOIDC *OIDCHandler
+	repo         *repository.SPIDRepository
+	users        *repository.UserRepository
+	orgs         *repository.OrgRepository
+	store        *session.Store
+	oid4w        *repository.OID4WRepository
+	baseURL      string
 }
 
 func NewSPIDHandler(pool *pgxpool.Pool, store *session.Store, baseURL string) *SPIDHandler {
@@ -297,13 +303,17 @@ func (h *SPIDHandler) StartSSO(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	if err := h.store.SaveSPIDState(ctx, relayState, &session.SPIDState{
+	state := &session.SPIDState{
 		RequestID:      requestID,
 		LoginSessionID: loginSessionID,
 		OrgSlug:        orgSlug,
 		OrgID:          org.ID.String(),
 		IdPEntityID:    idpEntry.EntityID,
-	}); err != nil {
+	}
+	if err := h.spidIdentityBrowserStart(c, state, org.ID, relayState); err != nil {
+		return err
+	}
+	if err := h.store.SaveSPIDState(ctx, relayState, state); err != nil {
 		return echo.ErrInternalServerError
 	}
 
@@ -383,13 +393,17 @@ func (h *SPIDHandler) UpgradeSSO(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	if err := h.store.SaveSPIDState(ctx, relayState, &session.SPIDState{
+	state := &session.SPIDState{
 		RequestID:      requestID,
 		LoginSessionID: loginSessionID,
 		OrgSlug:        orgSlug,
 		OrgID:          org.ID.String(),
 		IdPEntityID:    idpEntry.EntityID,
-	}); err != nil {
+	}
+	if err := h.spidIdentityBrowserStart(c, state, org.ID, relayState); err != nil {
+		return err
+	}
+	if err := h.store.SaveSPIDState(ctx, relayState, state); err != nil {
 		return echo.ErrInternalServerError
 	}
 
@@ -398,6 +412,11 @@ func (h *SPIDHandler) UpgradeSSO(c echo.Context) error {
 
 // CallbackSSO processes the SAMLResponse POSTed back by the SPID IdP.
 // POST /spid/callback  (global) or  POST /:org_slug/spid/callback  (legacy)
+// WithFederatedSessionPolicy links this provider to the current OIDC session policy.
+func (h *SPIDHandler) WithFederatedSessionPolicy(oidc *OIDCHandler) {
+	h.reuseOIDC = oidc
+}
+
 func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 	ctx := c.Request().Context()
 
@@ -410,11 +429,6 @@ func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 	state, err := h.store.GetSPIDState(ctx, relayState)
 	if err != nil || state == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "sessione SPID scaduta o non valida — riprovare")
-	}
-
-	loginSess, err := h.store.GetLoginSession(ctx, state.LoginSessionID)
-	if err != nil || loginSess == nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "sessione di login scaduta — riprovare dall'inizio")
 	}
 
 	orgID, _ := uuid.Parse(state.OrgID)
@@ -439,7 +453,7 @@ func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 	}
 	idpCert := spidCertFromEntry(idpEntry)
 	if idpCert == nil {
-		return echo.NewHTTPError(http.StatusUnauthorized, "certificato di firma IdP non disponibile") //nolint:misspell 
+		return echo.NewHTTPError(http.StatusUnauthorized, "certificato di firma IdP non disponibile") //nolint:misspell
 	}
 	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert, idpEntry.EntityID)
 	if err != nil {
@@ -447,20 +461,101 @@ func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "autenticazione SPID non valida")
 	}
 
+	var provider *repository.FederationProvider
+	var policy repository.FederatedIdentityPolicy
+	if h.identityOIDC != nil {
+		provider, policy, err = h.identityOIDC.federationDB().SPIDProvider(ctx, orgID)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if provider != nil {
+			if !cfg.IsActive || !provider.Enabled || provider.Tombstoned || !spidIdentityBrowserBound(c, state, relayState, provider) {
+				return echo.ErrForbidden
+			}
+		}
+	}
+
+	if state.IdentityEnrollment != uuid.Nil {
+		if provider == nil || !idpEntry.IsActive || idpEntry.MetadataXML == nil || !validManagedSPIDAssurance(identity, cfg.AuthnLevel) ||
+			time.Since(identity.VerifiedAuthTime) > 5*time.Minute || !h.identityOIDC.validDigestKey(provider) {
+			return echo.ErrForbidden
+		}
+		verified, err := h.signedSPIDIdentity(provider, instCfg.EntityID, idpEntry.EntityID, identity)
+		if err != nil {
+			return err
+		}
+		verified.SPIDTrust = spidTrustProof(cfg, instCfg, idpEntry)
+		return h.identityOIDC.finishFederationEnrollment(c, provider, state.IdentityEnrollment, state.RequestID, state.OrgSlug, "spid", verified)
+	}
+	loginSess, err := h.store.GetLoginSession(ctx, state.LoginSessionID)
+	if err != nil || loginSess == nil || loginSess.OrgID != state.OrgID || loginSess.OrgSlug != state.OrgSlug {
+		return echo.NewHTTPError(http.StatusBadRequest, "sessione di login scaduta — riprovare dall'inizio")
+	}
+
+	if h.reuseOIDC != nil {
+		p := h.reuseOIDC.spidReuse
+		if p.allows(loginSess.OrgID, loginSess.ClientID) && p.Provider == idpEntry.EntityID {
+			now := time.Now()
+			if !spidBrowserBound(c, loginSess) || p.Origin != "https://"+c.Request().Host ||
+				identity.VerifiedL3AuthTime.IsZero() || identity.VerifiedL3AuthTime.After(now) ||
+				!identity.VerifiedL3AuthTime.Add(federatedSessionTTL).After(now) {
+				return echo.ErrForbidden
+			}
+			loginSess.SPIDReuseContext = spid.SpidL3
+			loginSess.AuthTime = identity.VerifiedL3AuthTime.Unix()
+		}
+	}
+
 	email := identity.Email
 	if email == "" && identity.FiscalNumber != "" {
 		email = strings.ToLower(identity.FiscalNumber) + "@spid.internal"
 	}
-	user, err := h.users.GetByEmail(ctx, orgID, email)
-	if err != nil {
-		fn := &identity.Name
-		ln := &identity.FamilyName
-		user, err = h.users.Create(ctx, orgID, email, fn, ln)
-		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "provisioning utente fallito")
+	var user *models.User
+	if provider != nil {
+		id, provenance, resolveErr := h.resolveManagedSPID(c, provider, policy, cfg, instCfg, idpEntry, identity, loginSess)
+		if resolveErr != nil {
+			return resolveErr
 		}
-		applyAutoEnrollRole(ctx, h.orgs, h.users, orgID, user)
+		if provenance != nil {
+			user, err = h.users.GetForOrg(ctx, id, orgID)
+			if err != nil {
+				return echo.ErrForbidden
+			}
+			loginSess.SPIDAuthority = provenance
+			marker := rand.Text()
+			digest := sha256.Sum256([]byte(marker))
+			loginSess.SPIDResumeProof = digest[:]
+			setSPIDSessionCookie(c, spidManagedResumeCookie(loginSess.ID), marker, 120, http.SameSiteLaxMode)
+		}
 	}
+	if user == nil {
+		user, err = h.users.GetByEmail(ctx, orgID, email)
+		if provider != nil && (err == nil || errors.Is(err, pgx.ErrNoRows)) {
+			collision, checkErr := h.identityOIDC.federationDB().LegacySPIDCollision(ctx, orgID, user.ID, email, identity.VerifiedFiscalNumber)
+			if checkErr != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if collision {
+				return echo.ErrForbidden
+			}
+		}
+		if err == nil {
+			if err := h.hasSPIDManagedAccount(ctx, provider, user.ID); err != nil {
+				return err
+			}
+		} else {
+			if provider != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return echo.ErrServiceUnavailable
+			}
+			fn, ln := &identity.Name, &identity.FamilyName
+			user, err = h.users.Create(ctx, orgID, email, fn, ln)
+			if err != nil {
+				return echo.NewHTTPError(http.StatusInternalServerError, "provisioning utente fallito")
+			}
+			applyAutoEnrollRole(ctx, h.orgs, h.users, orgID, user)
+		}
+	}
+
 	if !user.IsActive {
 		return echo.NewHTTPError(http.StatusForbidden, "account disabilitato")
 	}
@@ -474,7 +569,12 @@ func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 	storeIDAMetadata(h.users, user.ID, spidIDAMetadata(identity.FiscalNumber, spidLoA))
 	storeSPIDIdentityClaims(h.users, user.ID, identity)
 
-	offerURIs := createIdpCredentialOffers(ctx, h.oid4w, h.baseURL, orgID, user, state.OrgSlug, "spid")
+	var offerURIs []string
+	if loginSess.SPIDAuthority == nil {
+		offerURIs = createIdpCredentialOffers(ctx, h.oid4w, h.baseURL, orgID, user, state.OrgSlug, "spid")
+	} else {
+		loginSess.AuthTime = identity.VerifiedAuthTime.Unix()
+	}
 
 	loginSess.UserID = user.ID.String()
 	loginSess.MFAPending = false
@@ -605,4 +705,45 @@ func newRandomToken() string {
 	b := make([]byte, 24)
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func (h *SPIDHandler) spidIdentityBrowserStart(c echo.Context, state *session.SPIDState, org uuid.UUID, relay string) error {
+	if h.identityOIDC == nil {
+		return nil
+	}
+	p, _, err := h.identityOIDC.federationDB().SPIDProvider(c.Request().Context(), org)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if p == nil {
+		return nil
+	}
+	if !p.Enabled || p.Tombstoned {
+		return echo.ErrForbidden
+	}
+	raw := rand.Text()
+	digest := sha256.Sum256([]byte(raw))
+	state.IdentityProof, state.IdentityEpoch = digest[:], p.SecurityEpoch
+	setSPIDSessionCookie(c, "__Host-clavex-spid-id-"+relay, raw, 300, http.SameSiteNoneMode)
+	return nil
+}
+
+func spidIdentityBrowserBound(c echo.Context, state *session.SPIDState, relay string, provider *repository.FederationProvider) bool {
+	ck, err := c.Cookie("__Host-clavex-spid-id-" + relay)
+	if err != nil || state.IdentityEpoch != provider.SecurityEpoch {
+		return false
+	}
+	digest := sha256.Sum256([]byte(ck.Value))
+	return subtle.ConstantTimeCompare(state.IdentityProof, digest[:]) == 1
+}
+
+func spidManagedResumeCookie(login string) string { return "__Host-clavex-spid-resume-" + login }
+
+func spidManagedResumeBound(c echo.Context, login *session.LoginSession) bool {
+	ck, err := c.Cookie(spidManagedResumeCookie(login.ID))
+	if err != nil {
+		return false
+	}
+	digest := sha256.Sum256([]byte(ck.Value))
+	return subtle.ConstantTimeCompare(login.SPIDResumeProof, digest[:]) == 1
 }

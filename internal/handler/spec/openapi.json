@@ -2209,6 +2209,11 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Issuer access token. This is not the console administrator credential."
+      },
+      "accountSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "clavex_act"
       }
     },
     "responses": {
@@ -35805,6 +35810,774 @@
           "description": "Required for update and reactivate. Send the complete binding policy."
         },
         "description": "Requires a tenant administrator with security write permission. Supply the quoted binding revision in If-Match. Source administrators update or reactivate with a complete policy body. Each organization only approves its own side. Either side can revoke. Approve and revoke use no body."
+      }
+    },
+    "/api/v1/organizations/{org_id}/spid/identity-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read the organization SPID identity resolution policy",
+        "responses": {
+          "200": {
+            "description": "Policy and current revision. Revision zero indicates legacy compatibility."
+          },
+          "403": {
+            "description": "Tenant permission required"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      },
+      "put": {
+        "summary": "Update the organization SPID identity resolution policy",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expected_revision",
+                  "policy"
+                ],
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "policy": {
+                    "type": "string",
+                    "enum": [
+                      "compatibility",
+                      "binding-only"
+                    ]
+                  },
+                  "self_service_linking": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "verified_attribute_matching": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved identity resolution policy"
+          },
+          "403": {
+            "description": "Tenant permission required"
+          },
+          "409": {
+            "description": "Invalid expected revision or SPID is unconfigured"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/spid/enrollments": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "List tenant SPID enrollment and binding status",
+        "responses": {
+          "200": {
+            "description": "Enrollment status, bindings and audit events"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Initiate verified SPID enrollment for a local account",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "user_id"
+                ],
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "One-time browser challenge and launch endpoint"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/spid/enrollments/{id}/decision": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Decide a verified SPID enrollment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "approve"
+                ],
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "authorize_attribute": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Enrollment decision committed"
+          },
+          "409": {
+            "description": "Expired enrollment, ambiguous binding, or disabled matching policy"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/spid/bindings/{id}/revoke": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Revoke a tenant SPID binding",
+        "responses": {
+          "204": {
+            "description": "Binding revocation committed"
+          },
+          "409": {
+            "description": "Binding unavailable for revocation"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/{org_slug}/spid/enrollment/start": {
+      "post": {
+        "operationId": "startSPIDIdentityEnrollment",
+        "summary": "Start an authorized SPID enrollment challenge",
+        "description": "Consumes a short-lived, previously issued challenge. The response is a browser form for the chosen active SPID IdP. An enrollment callback cannot issue an OAuth code.",
+        "tags": [
+          "SPID"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "challenge",
+                  "idp_id"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "idp_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed SPID request browser form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed challenge, route or form"
+          },
+          "403": {
+            "description": "The provider or enrollment does not authorize this request"
+          },
+          "404": {
+            "description": "Organization unavailable"
+          },
+          "409": {
+            "description": "Enrollment is no longer available"
+          },
+          "503": {
+            "description": "SPID enrollment dependencies unavailable"
+          }
+        }
+      }
+    },
+    "/{org_slug}/spid/enrollment/start/{idp_id}": {
+      "post": {
+        "operationId": "startSPIDIdentityEnrollmentForProvider",
+        "summary": "Start an authorized SPID enrollment challenge",
+        "description": "Consumes a short-lived, previously issued challenge. The response is a browser form for the chosen active SPID IdP. An enrollment callback cannot issue an OAuth code.",
+        "tags": [
+          "SPID"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          },
+          {
+            "name": "idp_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "challenge"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed SPID request browser form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed challenge, route or form"
+          },
+          "403": {
+            "description": "The provider or enrollment does not authorize this request"
+          },
+          "404": {
+            "description": "Organization unavailable"
+          },
+          "409": {
+            "description": "Enrollment is no longer available"
+          },
+          "503": {
+            "description": "SPID enrollment dependencies unavailable"
+          }
+        }
+      }
+    },
+    "/{org_slug}/account/federation/{scheme}/link": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          },
+          {
+            "name": "scheme",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spid",
+                "sweden-connect"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or link identifier"
+          },
+          "401": {
+            "description": "Account session required"
+          },
+          "403": {
+            "description": "Account or provider policy denies linking"
+          },
+          "404": {
+            "description": "Link provider unavailable"
+          },
+          "503": {
+            "description": "Identity resolution dependencies unavailable"
+          },
+          "200": {
+            "description": "Account linking page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Account portal login redirect when the browser session is missing, invalid, or belongs to a different organization",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAccountFederationLinkForm",
+        "summary": "Show local account reauthentication form"
+      },
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          },
+          {
+            "name": "scheme",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spid",
+                "sweden-connect"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or link identifier"
+          },
+          "401": {
+            "description": "Account session required"
+          },
+          "403": {
+            "description": "Account or provider policy denies linking"
+          },
+          "404": {
+            "description": "Link provider unavailable"
+          },
+          "503": {
+            "description": "Identity resolution dependencies unavailable"
+          },
+          "200": {
+            "description": "Browser page to continue to the chosen provider",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Account portal login redirect when the browser session is missing, invalid, or belongs to a different organization",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "createAccountFederationLink",
+        "summary": "Verify local account control and start account linking",
+        "description": "A same-origin form is required. The account session, provider activation, recent reauthentication and enrollment state are verified.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "password"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 1024
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/account/federation/{scheme}/link/{id}": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          },
+          {
+            "name": "scheme",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spid",
+                "sweden-connect"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or link identifier"
+          },
+          "401": {
+            "description": "Account session required"
+          },
+          "403": {
+            "description": "Account or provider policy denies linking"
+          },
+          "404": {
+            "description": "Link provider unavailable"
+          },
+          "503": {
+            "description": "Identity resolution dependencies unavailable"
+          },
+          "200": {
+            "description": "Account linking page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "302": {
+            "description": "Account portal login redirect when the browser session is missing, invalid, or belongs to a different organization",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAccountFederationConfirmation",
+        "summary": "Show confirmed identity link review"
+      },
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "security": [
+          {
+            "accountSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgSlug"
+          },
+          {
+            "name": "scheme",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "spid",
+                "sweden-connect"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid request or link identifier"
+          },
+          "401": {
+            "description": "Account session required"
+          },
+          "403": {
+            "description": "Account or provider policy denies linking"
+          },
+          "404": {
+            "description": "Link provider unavailable"
+          },
+          "503": {
+            "description": "Identity resolution dependencies unavailable"
+          },
+          "303": {
+            "description": "Return to account security after persistence"
+          },
+          "302": {
+            "description": "Account portal login redirect when the browser session is missing, invalid, or belongs to a different organization",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "confirmAccountFederationLink",
+        "summary": "Approve an authenticated account link",
+        "description": "A same-origin form is required. The account session, provider activation, recent reauthentication and enrollment state are verified."
+      }
+    },
+    "/api/v1/organizations/{org_id}/spid/identity-idps": {
+      "get": {
+        "operationId": "listSPIDEnrollmentProviders",
+        "summary": "List available SPID identity providers",
+        "description": "Requires organization access and identity-provider read permission.",
+        "tags": [
+          "SPID"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available SPID identity providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "entity_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "logo_url": {
+                        "type": "string"
+                      },
+                      "is_test": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or permission denied"
+          },
+          "500": {
+            "description": "SPID providers unavailable"
+          }
+        }
       }
     }
   },

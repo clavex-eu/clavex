@@ -1,6 +1,9 @@
 package spid
 
-import "github.com/crewjam/saml"
+import (
+	"github.com/crewjam/saml"
+	"time"
+)
 
 // AttributeDef describes a SPID attribute with its official name and friendly name.
 type AttributeDef struct {
@@ -55,20 +58,35 @@ var (
 
 // SPIDIdentity holds the verified attributes extracted from a SPID assertion.
 type SPIDIdentity struct {
-	SpidCode     string `json:"spid_code"`
-	FiscalNumber string `json:"fiscal_number"`
-	Name         string `json:"name"`
-	FamilyName   string `json:"family_name"`
-	DateOfBirth  string `json:"date_of_birth,omitempty"`
-	PlaceOfBirth string `json:"place_of_birth,omitempty"`
-	Email        string `json:"email,omitempty"`
-	MobilePhone  string `json:"mobile_phone,omitempty"`
-	Level        int    `json:"level"` // 1, 2, or 3
+	VerifiedFiscalNumber string    `json:"-"`
+	VerifiedSPIDCode     string    `json:"-"`
+	VerifiedAuthnContext string    `json:"-"`
+	VerifiedAuthTime     time.Time `json:"-"`
+	VerifiedL3AuthTime   time.Time `json:"-"`
+	SpidCode             string    `json:"spid_code"`
+	FiscalNumber         string    `json:"fiscal_number"`
+	Name                 string    `json:"name"`
+	FamilyName           string    `json:"family_name"`
+	DateOfBirth          string    `json:"date_of_birth,omitempty"`
+	PlaceOfBirth         string    `json:"place_of_birth,omitempty"`
+	Email                string    `json:"email,omitempty"`
+	MobilePhone          string    `json:"mobile_phone,omitempty"`
+	Level                int       `json:"level"` // 1, 2, or 3
 }
 
 // extractSPIDAttributes maps a SAML assertion's attribute statements to a SPIDIdentity.
 func extractSPIDAttributes(a *saml.Assertion) *SPIDIdentity {
 	id := &SPIDIdentity{}
+	if len(a.AuthnStatements) == 1 {
+		st := a.AuthnStatements[0]
+		if ref := st.AuthnContext.AuthnContextClassRef; ref != nil {
+			id.VerifiedAuthnContext, id.VerifiedAuthTime = ref.Value, st.AuthnInstant
+			if ref.Value == SpidL3 {
+				id.VerifiedL3AuthTime = st.AuthnInstant
+			}
+		}
+	}
+	var codeCount, fiscalCount int
 	for _, stmt := range a.AttributeStatements {
 		for _, attr := range stmt.Attributes {
 			val := ""
@@ -78,9 +96,17 @@ func extractSPIDAttributes(a *saml.Assertion) *SPIDIdentity {
 			switch attr.Name {
 			case "spidCode":
 				id.SpidCode = val
+				codeCount++
+				if len(attr.Values) == 1 {
+					id.VerifiedSPIDCode = val
+				}
 			case "fiscalNumber":
 				// SPID fiscal number is prefixed with "TINIT-"
 				id.FiscalNumber = val
+				fiscalCount++
+				if len(attr.Values) == 1 {
+					id.VerifiedFiscalNumber = val
+				}
 			case "name":
 				id.Name = val
 			case "familyName":
@@ -116,5 +142,11 @@ func extractSPIDAttributes(a *saml.Assertion) *SPIDIdentity {
 		id.Level = 2 // safe default
 	}
 
+	if fiscalCount != 1 {
+		id.VerifiedFiscalNumber = ""
+	}
+	if codeCount != 1 {
+		id.VerifiedSPIDCode = ""
+	}
 	return id
 }

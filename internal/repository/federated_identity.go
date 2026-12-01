@@ -24,16 +24,7 @@ type FederationProvider struct {
 	ValidUntil, RefreshedAt                   time.Time
 }
 
-type FederatedCodeProvenance struct {
-	ProviderID              uuid.UUID
-	BindingID               uuid.UUID
-	ClientCreatedAt         time.Time
-	SecurityEpoch           int64
-	SigningFingerprint      string
-	EncryptionFingerprint   string
-	IdPSigningFingerprint   string
-	IdPAssertionFingerprint string
-}
+type FederatedCodeProvenance = models.FederatedCodeProvenance
 
 type federationCodeContextKey struct{}
 
@@ -117,6 +108,9 @@ func LockFederationProvider(ctx context.Context, tx pgx.Tx, org, provider uuid.U
 }
 
 func lockFederatedBinding(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, client string, p FederatedCodeProvenance) error {
+	if p.SPID != nil {
+		return lockSPIDIssuance(ctx, tx, org, user, client, p)
+	}
 	if err := LockFederationProvider(ctx, tx, org, p.ProviderID, client, p.SecurityEpoch); err != nil {
 		return err
 	}
@@ -175,7 +169,7 @@ func (r *FederatedIdentityRepository) OwnsApplication(ctx context.Context, org u
 	defer cancel()
 	var found bool
 	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM federation_authority)
-		AND EXISTS (SELECT 1 FROM federation_providers WHERE org_id=$1 AND client_id=$2)`, org, client).Scan(&found)
+		AND EXISTS (SELECT 1 FROM federation_providers WHERE org_id=$1 AND client_id=$2 AND selector='sweden-connect')`, org, client).Scan(&found)
 	return found, err
 }
 

@@ -115,7 +115,7 @@ func TestSwedenConnectNative(t *testing.T) {
 	var version int
 	var dirty bool
 	require.NoError(t, pool.QueryRow(ctx, "SELECT version,dirty FROM public.schema_migrations").Scan(&version, &dirty))
-	require.Equal(t, 201, version)
+	require.GreaterOrEqual(t, version, 206)
 	require.False(t, dirty)
 	org, err := repository.NewOrgRepository(pool).Create(ctx, "Synthetic Sweden application", "sweden-"+strings.ToLower(rand.Text()[:12]), nil)
 	require.NoError(t, err)

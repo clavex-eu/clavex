@@ -7,11 +7,12 @@ import { schemes, useNationalInventory, type Scheme } from '@/lib/federationProv
 import api from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 import SPIDConfig from './SPIDConfig'
+import SPIDIdentity from '@/components/SPIDIdentity'
 import EidasPage from './EidasPage'
 import EidasRPMetadata from './EidasRPMetadata'
 
 const sections: Record<Scheme, Record<string, string>> = {
-  spid: { overview: 'Overview', configuration: 'Federation configuration', metadata: 'Metadata' },
+  spid: { overview: 'Overview', configuration: 'Federation configuration', metadata: 'Metadata', identities: 'External identities', audit: 'Audit' },
   cie: { overview: 'Overview', broker: 'Federation configuration' },
   bundid: { overview: 'Overview', broker: 'OIDC broker', saml: 'SAML service provider' },
   'sweden-connect': { overview: 'Overview', configuration: 'Federation configuration', metadata: 'Metadata', identities: 'External identities', audit: 'Audit' },
@@ -29,11 +30,11 @@ const ownership: Record<Scheme, string> = {
 function SchemeDetail({ orgId, scheme, tab }: { orgId: string; scheme: Scheme; tab: string }) {
   if (tab === 'overview') return null
   switch (scheme) {
-    case 'spid': return tab === 'metadata' ? <Card className="space-y-2 p-5">
+    case 'spid': return tab === 'identities' || tab === 'audit' ? <SPIDIdentity orgId={orgId} section={tab} /> : tab === 'metadata' ? <Card className="space-y-2 p-5">
       <h2 className="font-semibold">Shared service provider metadata</h2>
       <p className="text-sm text-gray-600">The signed XML represents the platform registration used by this organization.</p>
       <a className="text-sm font-medium text-emerald-800 underline" href={`${(api.defaults.baseURL ?? '').replace(/\/api\/v1$/, '')}/spid/metadata`} target="_blank" rel="noreferrer">Open signed SPID metadata</a>
-    </Card> : <SPIDConfig embedded />
+    </Card> : <><SPIDConfig embedded /><SPIDIdentity orgId={orgId} section="configuration" /></>
     case 'cie': return <NationalBroker orgId={orgId} scheme="cie" />
     case 'bundid': return tab === 'saml' ? <BundIDSAML orgId={orgId} /> : <NationalBroker orgId={orgId} scheme="bundid" />
     case 'sweden-connect': return <SwedenConnectProvider key={orgId} orgId={orgId} section={tab === 'audit' || tab === 'identities' || tab === 'metadata' ? tab : 'configuration'} />

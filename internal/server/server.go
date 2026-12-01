@@ -317,6 +317,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	accountCenterH := handler.NewAccountCenterHandler(pool)
 	policyH := handler.NewPolicyHandler(pool, nil).WithAuditor(entityAuditor) // nil = no YAML-level default rules
 	spidH := handler.NewSPIDHandler(pool, store, baseURL)
+	spidH.UseFederatedIdentity(oidcH)
+	if path := os.Getenv("CLAVEX_SPID_REUSE_CONFIG_FILE"); path != "" {
+		if err := oidcH.EnableFederatedSPIDReuse(path); err != nil {
+			log.Error().Msg("optional SPID browser reuse disabled by invalid policy")
+		} else {
+			spidH.WithFederatedSessionPolicy(oidcH)
+		}
+	}
 	oidcH.WithSPIDRepository(repository.NewSPIDRepository(pool))
 	oidcH.WithEidasRepository(repository.NewEidasRepository(pool))
 	oidcH.WithBundIDSAMLRepository(repository.NewBundIDSAMLRepository(pool))
@@ -727,6 +735,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		tenant.GET("/spid/metadata", spidH.Metadata)
 		// IdP picker (returns list of active SPID IdPs with logos)
 		tenant.GET("/spid/idps", spidH.ListIdPs)
+		tenant.POST("/spid/enrollment/start", spidH.IdentityEnrollmentStart)
+		tenant.POST("/spid/enrollment/start/:idp_id", spidH.IdentityEnrollmentStart)
 		// SSO: browser submits a signed AuthnRequest via HTTP-POST to the chosen IdP
 		tenant.GET("/spid/sso/:idp_id", spidH.StartSSO)
 		// Level upgrade: flow engine redirects here to re-authenticate at a higher SPID level
@@ -866,6 +876,10 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		acct.POST("/sessions/:id/revoke", accountH.RevokeSession)
 		acct.POST("/sessions/revoke-all", accountH.RevokeAllSessions)
 		acct.GET("/security", accountH.Security)
+		acct.GET("/federation/:scheme/link", oidcH.AccountFederationLink)
+		acct.POST("/federation/:scheme/link", oidcH.AccountFederationLink)
+		acct.GET("/federation/:scheme/link/:id", oidcH.AccountFederationConfirm)
+		acct.POST("/federation/:scheme/link/:id", oidcH.AccountFederationConfirm)
 		acct.POST("/security/mfa/:id/delete", accountH.DeleteMFA)
 		// Self-service device trust management
 		acct.POST("/security/devices/:id/revoke", accountH.RevokeDevice)
@@ -1440,6 +1454,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// SPID per-org authentication preferences
 		orgScoped.GET("/spid/config", spidH.GetConfig, middleware.RequireResourcePermission("identity_providers"))
 		orgScoped.PUT("/spid/config", spidH.UpsertConfig, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.GET("/spid/identity-policy", spidH.SPIDIdentityPolicy, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.GET("/spid/identity-idps", spidH.ListIdPs, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.PUT("/spid/identity-policy", spidH.ChangeSPIDIdentityPolicy, middleware.RequireResourcePermission("identity_providers"))
+		spidIdentityAdmin := adminIDPs.Group("/spid")
+		spidIdentityAdmin.GET("/enrollments", spidH.IdentityEnrollmentStatus)
+		spidIdentityAdmin.POST("/enrollments", spidH.IdentityEnroll)
+		spidIdentityAdmin.POST("/enrollments/:id/decision", spidH.IdentityDecide)
+		spidIdentityAdmin.POST("/bindings/:id/revoke", spidH.IdentityRevoke)
 
 		// eIDAS node integration (SAML SP config + metadata download)
 		orgScoped.GET("/eidas", eidasH.GetConfig, middleware.RequireResourcePermission("identity_providers"))

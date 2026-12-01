@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -27,15 +28,17 @@ func (p FederatedIdentityPolicy) Valid() bool {
 // Durable resolution uses the scoped, keyed digest. The raw subject is never
 // carried into enrollment evidence or persisted by this repository.
 type VerifiedFederatedIdentity struct {
-	Issuer          string
-	Protocol        string
-	Format          string
-	Scope           string
-	NameQualifier   string
-	SPNameQualifier string
-	Digest          []byte
-	Assurance       string
-	AuthenticatedAt time.Time
+	Issuer                  string
+	Protocol                string
+	Format                  string
+	Scope                   string
+	NameQualifier           string
+	SPNameQualifier         string
+	Digest                  []byte
+	Assurance               string
+	AuthenticatedAt         time.Time
+	VerifiedAttributeDigest []byte                    `json:",omitempty"`
+	SPIDTrust               *models.SPIDCodeAuthority `json:",omitempty"`
 }
 
 // DigestSubject preserves the FID-01 version-one wire encoding. The tenant,
@@ -73,10 +76,10 @@ func InsertFederatedBinding(ctx context.Context, tx pgx.Tx, org, provider, user,
 	}
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `INSERT INTO federated_identity_bindings
-		(org_id,provider_id,user_id,created_by,issuer,protocol,subject_format,sp_scope,name_qualifier,sp_name_qualifier,digest_version,subject_digest)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11) RETURNING id`,
+		(org_id,provider_id,user_id,created_by,issuer,protocol,subject_format,sp_scope,name_qualifier,sp_name_qualifier,digest_version,subject_digest,verified_attribute_digest)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11,$12) RETURNING id`,
 		org, provider, user, actor, identity.Issuer, identity.Protocol, identity.Format, identity.Scope,
-		identity.NameQualifier, identity.SPNameQualifier, identity.Digest).Scan(&id)
+		identity.NameQualifier, identity.SPNameQualifier, identity.Digest, identity.VerifiedAttributeDigest).Scan(&id)
 	return id, err
 }
 
@@ -155,4 +158,30 @@ func (r *FederatedIdentityRepository) ProvisionBinding(ctx context.Context, p *F
 		return FederatedBinding{}, err
 	}
 	return bind, nil
+}
+
+// ResolveVerifiedAttribute uses only a digest from the adapter's verified
+// attribute evidence. Explicit enrollment attaches it to one existing binding.
+func (r *FederatedIdentityRepository) ResolveVerifiedAttribute(ctx context.Context, p *FederationProvider, identity VerifiedFederatedIdentity) (FederatedBinding, error) {
+	if !identity.validBindingSubject() || p == nil || !p.Enabled || p.Tombstoned || len(identity.VerifiedAttributeDigest) != sha256.Size {
+		return FederatedBinding{}, ErrFederationAuthority
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var found FederatedBinding
+	var active bool
+	err := r.pool.QueryRow(ctx, `SELECT b.id,b.user_id,b.revoked_at IS NULL AND u.is_active AND o.is_active
+		FROM federated_identity_bindings b
+		JOIN users u ON (u.org_id,u.id)=(b.org_id,b.user_id)
+		JOIN organizations o ON o.id=b.org_id
+		JOIN federation_providers p ON (p.org_id,p.id)=(b.org_id,b.provider_id)
+		WHERE b.org_id=$1 AND b.provider_id=$2 AND b.digest_version=1 AND b.verified_attribute_digest=$3
+		  AND b.issuer=$4 AND b.sp_scope=$5 AND b.protocol=$6 AND p.security_epoch=$7 AND p.enabled AND NOT p.tombstoned
+		  AND p.configuration @> '{"verified_attribute_matching":true}'`,
+		p.OrgID, p.ID, identity.VerifiedAttributeDigest, identity.Issuer, identity.Scope, identity.Protocol, p.SecurityEpoch).
+		Scan(&found.ID, &found.UserID, &active)
+	if err == nil && !active {
+		return FederatedBinding{}, ErrFederationAuthority
+	}
+	return found, err
 }

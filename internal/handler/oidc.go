@@ -183,6 +183,7 @@ var formPostTmpl = template.Must(template.New("form_post").Parse(`<!DOCTYPE html
 
 // OIDCHandler handles OIDC / OAuth2 protocol endpoints.
 type OIDCHandler struct {
+	spidReuse         *spidReusePolicy
 	delegationRelease *delegation.ReleaseDrain
 	swedenConnect     *swedenConnectRuntime
 	swedenDynamicMu   sync.Mutex
@@ -1238,6 +1239,22 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		})
 	}
 
+	spidScoped := h.spidReuse.allows(org.ID.String(), req.ClientID)
+	if spidScoped && !sweden {
+		federatedReq := *req
+		federatedReq.AcrValues = params["acr_values"]
+		federatedReq.ClaimsParam = params["claims"]
+		_, maxAgeSet := params["max_age"]
+		if handled, err := h.trySPIDReuse(c, &federatedReq, maxAgeSet); handled {
+			return err
+		}
+		if req.Prompt == "none" {
+			return h.redirectWithError(c, &oidc.AuthorizeError{Code: "login_required",
+				Description: "interactive SPID authentication required", RedirectURI: req.RedirectURI, State: req.State,
+				ResponseMode: req.ResponseMode, ClientID: req.ClientID, OrgSlug: orgSlug})
+		}
+	}
+
 	// prompt=none: check for an existing SSO session (OIDC Core §3.1.2.1).
 	// If a valid SSO cookie exists for this org, issue the code silently.
 	// Otherwise return login_required without any UI interaction.
@@ -1326,7 +1343,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// "login", issue the code without showing the login form (OIDC Core §3.1.2.1).
 	// This is required for tests like oidcc-max-age-10000 that expect a consistent
 	// auth_time across multiple authorizations without prompt=none.
-	if !forceLogin && !sweden {
+	if !forceLogin && !sweden && !spidScoped {
 		ssoCookieLookup := ssoCookie
 		if req.SessionIsolation {
 			ssoCookieLookup = isolatedCookieName(req.ClientID)
@@ -1401,6 +1418,10 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		DpopJKT:              req.DpopJKT,
 		SessionIsolation:     req.SessionIsolation,
 	}
+	if !sweden {
+		h.bindSPIDBrowser(c, loginSess)
+	}
+
 	if err := h.store.SaveLoginSession(ctx, loginSess, 10*time.Minute); err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -3582,12 +3603,56 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 		return renderMFAChallenge(c, orgName, logoURL, sessID, "", h.deviceTrustDaysForOrg(org))
 	}
 
+	if loginSess.SPIDAuthority != nil && (c.Param("org_slug") != loginSess.OrgSlug || !spidManagedResumeBound(c, loginSess)) {
+		return echo.ErrForbidden
+	}
+	if loginSess.SPIDAuthority == nil && loginSess.LastSPIDIdPEntityID != "" {
+		org, err := uuid.Parse(loginSess.OrgID)
+		if err != nil {
+			return echo.ErrForbidden
+		}
+		p, policy, err := h.federationDB().SPIDProvider(ctx, org)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if p != nil {
+			user, err := uuid.Parse(loginSess.UserID)
+			if err != nil {
+				return echo.ErrForbidden
+			}
+			managed, err := h.federationDB().HasProviderBinding(ctx, org, p.ID, user)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if policy != repository.FederationCompatibility || !p.Enabled || managed {
+				return echo.ErrForbidden
+			}
+		}
+	}
+	if loginSess.SPIDReuseContext != "" || loginSess.SPIDAuthority != nil {
+		if loginSess.SPIDReuseContext != "" && !spidBrowserBound(c, loginSess) {
+			return echo.ErrForbidden
+		}
+		claimed, err := h.store.ConsumeLoginSession(ctx, sessID)
+		if err != nil || claimed == nil || claimed.SPIDReuseContext != loginSess.SPIDReuseContext ||
+			(claimed.SPIDAuthority == nil) != (loginSess.SPIDAuthority == nil) ||
+			claimed.UserID != loginSess.UserID || claimed.MFAPending ||
+			(claimed.SPIDReuseContext != "" && !spidBrowserBound(c, claimed)) ||
+			(claimed.SPIDAuthority != nil && !spidManagedResumeBound(c, claimed)) {
+			return echo.ErrForbidden
+		}
+		loginSess = claimed
+	}
+
 	return h.completeAuthorizedLogin(c, loginSess, nil, "login.success.idp", "")
 }
 
 func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session.LoginSession, userID *uuid.UUID, event, detail string) error {
 	ctx := c.Request().Context()
 	sessID := loginSess.ID
+	if loginSess.SPIDAuthority != nil {
+		ctx = repository.WithFederatedCode(ctx, *loginSess.SPIDAuthority)
+	}
 
 	// max_age enforcement (OIDC Core §3.1.2.1): if the stored auth_time is older
 	// than max_age seconds the session is too old — force re-authentication.
@@ -3605,6 +3670,17 @@ func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session
 				OrgSlug:      loginSess.OrgSlug,
 			})
 		}
+	}
+
+	var federated *session.SPIDBrowserSession
+	if loginSess.SPIDReuseContext != "" {
+		federated = h.newSPIDBrowserSession(c, loginSess)
+		if federated == nil ||
+			loginSess.ClaimsParam != "" || len(loginSess.AuthorizationDetails) != 0 ||
+			loginSess.AcrValues != "" && !slices.Contains(strings.Fields(loginSess.AcrValues), federated.Context) {
+			return echo.ErrForbidden
+		}
+		loginSess.AcrValues = federated.Context
 	}
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
@@ -3627,6 +3703,8 @@ func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
+
+	h.publishSPIDSession(c, loginSess, federated)
 
 	h.recordAuthEvent(c, loginSess.OrgID, userID, "", event, detail)
 	_ = h.store.DeleteLoginSession(ctx, sessID)

@@ -109,20 +109,35 @@ func (h *OIDCHandler) confirmRPLogout(c echo.Context, clientID string) error {
 		return c.Redirect(http.StatusSeeOther, action+"?"+q.Encode())
 	}
 
-	// Only the matching browser session can authorize local logout.
-	name := ssoCookie
-	if client.SessionIsolation {
-		name = isolatedCookieName(clientID)
-	}
-	sessionID, subject := "", ""
-	if ck, err := c.Cookie(name); err == nil {
-		s, err := h.store.GetSSOSession(ctx, ck.Value)
-		if err != nil {
-			return echo.ErrServiceUnavailable
+	// Select one tenant-bound session. The SPID reuse cookie is scoped to
+	// the explicitly configured provider and pair of registered clients.
+	name, sessionID, subject := "", "", ""
+	if !client.SessionIsolation && h.spidReuse.allows(org.ID.String(), clientID) {
+		if ck, err := c.Cookie(spidReuseCookie); err == nil {
+			spidSession, err := h.store.GetSPIDBrowserSession(ctx, ck.Value)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if spidSession != nil && spidSession.OrgID == org.ID.String() &&
+				h.spidReuse.allows(spidSession.OrgID, spidSession.ClientID) && spidSession.Provider == h.spidReuse.Provider {
+				name, sessionID, subject = spidReuseCookie, spidSession.ID, spidSession.UserID
+			}
 		}
-		if s != nil && s.OrgID == org.ID.String() && s.OrgSlug == org.Slug &&
-			(client.SessionIsolation && s.ClientID == clientID || !client.SessionIsolation && s.ClientID == "") {
-			sessionID, subject = s.ID, s.UserID
+	}
+	if sessionID == "" {
+		name = ssoCookie
+		if client.SessionIsolation {
+			name = isolatedCookieName(clientID)
+		}
+		if ck, err := c.Cookie(name); err == nil {
+			sso, err := h.store.GetSSOSession(ctx, ck.Value)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if sso != nil && sso.OrgID == org.ID.String() && sso.OrgSlug == org.Slug &&
+				(client.SessionIsolation && sso.ClientID == clientID || !client.SessionIsolation && sso.ClientID == "") {
+				sessionID, subject = sso.ID, sso.UserID
+			}
 		}
 	}
 	if sessionID == "" {
@@ -148,7 +163,12 @@ func (h *OIDCHandler) confirmRPLogout(c echo.Context, clientID string) error {
 	if e != nil || subtle.ConstantTimeCompare(proof, binding[:]) != 1 {
 		return echo.ErrForbidden
 	}
-	if err := h.store.DeleteSSOSession(ctx, sessionID); err != nil {
+	if name == spidReuseCookie {
+		err = h.store.DeleteSPIDBrowserSession(ctx, sessionID)
+	} else {
+		err = h.store.DeleteSSOSession(ctx, sessionID)
+	}
+	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
 	c.SetCookie(&http.Cookie{Name: name, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})

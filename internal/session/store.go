@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/models"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"strings"
 	"time"
@@ -161,18 +163,20 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
-	SPIDBrowserProof []byte `json:"spid_browser_proof,omitempty"`
-	SPIDReuseContext string `json:"spid_reuse_context,omitempty"`
-	ID               string `json:"id"`
-	OrgSlug          string `json:"org_slug"`
-	OrgID            string `json:"org_id"`
-	ClientID         string `json:"client_id"`
-	RedirectURI      string `json:"redirect_uri"`
-	Scope            string `json:"scope"`
-	State            string `json:"state"`
-	Nonce            string `json:"nonce"`
-	PKCEChallenge    string `json:"pkce_challenge,omitempty"`
-	PKCEMethod       string `json:"pkce_method,omitempty"`
+	SPIDResumeProof  []byte                          `json:"spid_resume_proof,omitempty"`
+	SPIDAuthority    *models.FederatedCodeProvenance `json:"spid_authority,omitempty"`
+	SPIDBrowserProof []byte                          `json:"spid_browser_proof,omitempty"`
+	SPIDReuseContext string                          `json:"spid_reuse_context,omitempty"`
+	ID               string                          `json:"id"`
+	OrgSlug          string                          `json:"org_slug"`
+	OrgID            string                          `json:"org_id"`
+	ClientID         string                          `json:"client_id"`
+	RedirectURI      string                          `json:"redirect_uri"`
+	Scope            string                          `json:"scope"`
+	State            string                          `json:"state"`
+	Nonce            string                          `json:"nonce"`
+	PKCEChallenge    string                          `json:"pkce_challenge,omitempty"`
+	PKCEMethod       string                          `json:"pkce_method,omitempty"`
 	// ResponseMode: "query" (default) | "query.jwt" | "fragment.jwt" (JARM) | "form_post" | "fragment"
 	ResponseMode string `json:"response_mode,omitempty"`
 	// ResponseType: "code" (default) | "code id_token" (hybrid) | "code token" etc.
@@ -376,11 +380,14 @@ const prefixSPIDState = "clavex:spid_state:"
 
 // SPIDState is stored during the SPID SSO flow to correlate AuthnRequest → SAMLResponse.
 type SPIDState struct {
-	RequestID      string `json:"request_id"`       // AuthnRequest ID (_<uuid>)
-	LoginSessionID string `json:"login_session_id"` // OIDC authorize session to resume
-	OrgSlug        string `json:"org_slug"`
-	OrgID          string `json:"org_id"`
-	IdPEntityID    string `json:"idp_entity_id"` // which SPID IdP was chosen
+	IdentityEnrollment uuid.UUID `json:"identity_enrollment,omitempty"`
+	IdentityEpoch      int64     `json:"identity_epoch,omitempty"`
+	IdentityProof      []byte    `json:"identity_proof,omitempty"`
+	RequestID          string    `json:"request_id"`       // AuthnRequest ID (_<uuid>)
+	LoginSessionID     string    `json:"login_session_id"` // OIDC authorize session to resume
+	OrgSlug            string    `json:"org_slug"`
+	OrgID              string    `json:"org_id"`
+	IdPEntityID        string    `json:"idp_entity_id"` // which SPID IdP was chosen
 }
 
 // SaveSPIDState stores a SPIDState for 10 minutes (enough for IdP round-trip).

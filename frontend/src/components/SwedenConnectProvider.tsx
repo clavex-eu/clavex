@@ -2,7 +2,7 @@ import { downloadFederationCertificate, type FederationCredential } from '@/comp
 import { useState } from 'react'
 import { isAxiosError } from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FederatedIdentityAudit, FederatedIdentityLifecycle, type Enrollment, type Binding, type IdentityAuditEntry } from '@/components/FederatedIdentityLifecycle'
+import { FederatedIdentityAudit, FederatedIdentityLifecycle, FederationSelfServiceControl, type Enrollment, type Binding, type IdentityAuditEntry } from '@/components/FederatedIdentityLifecycle'
 import { getOptionalConfig, swedenKey } from '@/lib/federationProviders'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
@@ -15,6 +15,7 @@ interface Configuration {
   metadata_source: string
   trust_pin: string
   identity_policy: "binding-only" | "jit"
+  self_service_linking?: boolean
   authn_context: string
   sector: string
   signing_ref: string
@@ -241,6 +242,8 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
                   A verified persistent identity can create a tenant account with no assigned roles.
                 </span>}
               </label>
+              <FederationSelfServiceControl enabled={!!configuration.self_service_linking}
+                onChange={self_service_linking => update({ self_service_linking })} />
               <label className="text-sm">Sector
                 <select className={input} value={configuration.sector} onChange={(event) => update({ sector: event.target.value })}>
                   <option value={sector + 'private-sector-sp'}>Private</option><option value={sector + 'public-sector-sp'}>Public</option>

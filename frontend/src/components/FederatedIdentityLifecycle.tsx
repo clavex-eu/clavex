@@ -25,6 +25,7 @@ export interface Enrollment {
   issuer?: string
   assurance?: string
   authenticated_at?: string
+  verified_attribute?: boolean
 }
 
 export interface Binding {
@@ -33,6 +34,7 @@ export interface Binding {
   issuer: string
   created_at: string
   revoked_at?: string
+  verified_attribute_matching?: boolean
 }
 
 export interface IdentityAuditEntry {
@@ -127,13 +129,15 @@ interface LifecycleProps {
   launch?: ReactNode
   onRefresh: () => void
   onCreate: (userId: string) => void
-  onDecision: (id: string, approve: boolean) => void
+  allowVerifiedAttribute?: boolean
+  onDecision: (id: string, approve: boolean, authorizeAttribute?: boolean) => void
   onRevoke: (id: string) => void
 }
 
 export function FederatedIdentityLifecycle(props: LifecycleProps) {
   const { orgId, provider, enrollments, bindings, busy } = props
   const [showHistory, setShowHistory] = useState(false)
+  const [attributeEnrollment, setAttributeEnrollment] = useState<Record<string, boolean>>({})
   const pending = enrollments.filter(item => ['new', 'started', 'verified'].includes(item.state) && Date.parse(item.expires_at) > Date.now())
   const history = enrollments.filter(item => !pending.includes(item))
   const active = bindings.filter(item => !item.revoked_at)
@@ -147,9 +151,14 @@ export function FederatedIdentityLifecycle(props: LifecycleProps) {
         <p className="text-xs text-gray-600">{provider} · {item.decided_at ? 'Decided ' : 'Expires '}<Timestamp value={item.decided_at ?? item.expires_at} /></p>
         {item.evidence_reference && <p className="break-all text-xs text-gray-600">Verified identity {item.evidence_reference}{item.authenticated_at && <> · <Timestamp value={item.authenticated_at} /></>}</p>}
       </div>
-      {isPending && state === 'verified' && <div className="flex gap-2">
+      {isPending && state === 'verified' && <div className="flex flex-wrap items-center gap-2">
+        {props.allowVerifiedAttribute && item.verified_attribute && <label className="text-xs">
+          <input type="checkbox" className="mr-1" checked={!!attributeEnrollment[item.id]}
+            onChange={e => setAttributeEnrollment(previous => ({ ...previous, [item.id]: e.target.checked }))} />
+          Authorize verified fiscal-number matching
+        </label>}
         <Button size="sm" disabled={busy} onClick={() => {
-          if (window.confirm(`Approve this verified ${provider} identity for the selected local account?`)) props.onDecision(item.id, true)
+          if (window.confirm(`Approve this verified ${provider} identity for the selected local account?`)) props.onDecision(item.id, true, !!props.allowVerifiedAttribute && !!item.verified_attribute && !!attributeEnrollment[item.id])
         }}>Approve</Button>
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => props.onDecision(item.id, false)}>Reject</Button>
       </div>}
@@ -161,6 +170,7 @@ export function FederatedIdentityLifecycle(props: LifecycleProps) {
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2"><UserLabel orgId={orgId} id={binding.user_id} /> <Badge variant={binding.revoked_at ? 'gray' : 'green'}>{binding.revoked_at ? 'Revoked' : 'Active'}</Badge></div>
         <p className="text-xs text-gray-600">{provider} · {binding.revoked_at ? 'Revoked ' : 'Created '}<Timestamp value={binding.revoked_at ?? binding.created_at} /></p>
+        {binding.verified_attribute_matching && <p className="text-xs text-gray-600">Verified fiscal-number matching authorized</p>}
         <p className="break-all font-mono text-xs text-gray-500">{binding.id}</p>
       </div>
       {!binding.revoked_at && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
@@ -196,4 +206,15 @@ export function FederatedIdentityLifecycle(props: LifecycleProps) {
       </>}
     </details>
   </div>
+}
+
+
+export function FederationSelfServiceControl({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
+  return <label className="block text-sm">
+    <input type="checkbox" className="mr-2" checked={enabled} onChange={event => onChange(event.target.checked)} />
+    Allow self-service linking
+    <span className="ml-6 mt-1 block text-gray-600">
+      Eligible users must confirm their current password, authenticate upstream and approve the link in Account Security.
+    </span>
+  </label>
 }

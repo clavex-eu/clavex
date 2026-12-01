@@ -344,7 +344,7 @@ func (h *OIDCHandler) startSwedenConnect(c echo.Context, s *session.LoginSession
 			}
 		}
 		c.SetCookie(&http.Cookie{Name: swedenEnrollmentCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
-		transaction.EnrollmentID, err = h.startSwedenEnrollment(ctx, r.provider, s.ID, challenge)
+		transaction.EnrollmentID, err = h.federationDB().StartEnrollment(ctx, r.provider, s.ID, challenge, h.browserLinkProof(c, r.provider.OrgID))
 		if err != nil {
 			return swedenDBErr(err)
 		}
@@ -491,10 +491,7 @@ func (h *OIDCHandler) SwedenConnectACS(c echo.Context) error {
 			return echo.ErrForbidden
 		}
 		if tx.EnrollmentID != uuid.Nil {
-			if err := h.completeSwedenEnrollment(ctx, r.provider, tx.EnrollmentID, tx.LoginID, identity); err != nil {
-				return swedenDBErr(err)
-			}
-			return c.NoContent(http.StatusNoContent)
+			return h.finishFederationEnrollment(c, r.provider, tx.EnrollmentID, tx.LoginID, login.OrgSlug, "sweden-connect", identity)
 		}
 		identities := h.federationDB()
 		binding, err := identities.ResolveBinding(ctx, r.provider, identity)
@@ -574,6 +571,10 @@ func (h *OIDCHandler) checkSwedenLoginPolicy(ctx context.Context, ip string, log
 		client.MFARequired || !slices.Contains(client.RedirectURIs, login.RedirectURI) {
 		return echo.ErrForbidden
 	}
+	return h.checkFederationInteractivePolicy(ctx, ip, tenant)
+}
+
+func (h *OIDCHandler) checkFederationInteractivePolicy(ctx context.Context, ip string, tenant uuid.UUID) error {
 	captcha, err := h.captchaRepo.Get(ctx, tenant)
 	if err != nil || captcha != nil && captcha.IsActive {
 		return echo.ErrForbidden
