@@ -14,7 +14,8 @@ import (
 
 // APIKeyVerifyFunc validates an X-API-Key header value and returns synthesized
 // Claims on success, (nil, nil) if the key format is not ours, or an error if
-// the key is present but invalid/revoked.
+// the key is present but invalid/revoked. An explicitly supplied key never
+// falls back to a JWT or browser session, including the nil,nil case.
 type APIKeyVerifyFunc func(ctx context.Context, rawKey string) (*Claims, error)
 
 // RequestLogger returns an Echo middleware that logs every request via zerolog.
@@ -64,6 +65,8 @@ const AdminCookieName = "clavex_admin"
 
 // Claims holds the JWT payload for authenticated requests.
 type Claims struct {
+	managementPrincipal *ManagementPrincipal   // never populated by JSON/JWT decoding
+	authentication      *authenticationContext // private verified profile, never decoded
 	jwt.RegisteredClaims
 	OrgID        string   `json:"org_id"`
 	Email        string   `json:"email"`
@@ -102,19 +105,28 @@ func requireJWT(cfg *config.Config, adminOnly bool, verifier APIKeyVerifyFunc) e
 						return echo.ErrUnauthorized
 					}
 					if claims != nil {
+						if admittedAuthentication(claims) == nil {
+							return echo.ErrUnauthorized
+						}
+						if p := claims.managementPrincipal; p != nil && p.Scope == "read-only" && c.Request().Method != http.MethodGet && c.Request().Method != http.MethodHead {
+							return echo.ErrForbidden
+						}
 						c.Set(string(claimsKey), claims)
 						return next(c)
 					}
-					// nil,nil means not our format — fall through to JWT.
+					// An explicit key must never fall back to an ambient JWT/session.
+					return echo.ErrUnauthorized
 				}
 			}
 
 			raw := extractBearer(c.Request())
+			session := false
 			if raw == "" {
 				// Browser admin console authenticates via the HttpOnly cookie;
 				// programmatic clients use the Authorization header above.
 				if ck, cerr := c.Cookie(AdminCookieName); cerr == nil {
 					raw = ck.Value
+					session = true
 				}
 			}
 			if raw == "" {
@@ -131,6 +143,10 @@ func requireJWT(cfg *config.Config, adminOnly bool, verifier APIKeyVerifyFunc) e
 				return echo.NewHTTPError(http.StatusForbidden, "admin access required")
 			}
 
+			claims.authentication = humanAuthentication(claims, session)
+			if admittedAuthentication(claims) == nil {
+				return echo.ErrUnauthorized
+			}
 			c.Set(string(claimsKey), claims)
 			return next(c)
 		}
@@ -171,6 +187,9 @@ func RequireOrgAccess() echo.MiddlewareFunc {
 			if claims == nil {
 				return echo.ErrUnauthorized
 			}
+			if admittedAuthentication(claims) == nil {
+				return echo.ErrForbidden
+			}
 			// Super-admins may access any org.
 			if claims.IsSuperAdmin {
 				return next(c)
@@ -192,7 +211,7 @@ func RequireSuperAdmin() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			claims := GetClaims(c)
-			if claims == nil || !claims.IsSuperAdmin {
+			if claims == nil || admittedAuthentication(claims) == nil || !claims.IsSuperAdmin {
 				return echo.NewHTTPError(http.StatusForbidden, "superadmin access required")
 			}
 			return next(c)
@@ -220,6 +239,9 @@ func RequireResourcePermission(resource string) echo.MiddlewareFunc {
 			claims := GetClaims(c)
 			if claims == nil {
 				return echo.ErrUnauthorized
+			}
+			if admittedAuthentication(claims) == nil {
+				return echo.ErrForbidden
 			}
 			// Superadmins and legacy org admins (no delegated restriction) always pass.
 			if claims.IsSuperAdmin || claims.Permissions == nil {
@@ -265,7 +287,7 @@ func RequireTenantKeyAdministrator() echo.MiddlewareFunc {
 			if claims == nil {
 				return echo.ErrUnauthorized
 			}
-			if !claims.IsAdmin || claims.IsSuperAdmin || claims.OrgID != c.Param("org_id") {
+			if admittedAuthentication(claims) == nil || !claims.IsAdmin || claims.IsSuperAdmin || claims.OrgID != c.Param("org_id") {
 				return echo.NewHTTPError(http.StatusForbidden, "use an administrator account belonging to this tenant to manage its keys")
 			}
 			return next(c)

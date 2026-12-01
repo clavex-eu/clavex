@@ -33,6 +33,7 @@ func TestTenantKeyAdministrationRoles(t *testing.T) {
 			c.SetParamNames("org_id")
 			c.SetParamValues("tenant")
 			if tt.claims != nil {
+				tt.claims.authentication = humanAuthentication(tt.claims, false)
 				c.Set(string(claimsKey), tt.claims)
 			}
 			h := RequireTenantKeyAdministrator()(RequireResourcePermission("security")(func(c echo.Context) error { return c.NoContent(204) }))

@@ -124,6 +124,9 @@ func orgAccessStatus(t *testing.T, claims *Claims, pathOrgID string) int {
 	c := e.NewContext(req, rec)
 	c.SetParamNames("org_id")
 	c.SetParamValues(pathOrgID)
+	if claims != nil {
+		claims.authentication = humanAuthentication(claims, false)
+	}
 	c.Set("claims", claims)
 
 	h := RequireOrgAccess()(func(c echo.Context) error {

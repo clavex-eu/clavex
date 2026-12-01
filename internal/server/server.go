@@ -910,15 +910,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		if auth == nil {
 			return nil, nil // not our format, fall through to JWT
 		}
-		claims := &middleware.Claims{
-			IsAdmin:      true,
-			IsSuperAdmin: auth.OrgID == nil,
-			Permissions:  auth.Permissions,
-		}
-		if auth.OrgID != nil {
-			claims.OrgID = auth.OrgID.String()
-		}
-		return claims, nil
+		return middleware.APIKeyClaims(auth.KeyID, auth.OrgID, auth.Permissions, auth.Scope), nil
 	})
 
 	// ── Admin API (JWT-authenticated) ─────────────────────────────────────────
