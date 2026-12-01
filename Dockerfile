@@ -10,7 +10,9 @@ RUN dpkg-deb -x /tmp/ca-certificates.deb /ca-package \
     && echo 'e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7  /out/ca-certificates.crt' | sha256sum -c - \
     && dpkg-deb -e /tmp/ca-certificates.deb /ca-control \
     && sed '/^Package:/a Status: install ok installed' /ca-control/control > /out/dpkg/ca-certificates \
-    && cp /ca-control/md5sums /out/dpkg/ca-certificates.md5sums
+    && cp /ca-control/md5sums /out/dpkg/ca-certificates \
+    && dpkg-query -s tzdata > /out/dpkg/tzdata \
+    && cp /var/lib/dpkg/info/tzdata.md5sums /out/dpkg/tzdata.md5sums.md5sums
 
 FROM golang:1.26.11-alpine@sha256:ae52b5bc6ed045a9ed26ab03dc19327a802a9cc9aa8b27ed57f5c6b60579b0bb AS builder
 RUN apk update && apk upgrade --no-cache && apk add --no-cache git ca-certificates tzdata
@@ -31,6 +33,8 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c
 COPY --from=system-material /out/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=system-material /ca-package/usr/share/doc/ca-certificates/ /usr/share/doc/ca-certificates/
 COPY --from=system-material /out/dpkg/ /var/lib/dpkg/status.d/
+COPY --from=system-material /usr/share/zoneinfo/ /usr/share/zoneinfo/
+COPY --from=system-material /usr/share/doc/tzdata/copyright /usr/share/doc/tzdata/copyright
 ARG VERSION=dev
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.version=$VERSION org.opencontainers.image.revision=$VCS_REF

@@ -6,6 +6,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
@@ -105,7 +106,7 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 						if name == "wrong possession key" {
 							key = wrongKey
 						}
-						el = encryptCompatibilityAssertion(t, plaintext, &key.PublicKey, strings.HasSuffix(name, "CBC"), name == "RSA15 CBC", name != "OAEP GCM" && name != "OAEP CBC")
+						el = encryptCompatibilityAssertion(t, plaintext, &key.PublicKey, strings.HasSuffix(name, "CBC"), name == "RSA15 CBC", strings.HasPrefix(name, "legacy OAEP"))
 						if name == "tampered ciphertext" {
 							v := el.FindElement("./xenc:EncryptedData/xenc:CipherData/xenc:CipherValue")
 							b, err := base64.StdEncoding.DecodeString(v.Text())
@@ -137,7 +138,7 @@ func TestSAMLCompatibilityEncryptedAssertions(t *testing.T) {
 	}
 }
 
-func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.PublicKey, cbc, rsa15, legacyDigest bool) *etree.Element {
+func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.PublicKey, cbc, rsa15, legacyOAEP bool) *etree.Element {
 	t.Helper()
 	key := make([]byte, 16)
 	_, err := rand.Read(key)
@@ -163,14 +164,19 @@ func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.Publ
 		require.NoError(t, err)
 		ciphertext = append(iv, gcm.Seal(nil, iv, plaintext, nil)...)
 	}
-	wrapped, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, key, nil)
-	require.NoError(t, err)
-	transport := "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
-	if rsa15 {
+	transport := "http://www.w3.org/2009/xmlenc11#rsa-oaep"
+	var wrapped []byte
+	switch {
+	case rsa15:
 		transport = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
 		wrapped, err = rsa.EncryptPKCS1v15(rand.Reader, pub, key)
-		require.NoError(t, err)
+	case legacyOAEP:
+		transport = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
+		wrapped, err = rsa.EncryptOAEP(sha1.New(), rand.Reader, pub, key, nil)
+	default:
+		wrapped, err = rsa.EncryptOAEP(sha256.New(), rand.Reader, pub, key, nil)
 	}
+	require.NoError(t, err)
 	root := etree.NewElement("saml:EncryptedAssertion")
 	root.CreateAttr("xmlns:saml", "urn:oasis:names:tc:SAML:2.0:assertion")
 	data := root.CreateElement("xenc:EncryptedData")
@@ -181,12 +187,10 @@ func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.Publ
 	ek := info.CreateElement("xenc:EncryptedKey")
 	em := ek.CreateElement("xenc:EncryptionMethod")
 	em.CreateAttr("Algorithm", transport)
-	if !rsa15 {
-		digestURI := "http://www.w3.org/2001/04/xmlenc#sha256"
-		if legacyDigest {
-			digestURI = "http://www.w3.org/2000/09/xmldsig#sha256"
-		}
-		em.CreateElement("ds:DigestMethod").CreateAttr("Algorithm", digestURI)
+	if !rsa15 && !legacyOAEP {
+		em.CreateElement("ds:DigestMethod").CreateAttr("Algorithm", "http://www.w3.org/2001/04/xmlenc#sha256")
+		em.CreateAttr("xmlns:xenc11", "http://www.w3.org/2009/xmlenc11#")
+		em.CreateElement("xenc11:MGF").CreateAttr("Algorithm", "http://www.w3.org/2009/xmlenc11#mgf1sha256")
 	}
 	ek.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(wrapped))
 	data.CreateElement("xenc:CipherData").CreateElement("xenc:CipherValue").SetText(base64.StdEncoding.EncodeToString(ciphertext))
