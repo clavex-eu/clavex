@@ -41,12 +41,12 @@ func (r *BrowserSessionRepository) Create(ctx context.Context, orgID, userID uui
 	return err
 }
 
-func (r *BrowserSessionRepository) GetByHash(ctx context.Context, sessionHash string) (*BrowserSession, error) {
+func (r *BrowserSessionRepository) GetByHash(ctx context.Context, orgID uuid.UUID, sessionHash string) (*BrowserSession, error) {
 	s := &BrowserSession{}
 	err := r.pool.QueryRow(ctx, `
 		SELECT id, org_id, user_id, session_hash, user_agent, ip_address, created_at, last_seen_at, expires_at
-		FROM browser_sessions WHERE session_hash = $1
-	`, sessionHash).Scan(&s.ID, &s.OrgID, &s.UserID, &s.SessionHash, &s.UserAgent, &s.IPAddress, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt)
+		FROM browser_sessions WHERE org_id = $1 AND session_hash = $2
+	`, orgID, sessionHash).Scan(&s.ID, &s.OrgID, &s.UserID, &s.SessionHash, &s.UserAgent, &s.IPAddress, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +58,8 @@ func (r *BrowserSessionRepository) Touch(ctx context.Context, id uuid.UUID) erro
 	return err
 }
 
-func (r *BrowserSessionRepository) DeleteByHash(ctx context.Context, sessionHash string) error {
-	_, err := r.pool.Exec(ctx, `DELETE FROM browser_sessions WHERE session_hash = $1`, sessionHash)
+func (r *BrowserSessionRepository) DeleteByHash(ctx context.Context, orgID uuid.UUID, sessionHash string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM browser_sessions WHERE org_id = $1 AND session_hash = $2`, orgID, sessionHash)
 	return err
 }
 

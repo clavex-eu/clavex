@@ -51,17 +51,21 @@ func (h *Handler) Verify(c echo.Context) error {
 	if err != nil || cookie.Value == "" {
 		return c.NoContent(http.StatusUnauthorized)
 	}
-	hash := hashSession(cookie.Value)
-	sess, err := h.sessions.GetByHash(c.Request().Context(), hash)
+	ctx := c.Request().Context()
+	org, err := h.orgs.GetBySlug(ctx, c.Param("org_slug"))
+	if err != nil || org == nil || !org.IsActive {
+		return c.NoContent(http.StatusUnauthorized)
+	}
+	sess, err := h.sessions.GetByHash(ctx, org.ID, hashSession(cookie.Value))
 	if err != nil || sess == nil || sess.ExpiresAt.Before(time.Now()) {
 		clearCookie(c)
 		return c.NoContent(http.StatusUnauthorized)
 	}
-	go h.sessions.Touch(context.Background(), sess.ID) //nolint:errcheck
-	user, err := h.users.GetByID(c.Request().Context(), sess.UserID)
-	if err != nil {
+	user, err := h.users.GetByID(ctx, sess.UserID)
+	if err != nil || user == nil || !user.IsActive || user.OrgID != org.ID {
 		return c.NoContent(http.StatusUnauthorized)
 	}
+	go h.sessions.Touch(context.Background(), sess.ID) //nolint:errcheck
 	c.Response().Header().Set("X-Auth-User-Id", user.ID.String())
 	c.Response().Header().Set("X-Auth-User-Email", user.Email)
 	c.Response().Header().Set("X-Auth-Org-Id", sess.OrgID.String())
@@ -76,7 +80,7 @@ func (h *Handler) Verify(c echo.Context) error {
 func (h *Handler) SignIn(c echo.Context) error {
 	slug := c.Param("org_slug")
 	org, err := h.orgs.GetBySlug(c.Request().Context(), slug)
-	if err != nil {
+	if err != nil || org == nil || !org.IsActive {
 		return echo.NewHTTPError(http.StatusNotFound, "organization not found")
 	}
 	rd := c.QueryParam("rd")
@@ -110,7 +114,7 @@ func (h *Handler) SignIn(c echo.Context) error {
 func (h *Handler) Callback(c echo.Context) error {
 	slug := c.Param("org_slug")
 	org, err := h.orgs.GetBySlug(c.Request().Context(), slug)
-	if err != nil {
+	if err != nil || org == nil || !org.IsActive {
 		return echo.NewHTTPError(http.StatusNotFound, "organization not found")
 	}
 	state := c.QueryParam("state")
@@ -126,6 +130,9 @@ func (h *Handler) Callback(c echo.Context) error {
 	user, err := h.callbackImpl(c, org, code)
 	if err != nil {
 		return err
+	}
+	if user == nil || !user.IsActive || user.OrgID != org.ID {
+		return echo.ErrUnauthorized
 	}
 	raw, err := generateToken()
 	if err != nil {
@@ -175,12 +182,14 @@ func safeRedirect(target, issuerBase, fallback string) string {
 // SignOut clears the session cookie and deletes the session record.
 // GET /:org_slug/auth/sign-out
 func (h *Handler) SignOut(c echo.Context) error {
+	slug := c.Param("org_slug")
 	if cookie, err := c.Cookie(cookieName); err == nil && cookie.Value != "" {
-		hash := hashSession(cookie.Value)
-		_ = h.sessions.DeleteByHash(c.Request().Context(), hash)
+		ctx := c.Request().Context()
+		if org, err := h.orgs.GetBySlug(ctx, slug); err == nil && org != nil {
+			_ = h.sessions.DeleteByHash(ctx, org.ID, hashSession(cookie.Value))
+		}
 	}
 	clearCookie(c)
-	slug := c.Param("org_slug")
 	fallback := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, slug) + "/auth/sign-in"
 	rd := safeRedirect(c.QueryParam("rd"), h.cfg.Auth.IssuerBase, fallback)
 	return c.Redirect(http.StatusFound, rd)
