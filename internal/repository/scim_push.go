@@ -212,7 +212,7 @@ func (r *ScimPushDeliveryRepository) Record(ctx context.Context, p ScimDeliveryP
 
 // ListDeliveries returns the most-recent deliveries for a SCIM push config.
 // limit defaults to 50; max 200.
-func (r *ScimPushDeliveryRepository) ListDeliveries(ctx context.Context, configID uuid.UUID, limit int) ([]*models.ScimPushDelivery, error) {
+func (r *ScimPushDeliveryRepository) ListDeliveries(ctx context.Context, orgID, configID uuid.UUID, limit int) ([]*models.ScimPushDelivery, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -220,13 +220,14 @@ func (r *ScimPushDeliveryRepository) ListDeliveries(ctx context.Context, configI
 		limit = 200
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, config_id, event, subject_id, subject_type,
-		       http_status, error_msg, duration_ms, success, created_at
-		FROM scim_push_deliveries
-		WHERE config_id = $1
-		ORDER BY created_at DESC, id DESC
-		LIMIT $2
-	`, configID, limit)
+		SELECT d.id, d.config_id, d.event, d.subject_id, d.subject_type,
+		       d.http_status, d.error_msg, d.duration_ms, d.success, d.created_at
+		FROM scim_push_deliveries d
+		JOIN scim_push_configs c ON c.id = d.config_id AND c.org_id = $1
+		WHERE d.config_id = $2
+		ORDER BY d.created_at DESC, d.id DESC
+		LIMIT $3
+	`, orgID, configID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -246,14 +247,16 @@ func (r *ScimPushDeliveryRepository) ListDeliveries(ctx context.Context, configI
 	return out, rows.Err()
 }
 
-// GetDelivery fetches a single delivery by ID (for the retry endpoint).
-func (r *ScimPushDeliveryRepository) GetDelivery(ctx context.Context, id int64) (*models.ScimPushDelivery, error) {
+// GetDelivery fetches a delivery for the selected organization and configuration.
+func (r *ScimPushDeliveryRepository) GetDelivery(ctx context.Context, orgID, configID uuid.UUID, id int64) (*models.ScimPushDelivery, error) {
 	d := &models.ScimPushDelivery{}
 	err := r.pool.QueryRow(ctx, `
-		SELECT id, config_id, event, subject_id, subject_type,
-		       http_status, error_msg, duration_ms, success, created_at
-		FROM scim_push_deliveries WHERE id = $1
-	`, id).Scan(
+		SELECT d.id, d.config_id, d.event, d.subject_id, d.subject_type,
+		       d.http_status, d.error_msg, d.duration_ms, d.success, d.created_at
+		FROM scim_push_deliveries d
+		JOIN scim_push_configs c ON c.id = d.config_id AND c.org_id = $1
+		WHERE d.config_id = $2 AND d.id = $3
+	`, orgID, configID, id).Scan(
 		&d.ID, &d.ConfigID, &d.Event, &d.SubjectID, &d.SubjectType,
 		&d.HTTPStatus, &d.ErrorMsg, &d.DurationMS, &d.Success, &d.CreatedAt,
 	)

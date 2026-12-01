@@ -163,6 +163,10 @@ func (h *ScimPushHandler) Delete(c echo.Context) error {
 // ListDeliveries returns the recent delivery log for a SCIM push config.
 // GET /api/v1/organizations/:org_id/scim-push/:id/deliveries?limit=50
 func (h *ScimPushHandler) ListDeliveries(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
 	id, err := uuidParam(c, "id")
 	if err != nil {
 		return err
@@ -173,7 +177,7 @@ func (h *ScimPushHandler) ListDeliveries(c echo.Context) error {
 			limit = v
 		}
 	}
-	deliveries, err := h.deliveryRepo.ListDeliveries(c.Request().Context(), id, limit)
+	deliveries, err := h.deliveryRepo.ListDeliveries(c.Request().Context(), orgID, id, limit)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -189,20 +193,23 @@ func (h *ScimPushHandler) RetryDelivery(c echo.Context) error {
 	if h.pusher == nil {
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "pusher not configured")
 	}
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
+	configID, err := uuidParam(c, "id")
+	if err != nil {
+		return err
+	}
 	didStr := c.Param("did")
 	did, err := strconv.ParseInt(didStr, 10, 64)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid delivery id")
 	}
 	ctx := c.Request().Context()
-	delivery, err := h.deliveryRepo.GetDelivery(ctx, did)
+	delivery, err := h.deliveryRepo.GetDelivery(ctx, orgID, configID, did)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "delivery not found")
-	}
-	// Look up config to get org_id.
-	cfg, err := h.repo.GetByID(ctx, delivery.ConfigID)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "config not found")
 	}
 	if delivery.SubjectID == nil {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "subject no longer available")
@@ -210,9 +217,9 @@ func (h *ScimPushHandler) RetryDelivery(c echo.Context) error {
 	// Replay — push will record a fresh delivery entry.
 	switch delivery.SubjectType {
 	case "user":
-		go h.pusher.PushByUserID(ctx, cfg.OrgID, delivery.Event, *delivery.SubjectID)
+		go h.pusher.PushByUserID(ctx, orgID, delivery.Event, *delivery.SubjectID)
 	case "group":
-		go h.pusher.PushByGroupID(ctx, cfg.OrgID, delivery.Event, *delivery.SubjectID)
+		go h.pusher.PushByGroupID(ctx, orgID, delivery.Event, *delivery.SubjectID)
 	default:
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "unknown subject type")
 	}
