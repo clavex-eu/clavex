@@ -23,9 +23,9 @@ while IFS= read -r cert; do
     removed=$((removed + 1))
   fi
 done < /tmp/clavex-ca-files
-# The immutable reviewed vendor base has 121 certificates, 108 previously
-# admitted and not explicitly retired. Fail the build if package resolution changes this reviewed set.
-if [ "$kept" -ne 108 ] || [ "$removed" -ne 13 ]; then
+# The pinned Nginx 1.30.8 base contains 118 certificates. The approved
+# intersection retains 106 roots, all present in the previous effective bundle.
+if [ "$kept" -ne 106 ] || [ "$removed" -ne 12 ]; then
   echo "unexpected CA material; explicit trust review required" >&2
   exit 1
 fi
