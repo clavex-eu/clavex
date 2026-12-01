@@ -1,3 +1,4 @@
+import FederationCredentials from '@/components/FederationCredentials'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api, { toArr } from '@/lib/api'
@@ -149,6 +150,7 @@ export default function SuperadminSigningKeysPage() {
         (data?.keys ?? []).map(k => <KeyCard key={k.key_kind} entry={k} />)
       )}
       <WalletSigningAdministration />
+      <FederationCredentials />
     </div>
   )
 }

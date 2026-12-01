@@ -987,6 +987,13 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		adminSuperadmin.GET("/signing-keys", srKeyRotH.InstallationStatus)
 		adminSuperadmin.PUT("/signing-keys/:kind", srKeyRotH.InstallationSetPolicy)
 
+		platformFederationKeys := adminSuperadmin.Group("/federation-credentials")
+		platformFederationKeys.GET("", oidcH.ListFederationCredentials)
+		platformFederationKeys.GET("/audit", oidcH.FederationCredentialAudit)
+		platformFederationKeys.POST("", oidcH.CreateFederationCredential)
+		platformFederationKeys.POST("/:credential_id/state", oidcH.TransitionFederationCredential)
+		platformFederationKeys.PUT("/:credential_id/grant", oidcH.SetFederationCredentialGrant)
+
 		// SPID instance config — global, not org-scoped (singleton SP identity + keypair)
 		admin.GET("/spid/instance-config", spidH.GetInstanceConfig)
 		admin.PUT("/spid/instance-config", spidH.UpsertInstanceConfig)
@@ -1383,6 +1390,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		swedenAdmin.POST("/enrollments", oidcH.SwedenEnroll)
 		swedenAdmin.POST("/enrollments/:id/decision", oidcH.SwedenDecide)
 		swedenAdmin.POST("/bindings/:id/revoke", oidcH.SwedenRevoke)
+		swedenAdmin.POST("/credentials/import-mounted", oidcH.SwedenImportCredentials, middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
+		swedenAdmin.POST("/credentials/:operation", oidcH.SwedenRotateCredential, middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
+		swedenAdmin.GET("/credentials/encryption-preview", oidcH.SwedenEncryptionPreview, middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
 
 		// Connector marketplace catalog — lists all available social, SMS, and email connectors.
 		// ?category=social|sms|email narrows to a specific connector type.
@@ -1711,6 +1721,12 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		keyRotation.GET("", keyRotationH.Status)
 		keyRotation.PUT("/:kind", keyRotationH.SetPolicy)
 		keyRotation.POST("/:kind/rotate", keyRotationH.Rotate)
+
+		tenantFederationKeys := orgScoped.Group("/federation-credentials", middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
+		tenantFederationKeys.GET("", oidcH.ListFederationCredentials)
+		tenantFederationKeys.GET("/audit", oidcH.FederationCredentialAudit)
+		tenantFederationKeys.POST("", oidcH.CreateFederationCredential)
+		tenantFederationKeys.POST("/:credential_id/state", oidcH.TransitionFederationCredential)
 
 		// ── Fine-Grained Authorization (OpenFGA ReBAC) ────────────────────────
 		var fgaClient *fga.Client

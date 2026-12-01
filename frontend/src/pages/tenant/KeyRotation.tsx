@@ -1,3 +1,4 @@
+import FederationCredentials from '@/components/FederationCredentials'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -194,6 +195,7 @@ export default function KeyRotationPage() {
             <KeyCard key={entry.key_kind} entry={entry} orgId={orgId!} canManage={data?.can_manage ?? false} />
           ))}
           <SSHCARotationCard orgId={orgId!} />
+          {orgId && <FederationCredentials orgId={orgId} />}
         </>
       )}
     </div>

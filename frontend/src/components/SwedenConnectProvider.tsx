@@ -1,9 +1,10 @@
+import { downloadFederationCertificate, type FederationCredential } from '@/components/FederationCredentials'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import toast from 'react-hot-toast'
 import api, { toArr } from '@/lib/api'
-import { Button, Card } from '@/components/ui'
+import { Button, Card, Input, Select } from '@/components/ui'
 
 interface Configuration {
   entity_id: string
@@ -14,6 +15,10 @@ interface Configuration {
   authn_context: string
   sector: string
   signing_ref: string
+  next_signing_ref?: string
+  next_encryption_ref?: string
+  previous_signing_retire_at?: string
+  previous_encryption_retire_at?: string
   signing_sha256: string
   encryption_ref: string
   encryption_sha256: string
@@ -34,6 +39,7 @@ interface Provider {
   refreshed_at?: string
   configuration: Configuration
   trust_pins?: string[]
+  managed_credentials?: FederationCredential[]
   custody?: Record<string, { purpose: string; sha256: string }>
 }
 
@@ -130,9 +136,35 @@ export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
     },
   })
 
+  const [replacement, setReplacement] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
+  const [overlapHours, setOverlapHours] = useState(1)
+
   if (providerQuery.isError) return <p role="status" className="mb-4 text-sm text-red-700">Sweden Connect configuration is unavailable.</p>
   if (providerQuery.isPending) return <p role="status">Loading Sweden Connect configuration…</p>
   if (!provider || !configuration) return <p role="status">Sweden Connect is not configured for this organization.</p>
+  const managed = configuration.signing_ref.startsWith('managed:') || configuration.encryption_ref.startsWith('managed:')
+  const candidates = (provider.managed_credentials ?? []).filter(item => item.state === 'ready' &&
+    Date.parse(item.not_after) > Date.now() && ['saml-request-signing', 'saml-decryption'].includes(item.purpose) &&
+    ![configuration.signing_ref, configuration.encryption_ref].includes('managed:' + item.id))
+  const selected = candidates.find(item => item.id === replacement)
+  const staged = selected && (selected.purpose === 'saml-request-signing' ? configuration.next_signing_ref : configuration.next_encryption_ref) === 'managed:' + selected.id
+
+  async function encryptionPreview() {
+    try {
+      const { data } = await api.get(root + '/credentials/encryption-preview', { responseType: 'blob' })
+      const url = URL.createObjectURL(data)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'sweden-connect-encryption-candidate.xml'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      toast.error('Staged metadata is unavailable.')
+    }
+  }
+
+
 
   const update = (value: Partial<Configuration>, nextEnabled = enabled) =>
     setDraft({ revision: draft?.revision ?? provider.revision, configuration: { ...configuration, ...value }, enabled: nextEnabled })
@@ -206,18 +238,20 @@ export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
                 </select>
               </label>
               <label className="text-sm">Signing key
-                <select className={input} value={configuration.signing_ref} onChange={(event) => {
+                <select className={input} disabled={managed} value={configuration.signing_ref} onChange={(event) => {
                   const ref = event.target.value
                   update({ signing_ref: ref, signing_sha256: provider.custody?.[ref]?.sha256 })
                 }}>
+                  {managed && <option value={configuration.signing_ref}>{configuration.signing_ref}</option>}
                   {provisioned('signing').map(([ref]) => <option key={ref}>{ref}</option>)}
                 </select>
               </label>
               <label className="text-sm">Encryption key
-                <select className={input} value={configuration.encryption_ref} onChange={(event) => {
+                <select className={input} disabled={managed} value={configuration.encryption_ref} onChange={(event) => {
                   const ref = event.target.value
                   update({ encryption_ref: ref, encryption_sha256: provider.custody?.[ref]?.sha256 })
                 }}>
+                  {managed && <option value={configuration.encryption_ref}>{configuration.encryption_ref}</option>}
                   {provisioned('encryption').map(([ref]) => <option key={ref}>{ref}</option>)}
                 </select>
               </label>
@@ -241,6 +275,52 @@ export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
             </div>
             <p className="mt-2 text-sm text-gray-600">Metadata revision {provider.metadata_revision} · Last updated {provider.refreshed_at ? new Date(provider.refreshed_at).toLocaleString() : 'unknown'}</p>
           </details>
+          <section className="mt-5 space-y-3 border-t border-gray-200 pt-4">
+            <h3 className="font-medium">Federation credential references</h3>
+            <p className="text-xs text-gray-600">Provider ID {provider.id}</p>
+            {!managed && <Button variant="secondary" disabled={busy} onClick={() => {
+              if (window.confirm('Import the mounted credentials and preserve both registered certificates?')) {
+                operation.mutate({ path: '/credentials/import-mounted', body: { expected_revision: provider.revision } })
+              }
+            }}>Import existing mounted credentials</Button>}
+            <dl className="grid gap-2 break-all text-xs md:grid-cols-2">
+              <div><dt className="font-medium">Staged signing</dt><dd>{configuration.next_signing_ref || 'None'}</dd></div>
+              <div><dt className="font-medium">Staged decryption</dt><dd>{configuration.next_encryption_ref || 'None'}</dd></div>
+              {configuration.previous_signing_retire_at && Date.parse(configuration.previous_signing_retire_at) > Date.now() &&
+                <div><dt>Signing overlap ends</dt><dd>{new Date(configuration.previous_signing_retire_at).toLocaleString()}</dd></div>}
+              {configuration.previous_encryption_retire_at && Date.parse(configuration.previous_encryption_retire_at) > Date.now() &&
+                <div><dt>Decryption overlap ends</dt><dd>{new Date(configuration.previous_encryption_retire_at).toLocaleString()}</dd></div>}
+            </dl>
+            <Select label="Replacement credential" aria-label="Replacement credential" value={replacement}
+              onChange={event => { setReplacement(event.target.value); setConfirmed(false) }}>
+              <option value="">Select an authorized credential</option>
+              {candidates.map(item => <option key={item.id} value={item.id}>{item.purpose} · {item.certificate_sha256.slice(0, 20)}</option>)}
+            </Select>
+            {selected && <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" type="button" onClick={() => downloadFederationCertificate(selected)}>Inspect public certificate</Button>
+              {!staged && <Button disabled={busy} onClick={() => operation.mutate({ path: '/credentials/stage', body: {
+                expected_revision: provider.revision, credential_id: selected.id, purpose: selected.purpose,
+              } })}>Stage replacement</Button>}
+              {staged && selected.purpose === 'saml-decryption' && <Button variant="secondary" onClick={() => void encryptionPreview()}>Download candidate metadata</Button>}
+            </div>}
+            {staged && selected && <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed}
+                onChange={event => setConfirmed(event.target.checked)} /> The federation has accepted the replacement certificate</label>
+              <Input label="Retain previous credential for hours (0–168)" type="number" min={0} max={168} step={1} value={overlapHours}
+                onChange={event => setOverlapHours(Number(event.target.value))} />
+              <Button disabled={busy || !confirmed || !Number.isInteger(overlapHours) || overlapHours < 0 || overlapHours > 168}
+                onClick={() => {
+                  if (window.confirm('Activate the accepted replacement credential?')) {
+                    operation.mutate({ path: '/credentials/activate', body: {
+                      expected_revision: provider.revision, credential_id: selected.id, purpose: selected.purpose,
+                      federation_accepted: true, overlap_seconds: overlapHours * 3600,
+                    } })
+                    setConfirmed(false)
+                  }
+                }}>Activate replacement</Button>
+            </div>}
+          </section>
+
 
           <section className="mt-5 border-t border-gray-200 pt-4">
             <h3 className="mb-2 font-medium">Identity enrollment</h3>

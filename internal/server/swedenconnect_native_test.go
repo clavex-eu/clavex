@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+	clavexcrypto "github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/handler"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -38,6 +39,7 @@ import (
 	"github.com/crewjam/saml/xmlenc"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	dsig "github.com/russellhaering/goxmldsig"
@@ -113,7 +115,7 @@ func TestSwedenConnectNative(t *testing.T) {
 	var version int
 	var dirty bool
 	require.NoError(t, pool.QueryRow(ctx, "SELECT version,dirty FROM public.schema_migrations").Scan(&version, &dirty))
-	require.Equal(t, 200, version)
+	require.Equal(t, 201, version)
 	require.False(t, dirty)
 	org, err := repository.NewOrgRepository(pool).Create(ctx, "Synthetic Sweden application", "sweden-"+strings.ToLower(rand.Text()[:12]), nil)
 	require.NoError(t, err)
@@ -160,9 +162,10 @@ func TestSwedenConnectNative(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(swedenFile, data, 0600))
 	adminSecret := rand.Text() + rand.Text()
+	kek := sha256.Sum256([]byte(rand.Text()))
 	cfg := map[string]any{"http": map[string]any{"addr": addr, "base_domain": "127.0.0.1", "tls_cert_file": web.certPath, "tls_key_file": web.keyPath},
 		"database": map[string]any{"mode": "external", "dsn": dsn}, "redis": map[string]any{"addr": cache},
-		"auth":            map[string]any{"admin_secret": adminSecret, "signing_key_file": op.keyPath, "issuer_base": base},
+		"auth":            map[string]any{"admin_secret": adminSecret, "key_encryption_key": base64.RawURLEncoding.EncodeToString(kek[:]), "signing_key_file": op.keyPath, "issuer_base": base},
 		"usage_reporting": map[string]any{"enabled": false}, "shield": map[string]any{"threat_feed": map[string]any{"enabled": false}}}
 	data, err = json.Marshal(cfg)
 	require.NoError(t, err)
@@ -224,6 +227,8 @@ func TestSwedenConnectNative(t *testing.T) {
 	redirect, err := res.Location()
 	require.NoError(t, err)
 	require.Equal(t, "synthetic-idp.example.test", redirect.Host)
+	responseEncryptionKey := previous.key
+	requestVerificationKey := &sign.key.PublicKey
 	makeNamedForm := func(t *testing.T, redirect *url.URL, name string) url.Values {
 		t.Helper()
 		require.Equal(t, "synthetic-idp.example.test", redirect.Host)
@@ -233,7 +238,7 @@ func TestSwedenConnectNative(t *testing.T) {
 		digest := sha256.Sum256([]byte(signed))
 		sig, err := base64.StdEncoding.DecodeString(query.Get("Signature"))
 		require.NoError(t, err)
-		require.NoError(t, rsa.VerifyPKCS1v15(&sign.key.PublicKey, crypto.SHA256, digest[:], sig))
+		require.NoError(t, rsa.VerifyPKCS1v15(requestVerificationKey, crypto.SHA256, digest[:], sig))
 		wire, err := base64.StdEncoding.DecodeString(query.Get("SAMLRequest"))
 		require.NoError(t, err)
 		decompress := flate.NewReader(strings.NewReader(string(wire)))
@@ -259,7 +264,7 @@ func TestSwedenConnectNative(t *testing.T) {
 		encrypted, err := xmlenc.AES128CBC.Encrypt(secret, raw, nil)
 		require.NoError(t, err)
 		encrypted.CreateAttr("Type", "http://www.w3.org/2001/04/xmlenc#Element")
-		wrapped, err := rsa.EncryptOAEP(crypto.SHA1.New(), rand.Reader, &previous.key.PublicKey, secret, nil)
+		wrapped, err := rsa.EncryptOAEP(crypto.SHA1.New(), rand.Reader, &responseEncryptionKey.PublicKey, secret, nil)
 		require.NoError(t, err)
 		ki := encrypted.CreateElement("ds:KeyInfo")
 		ki.CreateAttr("xmlns:ds", "http://www.w3.org/2000/09/xmldsig#")
@@ -791,6 +796,195 @@ func TestSwedenConnectNative(t *testing.T) {
 		var auditCount int
 		require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_logs WHERE org_id=$1 AND action LIKE 'federation.%'", org.ID).Scan(&auditCount))
 		require.GreaterOrEqual(t, auditCount, 9)
+
+		t.Run("managed custody rotation and restart", func(t *testing.T) {
+			// Restore the signed fixture trust and end legacy key overlap before
+			// moving the two exact current keys into managed custody.
+			restoreDoc := etree.NewDocument()
+			require.NoError(t, restoreDoc.ReadFromBytes(oldFeed))
+			restoreRoot := restoreDoc.Root()
+			restoreSignature := restoreRoot.FindElement("./Signature")
+			require.NotNil(t, restoreSignature)
+			restoreRoot.RemoveChild(restoreSignature)
+			restoreRoot.CreateAttr("validUntil", time.Now().Add(18*time.Minute).UTC().Format(time.RFC3339))
+			require.NoError(t, os.WriteFile(feed, anchor.signed(t, restoreRoot), 0600))
+			fields := admin(client, "GET", "/config", nil, 200)
+			config := fields["configuration"].(map[string]any)
+			delete(config, "next_signing_ref")
+			delete(config, "previous_encryption_ref")
+			delete(config, "previous_encryption_retire_at")
+			fields = admin(client, "PUT", "/config", map[string]any{"expected_revision": fields["revision"], "enabled": true, "configuration": config}, 200)
+			fields = admin(&otherClient, "POST", "/credentials/import-mounted", map[string]any{"expected_revision": fields["revision"]}, 200)
+			after := fields["configuration"].(map[string]any)
+			require.Equal(t, config["signing_sha256"], after["signing_sha256"])
+			require.Equal(t, config["encryption_sha256"], after["encryption_sha256"])
+			require.Equal(t, config["entity_id"], after["entity_id"])
+			require.Equal(t, config["acs"], after["acs"])
+			signingID := strings.TrimPrefix(after["signing_ref"].(string), "managed:")
+			encryptionID := strings.TrimPrefix(after["encryption_ref"].(string), "managed:")
+			var stored []byte
+			require.NoError(t, pool.QueryRow(ctx, "SELECT key_enc FROM signing_keys WHERE id=$1", signingID).Scan(&stored))
+			clearDER, err := x509.MarshalPKCS8PrivateKey(sign.key)
+			require.NoError(t, err)
+			require.False(t, bytes.Equal(clearDER, stored))
+			require.NotContains(t, string(stored), string(clearDER))
+			clear(clearDER)
+			responseEncryptionKey = enc.key
+			redeem(t, callback(t, &otherClient, start(t, client, startURL), "synthetic-pseudonym", 302), 200)
+
+			// Restart a replica with the bootstrap-only file. Missing PEM
+			// paths must not be consulted after the migrated references exist.
+			require.NoError(t, replicaCommand.Process.Kill())
+			_ = replicaCommand.Wait()
+			integration.ManagedCredentialsOnly = true
+			integration.SigningKeyFile, integration.EncryptionKeyFile = "/nonexistent-sign", "/nonexistent-enc"
+			raw, err := json.Marshal(integration)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(swedenFile, raw, 0600))
+			replicaCommand = newReplica()
+			require.Eventually(t, func() bool {
+				r, err := otherClient.Get(entity)
+				if err != nil {
+					return false
+				}
+				r.Body.Close()
+				return r.StatusCode == 200
+			}, 10*time.Second, 150*time.Millisecond)
+
+			// A tenant key administrator generates a signing version through
+			// the actual HTTP API. The repo's custody API additionally imports
+			// a known encryption key to exercise both sides of the overlap.
+			tenantRoot := base + "/api/v1/organizations/" + org.ID.String() + "/federation-credentials"
+			platformRoot := base + "/api/v1/superadmin/federation-credentials"
+			superadmin, err := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.Claims{OrgID: org.ID.String(), IsAdmin: true, IsSuperAdmin: true, RegisteredClaims: jwt.RegisteredClaims{
+				Subject: administrator.ID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+			}}).SignedString([]byte(adminSecret))
+			require.NoError(t, err)
+			keyActionAt := func(root, actor, method, path string, body any, want int) map[string]any {
+				raw, err := json.Marshal(body)
+				require.NoError(t, err)
+				req, err := http.NewRequest(method, root+path, bytes.NewReader(raw))
+				require.NoError(t, err)
+				req.Header.Set("Authorization", "Bearer "+actor)
+				req.Header.Set("Content-Type", "application/json")
+				res, err := otherClient.Do(req)
+				require.NoError(t, err)
+				defer res.Body.Close()
+				require.Equal(t, want, res.StatusCode)
+				var result map[string]any
+				if want == 201 {
+					require.NoError(t, json.NewDecoder(res.Body).Decode(&result))
+				}
+				return result
+			}
+			keyAction := func(method, path string, body any, want int) map[string]any {
+				return keyActionAt(tenantRoot, auth(org.ID.String()), method, path, body, want)
+			}
+			keyActionAt(platformRoot, auth(org.ID.String()), "POST", "", map[string]any{"purpose": "saml-request-signing"}, 403)
+			crossTenantRoot := base + "/api/v1/organizations/" + uuid.NewString() + "/federation-credentials"
+			keyActionAt(crossTenantRoot, auth(org.ID.String()), "GET", "", nil, 403)
+			generated := keyAction("POST", "", map[string]any{"purpose": "saml-request-signing"}, 201)
+			shared := keyActionAt(platformRoot, superadmin, "POST", "", map[string]any{"purpose": "saml-request-signing"}, 201)
+			r := repository.NewSigningKeyRepository(pool)
+			providerID := uuid.MustParse(fields["id"].(string))
+			sharedID := uuid.MustParse(shared["id"].(string))
+			_, err = r.ResolveFederationCredential(ctx, org.ID, providerID, sharedID, repository.SAMLRequestSigning)
+			require.ErrorIs(t, err, pgx.ErrNoRows)
+			keyActionAt(platformRoot, superadmin, "PUT", "/"+sharedID.String()+"/grant", map[string]any{"provider_id": providerID, "allowed": true}, 204)
+			_, err = r.ResolveFederationCredential(ctx, org.ID, providerID, sharedID, repository.SAMLRequestSigning)
+			require.NoError(t, err)
+			_, err = r.ResolveFederationCredential(ctx, uuid.New(), providerID, sharedID, repository.SAMLRequestSigning)
+			require.ErrorIs(t, err, pgx.ErrNoRows)
+			keyActionAt(platformRoot, superadmin, "PUT", "/"+sharedID.String()+"/grant", map[string]any{"provider_id": providerID, "allowed": false}, 204)
+			_, err = r.ResolveFederationCredential(ctx, org.ID, providerID, sharedID, repository.SAMLRequestSigning)
+			require.ErrorIs(t, err, pgx.ErrNoRows)
+			fields = admin(client, "GET", "/config", nil, 200)
+			require.NotContains(t, generated, "encrypted_pkcs8")
+			require.NotContains(t, generated, "key_enc")
+			replacement := newSwedenTestKey(t, dir, "managed-future-enc", x509.KeyUsageKeyEncipherment, false)
+			envelope := clavexcrypto.NewEncryptorFromKey(kek)
+			newDER, err := x509.MarshalPKCS8PrivateKey(replacement.key)
+			require.NoError(t, err)
+			wrapped, err := envelope.EncryptBytes(newDER)
+			clear(newDER)
+			require.NoError(t, err)
+			next := keyAction("POST", "", map[string]any{"purpose": "saml-decryption", "certificate_der": replacement.der, "encrypted_pkcs8": wrapped}, 201)
+			require.Equal(t, "imported", next["source"])
+
+			signReq := map[string]any{"expected_revision": fields["revision"], "purpose": "saml-request-signing", "credential_id": generated["id"]}
+			fields = admin(client, "POST", "/credentials/stage", signReq, 200)
+			meta, err := otherClient.Get(entity)
+			require.NoError(t, err)
+			xml, err := io.ReadAll(meta.Body)
+			meta.Body.Close()
+			require.NoError(t, err)
+			require.Contains(t, string(xml), generated["certificate_der"].(string))
+			require.Contains(t, string(xml), base64.StdEncoding.EncodeToString(sign.der))
+			signReq["expected_revision"] = fields["revision"]
+			admin(client, "POST", "/credentials/activate", signReq, 409)
+
+			encReq := map[string]any{"expected_revision": fields["revision"], "purpose": "saml-decryption", "credential_id": generated["id"]}
+			admin(client, "POST", "/credentials/stage", encReq, 409)
+			encReq["credential_id"] = next["id"]
+			fields = admin(client, "POST", "/credentials/stage", encReq, 200)
+			oldRequest := start(t, client, startURL)
+			encReq["expected_revision"], encReq["overlap_seconds"], encReq["federation_accepted"] = fields["revision"], 3600, true
+			fields = admin(client, "POST", "/credentials/activate", encReq, 200)
+			redeem(t, callback(t, &otherClient, oldRequest, "synthetic-pseudonym", 302), 200)
+
+			// Order a real redemption on B after a concurrent emergency
+			// revocation in PostgreSQL. Revoke under the credential lock
+			// without an epoch bump to prove the key fence independently.
+			issued := callback(t, &otherClient, start(t, client, startURL), "synthetic-pseudonym", 302)
+			tx, err := pool.Begin(ctx)
+			require.NoError(t, err)
+			defer tx.Rollback(context.Background())
+			_, err = tx.Exec(ctx, "UPDATE signing_keys SET federation_state='revoked' WHERE id=$1", encryptionID)
+			require.NoError(t, err)
+			redirect, err := issued.Location()
+			require.NoError(t, err)
+			token.Set("code", redirect.Query().Get("code"))
+			done := make(chan int, 1)
+			go func() {
+				r, err := otherClient.PostForm(base+"/"+org.Slug+"/token", token)
+				if err != nil {
+					done <- 0
+					return
+				}
+				r.Body.Close()
+				done <- r.StatusCode
+			}()
+			select {
+			case <-done:
+				t.Fatal("token decision completed before revocation committed")
+			case <-time.After(100 * time.Millisecond):
+			}
+			require.NoError(t, tx.Commit(ctx))
+			select {
+			case status := <-done:
+				require.Equal(t, 400, status)
+			case <-time.After(5 * time.Second):
+				t.Fatal("redemption did not complete")
+			}
+			callback(t, &otherClient, start(t, client, startURL), "synthetic-pseudonym", 400)
+			responseEncryptionKey = replacement.key
+			redeem(t, callback(t, &otherClient, start(t, client, startURL), "synthetic-pseudonym", 302), 200)
+			oldSignedRequest := start(t, client, startURL)
+			signReq["expected_revision"], signReq["overlap_seconds"], signReq["federation_accepted"] = fields["revision"], 3600, true
+			fields = admin(client, "POST", "/credentials/activate", signReq, 200)
+			redeem(t, callback(t, &otherClient, oldSignedRequest, "synthetic-pseudonym", 302), 200)
+			publicDER, err := base64.StdEncoding.DecodeString(generated["certificate_der"].(string))
+			require.NoError(t, err)
+			publicCert, err := x509.ParseCertificate(publicDER)
+			require.NoError(t, err)
+			requestVerificationKey = publicCert.PublicKey.(*rsa.PublicKey)
+			redeem(t, callback(t, &otherClient, start(t, client, startURL), "synthetic-pseudonym", 302), 200)
+			keyAction("POST", "/"+next["id"].(string)+"/state", map[string]any{"state": "revoked"}, 204)
+			meta, err = otherClient.Get(entity)
+			require.NoError(t, err)
+			meta.Body.Close()
+			require.Equal(t, 503, meta.StatusCode)
+		})
 	})
 
 }

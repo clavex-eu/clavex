@@ -120,22 +120,22 @@ func lockFederatedBinding(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, c
 	if err := LockFederationProvider(ctx, tx, org, p.ProviderID, client, p.SecurityEpoch); err != nil {
 		return err
 	}
+	if err := LockFederationIssuanceKeys(ctx, tx, org, p.ProviderID, p.SigningFingerprint, p.EncryptionFingerprint); err != nil {
+		return err
+	}
 	var ok bool
 	err := tx.QueryRow(ctx, `
 	SELECT COALESCE(b.revoked_at IS NULL
-	AND p.configuration->>'signing_sha256'=$5
-	AND (p.configuration->>'encryption_sha256'=$6 OR
-		 p.previous_encryption_fingerprint=$6 AND p.previous_encryption_until>clock_timestamp())
-	AND $7=ANY(p.idp_signers) AND ($8='' OR $8=ANY(p.idp_signers))
+	AND $5=ANY(p.idp_signers) AND ($6='' OR $6=ANY(p.idp_signers))
 	AND EXISTS (SELECT 1 FROM users u JOIN organizations o ON o.id=u.org_id
 		WHERE u.id=b.user_id AND u.org_id=b.org_id AND u.is_active AND o.is_active
 		AND NOT u.mfa_required AND NOT o.mfa_required AND COALESCE(cardinality(u.required_actions),0)=0
 		AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id))
 	AND EXISTS (SELECT 1 FROM oidc_clients c WHERE c.client_id=p.client_id AND c.org_id=p.org_id
-		AND c.created_at=$9 AND c.is_active AND c.require_pkce AND NOT c.mfa_required),false)
+		AND c.created_at=$7 AND c.is_active AND c.require_pkce AND NOT c.mfa_required),false)
 	FROM federated_identity_bindings b JOIN federation_providers p ON p.id=b.provider_id AND p.org_id=b.org_id
 	WHERE b.id=$1 AND b.org_id=$2 AND b.provider_id=$3 AND b.user_id=$4 FOR UPDATE OF b
-	`, p.BindingID, org, p.ProviderID, user, p.SigningFingerprint, p.EncryptionFingerprint, p.IdPSigningFingerprint, p.IdPAssertionFingerprint, p.ClientCreatedAt).Scan(&ok)
+	`, p.BindingID, org, p.ProviderID, user, p.IdPSigningFingerprint, p.IdPAssertionFingerprint, p.ClientCreatedAt).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !ok {
 		return ErrFederationAuthority
 	}

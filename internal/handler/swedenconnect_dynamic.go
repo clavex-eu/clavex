@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/clavex-eu/clavex/internal/federation"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/safehttp"
@@ -44,6 +45,11 @@ type swedenProviderConfig struct {
 	SigningFingerprint         string    `json:"signing_sha256"`
 	EncryptionFingerprint      string    `json:"encryption_sha256"`
 	PreviousEncryptionRetireAt time.Time `json:"previous_encryption_retire_at,omitempty"`
+
+	NextEncryptionRef          string    `json:"next_encryption_ref,omitempty"`
+	PreviousSigningRef         string    `json:"previous_signing_ref,omitempty"`
+	PreviousSigningFingerprint string    `json:"previous_signing_sha256,omitempty"`
+	PreviousSigningRetireAt    time.Time `json:"previous_signing_retire_at,omitempty"`
 
 	PreviousEncryptionRef string                   `json:"previous_encryption_ref,omitempty"`
 	NextSigningRef        string                   `json:"next_signing_ref,omitempty"`
@@ -82,7 +88,11 @@ func (h *OIDCHandler) legacySwedenProvider() (swedenProviderConfig, error) {
 	return p, nil
 }
 
-func (h *OIDCHandler) swedenCandidate(org uuid.UUID, client string, cfg swedenProviderConfig, feed []byte) (*swedenConnectRuntime, error) {
+func (h *OIDCHandler) swedenCandidate(ctx context.Context, org, provider uuid.UUID, client string, cfg swedenProviderConfig, feed []byte, runtime bool) (*swedenConnectRuntime, error) {
+	return h.swedenCandidateWithTrust(ctx, org, provider, client, cfg, feed, runtime, nil)
+}
+
+func (h *OIDCHandler) swedenCandidateWithTrust(ctx context.Context, org, provider uuid.UUID, client string, cfg swedenProviderConfig, feed []byte, runtime bool, cachedTrust *swedenconnect.IdPTrust) (*swedenConnectRuntime, error) {
 	legacy := h.swedenConnect
 	if legacy == nil || org.String() != legacy.config.TenantID || client != legacy.config.ClientID {
 		return nil, errors.New("Sweden Connect custody is unavailable for this tenant and client")
@@ -103,59 +113,71 @@ func (h *OIDCHandler) swedenCandidate(org uuid.UUID, client string, cfg swedenPr
 	default:
 		return nil, errors.New("unsupported authentication context")
 	}
-	sign, signOK := legacy.custody[cfg.SigningRef]
-	enc, encOK := legacy.custody[cfg.EncryptionRef]
-	if !signOK || !encOK || sign.purpose != "signing" || enc.purpose != "encryption" ||
-		cfg.SigningFingerprint != certFingerprint(sign.cert.Raw) || cfg.EncryptionFingerprint != certFingerprint(enc.cert.Raw) {
-		return nil, errors.New("credential reference or certificate fingerprint mismatch")
+
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	sign, err := h.swedenKey(ctx, org, provider, cfg.SigningRef, repository.SAMLRequestSigning)
+	if err != nil {
+		return nil, err
+	}
+	enc, err := h.swedenKey(ctx, org, provider, cfg.EncryptionRef, repository.SAMLDecryption)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.SigningFingerprint != certFingerprint(sign.cert.Raw) || cfg.EncryptionFingerprint != certFingerprint(enc.cert.Raw) {
+		return nil, errors.New("credential certificate fingerprint mismatch")
 	}
 	sp := legacy.sp
 	sp.SigningKey, sp.SigningCertificate = sign.key, sign.cert
 	sp.EncryptionKey, sp.EncryptionCertificate = enc.key, enc.cert
 	sp.EntityCategories = []string{cfg.Sector}
 	sp.WantAssertionsSigned = cfg.WantAssertionsSigned
-	switch cfg.NextSigningRef {
-	case "":
-		sp.NextSigningCertificate = nil
-	case "sweden-connect:next-signing":
-		if sp.NextSigningCertificate == nil {
-			return nil, errors.New("staged signing certificate is unavailable")
+	sp.NextSigningCertificate = nil
+	if cfg.NextSigningRef != "" {
+		next, err := h.swedenKey(ctx, org, provider, cfg.NextSigningRef, repository.SAMLRequestSigning)
+		if err != nil && (!runtime || !errors.Is(err, pgx.ErrNoRows)) {
+			return nil, err
 		}
-	default:
-		next, ok := legacy.custody[cfg.NextSigningRef]
-		if !ok || next.purpose != "signing" {
-			return nil, errors.New("invalid staged signing reference")
+		if err == nil {
+			sp.NextSigningCertificate = next.cert
 		}
-		sp.NextSigningCertificate = next.cert
 	}
-	switch cfg.PreviousEncryptionRef {
-	case "":
-		sp.PreviousEncryptionKey, sp.PreviousEncryptionCertificate = nil, nil
-		sp.PreviousEncryptionRetireAt = time.Time{}
-	case "sweden-connect:previous-encryption":
-		if sp.PreviousEncryptionKey == nil || cfg.PreviousEncryptionRetireAt.After(legacy.sp.PreviousEncryptionRetireAt) {
-			return nil, errors.New("invalid retained encryption reference")
+	if cfg.NextEncryptionRef != "" && !runtime {
+		if _, err := h.swedenKey(ctx, org, provider, cfg.NextEncryptionRef, repository.SAMLDecryption); err != nil {
+			return nil, err
 		}
-		sp.PreviousEncryptionRetireAt = cfg.PreviousEncryptionRetireAt
-	default:
-		previous, ok := legacy.custody[cfg.PreviousEncryptionRef]
-		if !ok || previous.purpose != "encryption" || cfg.PreviousEncryptionRetireAt.IsZero() {
-			return nil, errors.New("invalid retained encryption reference")
+	}
+	sp.PreviousEncryptionKey, sp.PreviousEncryptionCertificate = nil, nil
+	sp.PreviousEncryptionRetireAt = time.Time{}
+	if cfg.PreviousEncryptionRef == "sweden-connect:previous-encryption" && cfg.PreviousEncryptionRetireAt.After(legacy.sp.PreviousEncryptionRetireAt) {
+		return nil, errors.New("invalid mounted overlap deadline")
+	}
+	if cfg.PreviousEncryptionRef != "" && time.Now().Before(cfg.PreviousEncryptionRetireAt) {
+		previous, err := h.swedenKey(ctx, org, provider, cfg.PreviousEncryptionRef, repository.SAMLDecryption)
+		if err != nil && (!runtime || !errors.Is(err, pgx.ErrNoRows)) {
+			return nil, err
 		}
-		sp.PreviousEncryptionKey, sp.PreviousEncryptionCertificate = previous.key, previous.cert
-		sp.PreviousEncryptionRetireAt = cfg.PreviousEncryptionRetireAt
+		if err == nil {
+			sp.PreviousEncryptionKey, sp.PreviousEncryptionCertificate = previous.key, previous.cert
+			sp.PreviousEncryptionRetireAt = cfg.PreviousEncryptionRetireAt
+		}
 	}
 
 	r := &swedenConnectRuntime{
-		origin: legacy.origin, sp: sp, anchor: legacy.anchors[cfg.TrustPin],
+		origin: legacy.origin, sp: sp, managedCredentials: cfg.hasManagedKeys(), anchor: legacy.anchors[cfg.TrustPin],
 		config: SwedenConnectConfig{TenantID: org.String(), ClientID: client, EntityID: cfg.EntityID, IdP: cfg.Issuer, AuthnContext: cfg.AuthnContext, UI: &cfg.UI},
 	}
-	trust, err := swedenconnect.VerifyFeed(feed, r.anchor, cfg.Issuer, time.Now())
-	if err != nil {
-		return nil, errors.New("Sweden Connect metadata verification failed")
+	if cachedTrust != nil {
+		r.cached = *cachedTrust
+	} else {
+		trust, err := swedenconnect.VerifyFeed(feed, r.anchor, cfg.Issuer, time.Now())
+		if err != nil {
+			return nil, errors.New("Sweden Connect metadata verification failed")
+		}
+		r.cached = trust
 	}
-	r.cached = trust
-	if _, err = sp.Metadata(cfg.UI, time.Now().Add(24*time.Hour)); err != nil {
+
+	if _, err = sp.Metadata(cfg.UI, swedenMetadataUntil(sp, 24*time.Hour)); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -188,12 +210,17 @@ func (h *OIDCHandler) resolveSweden(ctx context.Context) (*swedenConnectRuntime,
 	if !time.Now().Before(p.ValidUntil) || !h.validDigestKey(p) {
 		return nil, repository.ErrFederationAuthority
 	}
-	h.swedenDynamicMu.Lock()
-	defer h.swedenDynamicMu.Unlock()
-	if r := h.swedenDynamic; r != nil && r.provider.ID == p.ID && r.provider.Revision == p.Revision &&
-		r.provider.MetadataRevision == p.MetadataRevision && bytes.Equal(r.provider.MetadataDigest, p.MetadataDigest) {
-		return r, nil
+	var cachedTrust *swedenconnect.IdPTrust
+	if cached != nil && cached.provider.ID == p.ID && cached.provider.Revision == p.Revision &&
+		cached.provider.MetadataRevision == p.MetadataRevision && bytes.Equal(cached.provider.MetadataDigest, p.MetadataDigest) {
+		if !cached.managedCredentials {
+			return cached, nil
+		}
+		if time.Now().Before(cached.cached.ValidUntil) && time.Now().Before(cached.anchor.NotAfter) {
+			cachedTrust = &cached.cached
+		}
 	}
+
 	digest := sha256.Sum256(p.Metadata)
 	if !bytes.Equal(digest[:], p.MetadataDigest) {
 		return nil, repository.ErrFederationAuthority
@@ -202,12 +229,14 @@ func (h *OIDCHandler) resolveSweden(ctx context.Context) (*swedenConnectRuntime,
 	if err := json.Unmarshal(p.Configuration, &cfg); err != nil {
 		return nil, err
 	}
-	r, err := h.swedenCandidate(p.OrgID, p.ClientID, cfg, p.Metadata)
+	r, err := h.swedenCandidateWithTrust(ctx, p.OrgID, p.ID, p.ClientID, cfg, p.Metadata, true, cachedTrust)
 	if err != nil {
 		return nil, err
 	}
 	r.provider = p
-	if h.swedenDynamic == nil || h.swedenDynamic.provider.Revision < p.Revision {
+	h.swedenDynamicMu.Lock()
+	defer h.swedenDynamicMu.Unlock()
+	if h.swedenDynamic == nil || h.swedenDynamic.provider.Revision <= p.Revision {
 		h.swedenDynamic = r
 	}
 	return r, nil
@@ -378,4 +407,57 @@ func (h *OIDCHandler) swedenFeed(ctx context.Context, source string) ([]byte, er
 		return nil, errors.New("invalid metadata feed size")
 	}
 	return data, nil
+}
+
+func (cfg swedenProviderConfig) hasManagedKeys() bool {
+	for _, ref := range []string{cfg.SigningRef, cfg.EncryptionRef, cfg.NextSigningRef, cfg.NextEncryptionRef, cfg.PreviousSigningRef, cfg.PreviousEncryptionRef} {
+		if _, ok := repository.ManagedCredentialID(ref); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *OIDCHandler) swedenKey(ctx context.Context, org, provider uuid.UUID, ref string, purpose repository.FederationKeyPurpose) (swedenProvisionedKey, error) {
+	kind := "signing"
+	if purpose == repository.SAMLDecryption {
+		kind = "encryption"
+	}
+	if id, ok := repository.ManagedCredentialID(ref); ok {
+		c, err := repository.NewSigningKeyRepository(h.pool).ResolveFederationCredential(ctx, org, provider, id, purpose)
+		if err != nil {
+			return swedenProvisionedKey{}, err
+		}
+		enc, err := federation.CredentialEncryptor(h.cfg.Auth.KeyEncryptionKey)
+		if err != nil {
+			return swedenProvisionedKey{}, err
+		}
+		key, cert, err := federation.OpenCredential(enc, c)
+		return swedenProvisionedKey{kind, key, cert}, err
+	}
+	legacy := h.swedenConnect
+	var result swedenProvisionedKey
+	switch ref {
+	case "sweden-connect:next-signing":
+		result = swedenProvisionedKey{"signing", nil, legacy.sp.NextSigningCertificate}
+	case "sweden-connect:previous-encryption":
+		result = swedenProvisionedKey{"encryption", legacy.sp.PreviousEncryptionKey, legacy.sp.PreviousEncryptionCertificate}
+	default:
+		result = legacy.custody[ref]
+	}
+	if result.purpose != kind || result.cert == nil {
+		return swedenProvisionedKey{}, errors.New("unknown or wrong-purpose federation credential")
+	}
+	return result, nil
+}
+
+// Presence of a managed reference makes changes to the credential slots go
+// through the dedicated rotation endpoint, including rejection of PEM fallback.
+func (a swedenProviderConfig) sameCredentialSlots(b swedenProviderConfig) bool {
+	return a.SigningRef == b.SigningRef && a.EncryptionRef == b.EncryptionRef &&
+		a.SigningFingerprint == b.SigningFingerprint && a.EncryptionFingerprint == b.EncryptionFingerprint &&
+		a.NextSigningRef == b.NextSigningRef && a.NextEncryptionRef == b.NextEncryptionRef &&
+		a.PreviousSigningRef == b.PreviousSigningRef && a.PreviousSigningFingerprint == b.PreviousSigningFingerprint &&
+		a.PreviousSigningRetireAt.Equal(b.PreviousSigningRetireAt) &&
+		a.PreviousEncryptionRef == b.PreviousEncryptionRef && a.PreviousEncryptionRetireAt.Equal(b.PreviousEncryptionRetireAt)
 }

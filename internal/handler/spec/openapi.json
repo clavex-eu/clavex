@@ -33117,6 +33117,865 @@
           }
         }
       }
+    },
+    "/api/v1/organizations/{org_id}/federation-credentials": {
+      "get": {
+        "summary": "List public federation credentials and reference status",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "org_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "purpose": {
+                        "type": "string",
+                        "enum": [
+                          "saml-request-signing",
+                          "saml-assertion-signing",
+                          "saml-decryption",
+                          "saml-metadata-signing"
+                        ]
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "certificate_der": {
+                        "type": "string",
+                        "format": "byte"
+                      },
+                      "certificate_sha256": {
+                        "type": "string"
+                      },
+                      "not_before": {
+                        "type": "string"
+                      },
+                      "not_after": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Generate a federation credential or import an encrypted PKCS#8 envelope",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Operation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "org_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "saml-request-signing",
+                        "saml-assertion-signing",
+                        "saml-decryption",
+                        "saml-metadata-signing"
+                      ]
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "certificate_der": {
+                      "type": "string",
+                      "format": "byte"
+                    },
+                    "certificate_sha256": {
+                      "type": "string"
+                    },
+                    "not_before": {
+                      "type": "string"
+                    },
+                    "not_after": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "saml-request-signing",
+                      "saml-assertion-signing",
+                      "saml-decryption",
+                      "saml-metadata-signing"
+                    ]
+                  },
+                  "encrypted_pkcs8": {
+                    "type": "string",
+                    "format": "byte"
+                  },
+                  "certificate_der": {
+                    "type": "string",
+                    "format": "byte"
+                  }
+                },
+                "required": [
+                  "purpose"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/federation-credentials/audit": {
+      "get": {
+        "summary": "List federation credential audit events",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/federation-credentials/{credential_id}/state": {
+      "post": {
+        "summary": "Revoke or retire a scoped credential",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "revoked",
+                      "retired"
+                    ]
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/superadmin/federation-credentials": {
+      "get": {
+        "summary": "List public federation credentials and reference status",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Operation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "org_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "purpose": {
+                        "type": "string",
+                        "enum": [
+                          "saml-request-signing",
+                          "saml-assertion-signing",
+                          "saml-decryption",
+                          "saml-metadata-signing"
+                        ]
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "certificate_der": {
+                        "type": "string",
+                        "format": "byte"
+                      },
+                      "certificate_sha256": {
+                        "type": "string"
+                      },
+                      "not_before": {
+                        "type": "string"
+                      },
+                      "not_after": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Generate a federation credential or import an encrypted PKCS#8 envelope",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Operation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "org_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "purpose": {
+                      "type": "string",
+                      "enum": [
+                        "saml-request-signing",
+                        "saml-assertion-signing",
+                        "saml-decryption",
+                        "saml-metadata-signing"
+                      ]
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "certificate_der": {
+                      "type": "string",
+                      "format": "byte"
+                    },
+                    "certificate_sha256": {
+                      "type": "string"
+                    },
+                    "not_before": {
+                      "type": "string"
+                    },
+                    "not_after": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "saml-request-signing",
+                      "saml-assertion-signing",
+                      "saml-decryption",
+                      "saml-metadata-signing"
+                    ]
+                  },
+                  "encrypted_pkcs8": {
+                    "type": "string",
+                    "format": "byte"
+                  },
+                  "certificate_der": {
+                    "type": "string",
+                    "format": "byte"
+                  }
+                },
+                "required": [
+                  "purpose"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/superadmin/federation-credentials/audit": {
+      "get": {
+        "summary": "List federation credential audit events",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      }
+    },
+    "/api/v1/superadmin/federation-credentials/{credential_id}/state": {
+      "post": {
+        "summary": "Revoke or retire a scoped credential",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "revoked",
+                      "retired"
+                    ]
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/superadmin/federation-credentials/{credential_id}/grant": {
+      "put": {
+        "summary": "Grant or remove an installation credential for a provider",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "allowed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "provider_id",
+                  "allowed"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/credentials/import-mounted": {
+      "post": {
+        "summary": "Move current Sweden Connect key material to encrypted managed custody",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "expected_revision"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/credentials/stage": {
+      "post": {
+        "summary": "Stage an authorized replacement credential",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "saml-request-signing",
+                      "saml-assertion-signing",
+                      "saml-decryption",
+                      "saml-metadata-signing"
+                    ]
+                  },
+                  "credential_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "purpose",
+                  "credential_id"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/credentials/activate": {
+      "post": {
+        "summary": "Activate a staged credential after explicit external acceptance",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "saml-request-signing",
+                      "saml-assertion-signing",
+                      "saml-decryption",
+                      "saml-metadata-signing"
+                    ]
+                  },
+                  "credential_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "federation_accepted": {
+                    "type": "boolean"
+                  },
+                  "overlap_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 604800
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "purpose",
+                  "credential_id",
+                  "federation_accepted"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/credentials/encryption-preview": {
+      "get": {
+        "summary": "Download draft SP metadata with the staged encryption certificate",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed",
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "409": {
+            "description": "Conflicting lifecycle state or revision"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ]
+      }
     }
   },
   "security": [

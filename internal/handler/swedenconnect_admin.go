@@ -60,8 +60,13 @@ func (h *OIDCHandler) SwedenProvider(c echo.Context) error {
 	for ref, key := range legacy.custody {
 		custody[ref] = map[string]string{"purpose": key.purpose, "sha256": certFingerprint(key.cert.Raw)}
 	}
+	credentials, err := h.federationKeys().ListFederationCredentials(c.Request().Context(), &org, &p.ID)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+
 	return c.JSON(http.StatusOK, map[string]any{
-		"custody": custody, "trust_pins": pins, "sql_authority": active, "id": p.ID, "client_id": p.ClientID, "enabled": p.Enabled, "tombstoned": p.Tombstoned,
+		"custody": custody, "managed_credentials": credentials, "trust_pins": pins, "sql_authority": active, "id": p.ID, "client_id": p.ClientID, "enabled": p.Enabled, "tombstoned": p.Tombstoned,
 		"revision": p.Revision, "security_epoch": p.SecurityEpoch, "configuration": p.Configuration,
 		"metadata_revision": p.MetadataRevision, "metadata_valid_until": p.ValidUntil, "refreshed_at": p.RefreshedAt,
 	})
@@ -131,6 +136,9 @@ func (h *OIDCHandler) changeSwedenProvider(c echo.Context, org, actor uuid.UUID,
 	if err := json.Unmarshal(p.Configuration, &old); err != nil {
 		return echo.ErrServiceUnavailable
 	}
+	if (old.hasManagedKeys() || change.Config.hasManagedKeys()) && !old.sameCredentialSlots(change.Config) {
+		return echo.NewHTTPError(http.StatusConflict, "use the federation credential lifecycle to change managed references")
+	}
 	// Emergency disablement/tombstoning must work after metadata expiry.
 	var candidate *swedenConnectRuntime
 	var signers []string
@@ -145,12 +153,12 @@ func (h *OIDCHandler) changeSwedenProvider(c echo.Context, org, actor uuid.UUID,
 	default:
 		feed, err = h.swedenFeed(ctx, change.Config.MetadataSource)
 		if err == nil {
-			candidate, err = h.swedenCandidate(org, p.ClientID, change.Config, feed)
+			candidate, err = h.swedenCandidate(ctx, org, p.ID, p.ClientID, change.Config, feed, refresh || old.sameCredentialSlots(change.Config))
 		}
 		sameTrust := old.Issuer == change.Config.Issuer && old.TrustPin == change.Config.TrustPin && old.MetadataSource == change.Config.MetadataSource
 		if err != nil && !refresh && sameTrust {
 			feed = p.Metadata
-			candidate, err = h.swedenCandidate(org, p.ClientID, change.Config, feed)
+			candidate, err = h.swedenCandidate(ctx, org, p.ID, p.ClientID, change.Config, feed, refresh || old.sameCredentialSlots(change.Config))
 		}
 		if err != nil {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity, "candidate configuration or signed metadata is invalid")
@@ -166,7 +174,7 @@ func (h *OIDCHandler) changeSwedenProvider(c echo.Context, org, actor uuid.UUID,
 			bump = 1
 		}
 		if !bytes.Equal(p.Metadata, feed) {
-			last, err := h.swedenCandidate(org, p.ClientID, old, p.Metadata)
+			last, err := h.swedenCandidate(ctx, org, p.ID, p.ClientID, old, p.Metadata, true)
 			if err != nil || trustSignerRemoved(last, candidate) {
 				bump = 1
 			}
@@ -262,7 +270,7 @@ func (h *OIDCHandler) SwedenImport(c echo.Context) error {
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	candidate, err := h.swedenCandidate(org, client.ClientID, cfg, feed)
+	candidate, err := h.swedenCandidate(ctx, org, uuid.Nil, client.ClientID, cfg, feed, false)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "mounted configuration or trust is invalid")
 	}
@@ -363,7 +371,7 @@ func (h *OIDCHandler) SwedenActivate(c echo.Context) error {
 	if err := json.Unmarshal(p.Configuration, &cfg); err != nil {
 		return echo.ErrConflict
 	}
-	runtime, err := h.swedenCandidate(org, p.ClientID, cfg, p.Metadata)
+	runtime, err := h.swedenCandidate(ctx, org, p.ID, p.ClientID, cfg, p.Metadata, false)
 	if err != nil {
 		return echo.ErrConflict
 	}

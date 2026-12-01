@@ -44,6 +44,7 @@ const (
 // SwedenConnectConfig is an opt-in operator file for one dedicated tenant/RP.
 // PEM paths refer to independently provisioned files under existing QA custody.
 type SwedenConnectConfig struct {
+	ManagedCredentialsOnly                                                     bool
 	TenantID, ClientID, EntityID, ExternalBase                                 string
 	SigningCertFile, SigningKeyFile, EncryptionCertFile, EncryptionKeyFile     string
 	NextSigningCertFile, PreviousEncryptionCertFile, PreviousEncryptionKeyFile string
@@ -69,26 +70,28 @@ type swedenProvisionedKey struct {
 }
 
 type swedenConnectRuntime struct {
-	custody  map[string]swedenProvisionedKey
-	provider *repository.FederationProvider
-	config   SwedenConnectConfig
-	sp       swedenconnect.SP
-	origin   *url.URL
-	anchor   *x509.Certificate
-	anchors  map[string]*x509.Certificate
-	mu       sync.Mutex
-	cached   swedenconnect.IdPTrust
-	digest   [sha256.Size]byte
+	managedCredentials bool
+	custody            map[string]swedenProvisionedKey
+	provider           *repository.FederationProvider
+	config             SwedenConnectConfig
+	sp                 swedenconnect.SP
+	origin             *url.URL
+	anchor             *x509.Certificate
+	anchors            map[string]*x509.Certificate
+	mu                 sync.Mutex
+	cached             swedenconnect.IdPTrust
+	digest             [sha256.Size]byte
 }
 
 type swedenTransaction struct {
-	Request         swedenconnect.Request
-	LoginID         string
-	ClientCreatedAt time.Time
-	BrowserDigest   [sha256.Size]byte
-	ProviderID      uuid.UUID
-	Epoch           int64
-	EnrollmentID    uuid.UUID
+	SigningFingerprint string
+	Request            swedenconnect.Request
+	LoginID            string
+	ClientCreatedAt    time.Time
+	BrowserDigest      [sha256.Size]byte
+	ProviderID         uuid.UUID
+	Epoch              int64
+	EnrollmentID       uuid.UUID
 }
 
 func readSwedenFile(name string, max int64) ([]byte, error) {
@@ -173,13 +176,20 @@ func (h *OIDCHandler) EnableSwedenConnect(file string) error {
 			return errors.New("Sweden Connect identity UUID must be canonical")
 		}
 	}
-	sk, sc, err := swedenCredential(c.SigningCertFile, c.SigningKeyFile)
-	if err != nil {
-		return err
-	}
-	ek, ec, err := swedenCredential(c.EncryptionCertFile, c.EncryptionKeyFile)
-	if err != nil {
-		return err
+
+	var sk, ek *rsa.PrivateKey
+	var sc, ec *x509.Certificate
+	if !c.ManagedCredentialsOnly {
+		sk, sc, err = swedenCredential(c.SigningCertFile, c.SigningKeyFile)
+		if err != nil {
+			return err
+		}
+		ek, ec, err = swedenCredential(c.EncryptionCertFile, c.EncryptionKeyFile)
+		if err != nil {
+			return err
+		}
+	} else {
+		c.EnrolledNameID, c.EnrolledUserID = "", ""
 	}
 
 	anchor, err := swedenTrustAnchor(c.AnchorFile, c.AnchorSHA256)
@@ -192,7 +202,7 @@ func (h *OIDCHandler) EnableSwedenConnect(file string) error {
 		SigningKey: sk, SigningCertificate: sc, EncryptionKey: ek, EncryptionCertificate: ec,
 		WantAssertionsSigned: c.WantAssertionsSigned,
 	}}
-	if c.NextSigningCertFile != "" {
+	if !c.ManagedCredentialsOnly && c.NextSigningCertFile != "" {
 		raw, err := readSwedenFile(c.NextSigningCertFile, 32768)
 		if err != nil {
 			return errors.New("staged Sweden Connect certificate unavailable")
@@ -206,7 +216,7 @@ func (h *OIDCHandler) EnableSwedenConnect(file string) error {
 			return errors.New("invalid staged Sweden Connect certificate")
 		}
 	}
-	if c.PreviousEncryptionCertFile != "" || c.PreviousEncryptionKeyFile != "" || !c.PreviousEncryptionRetireAt.IsZero() {
+	if !c.ManagedCredentialsOnly && (c.PreviousEncryptionCertFile != "" || c.PreviousEncryptionKeyFile != "" || !c.PreviousEncryptionRetireAt.IsZero()) {
 		pk, pc, err := swedenCredential(c.PreviousEncryptionCertFile, c.PreviousEncryptionKeyFile)
 		if err != nil {
 			return err
@@ -225,6 +235,11 @@ func (h *OIDCHandler) EnableSwedenConnect(file string) error {
 			return err
 		}
 		runtime.anchors[pin] = cert
+	}
+
+	if c.ManagedCredentialsOnly {
+		h.swedenConnect = runtime
+		return nil
 	}
 
 	runtime.custody = map[string]swedenProvisionedKey{
@@ -312,6 +327,7 @@ func (h *OIDCHandler) startSwedenConnect(c echo.Context, s *session.LoginSession
 	transaction := swedenTransaction{Request: request, LoginID: s.ID, ClientCreatedAt: client.CreatedAt, BrowserDigest: sha256.Sum256([]byte(browser))}
 	if r.provider != nil {
 		transaction.ProviderID, transaction.Epoch = r.provider.ID, r.provider.SecurityEpoch
+		transaction.SigningFingerprint = certFingerprint(r.sp.SigningCertificate.Raw)
 	}
 	if flow, exists := c.QueryParams()["federation_enrollment"]; exists {
 		if r.provider == nil || len(flow) != 1 || flow[0] != "1" {
@@ -352,6 +368,16 @@ func setSwedenCookie(c echo.Context, relay, browser string, age int) {
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteNoneMode})
 }
 
+func swedenMetadataUntil(sp swedenconnect.SP, duration time.Duration) time.Time {
+	until := time.Now().Add(duration)
+	for _, cert := range []*x509.Certificate{sp.SigningCertificate, sp.EncryptionCertificate, sp.NextSigningCertificate} {
+		if cert != nil && cert.NotAfter.Before(until) {
+			until = cert.NotAfter
+		}
+	}
+	return until
+}
+
 func (h *OIDCHandler) SwedenConnectMetadata(c echo.Context) error {
 	r, err := h.resolveSweden(c.Request().Context())
 	if err != nil {
@@ -360,7 +386,7 @@ func (h *OIDCHandler) SwedenConnectMetadata(c echo.Context) error {
 	if r == nil || c.Request().Host != r.origin.Host || r.config.UI == nil {
 		return echo.ErrNotFound
 	}
-	b, err := r.sp.Metadata(*r.config.UI, time.Now().Add(7*24*time.Hour))
+	b, err := r.sp.Metadata(*r.config.UI, swedenMetadataUntil(r.sp, 7*24*time.Hour))
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
@@ -481,9 +507,13 @@ func (h *OIDCHandler) SwedenConnectACS(c echo.Context) error {
 		if result.UsedPreviousDecryption {
 			encryptionCertificate = r.sp.PreviousEncryptionCertificate
 		}
+		signingFingerprint := tx.SigningFingerprint
+		if signingFingerprint == "" {
+			signingFingerprint = certFingerprint(r.sp.SigningCertificate.Raw)
+		}
 		ctx = repository.WithFederatedCode(ctx, repository.FederatedCodeProvenance{
 			ProviderID: r.provider.ID, BindingID: binding, SecurityEpoch: r.provider.SecurityEpoch, ClientCreatedAt: tx.ClientCreatedAt,
-			SigningFingerprint:      certFingerprint(r.sp.SigningCertificate.Raw),
+			SigningFingerprint:      signingFingerprint,
 			EncryptionFingerprint:   certFingerprint(encryptionCertificate.Raw),
 			IdPSigningFingerprint:   result.ResponseSigner,
 			IdPAssertionFingerprint: result.AssertionSigner,
