@@ -1324,13 +1324,23 @@
             "type": "string"
           },
           "sink_type": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "webhook",
+              "http",
+              "mqtt",
+              "kafka",
+              "splunk_hec",
+              "sentinel",
+              "elastic_ecs"
+            ]
           },
           "is_active": {
             "type": "boolean"
           },
           "config": {
-            "type": "object"
+            "type": "object",
+            "description": "The connector-specific public configuration projection, with authentication secret values removed."
           },
           "native_delivery_mode": {
             "enum": [
@@ -1345,6 +1355,51 @@
           },
           "native_entitlement_expired": {
             "type": "boolean"
+          },
+          "native_authorized_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_success_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_error_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "success_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "failure_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "filter_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "filter_statuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "last_error_msg": {
+            "type": "string"
           }
         }
       },
@@ -31734,6 +31789,9 @@
             "adminSession": []
           },
           {
+            "bearerAuth": []
+          },
+          {
             "adminAPIKey": []
           }
         ],
@@ -31748,7 +31806,7 @@
             }
           }
         ],
-        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "description": "Requires audit:read or audit:write in the selected organization. Cookie-authenticated writes require CSRF validation. Management API keys require a scope that admits the method.",
         "responses": {
           "200": {
             "description": "Operation accepted",
@@ -31771,6 +31829,42 @@
           },
           "403": {
             "description": "Insufficient organization permission"
+          },
+          "400": {
+            "description": "Invalid organization or sink UUID, or invalid operation payload when applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -31783,6 +31877,9 @@
         "security": [
           {
             "adminSession": []
+          },
+          {
+            "bearerAuth": []
           },
           {
             "adminAPIKey": []
@@ -31799,7 +31896,7 @@
             }
           }
         ],
-        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "description": "Requires audit:write in the selected organization. Cookie-authenticated writes require CSRF validation. Management API keys require a scope that admits the method. Native SIEM creation requires current entitlement. New Sentinel destinations require the Logs Ingestion API.",
         "responses": {
           "201": {
             "description": "Operation accepted",
@@ -31818,13 +31915,87 @@
             "description": "Insufficient organization permission"
           },
           "400": {
-            "description": "Invalid sink configuration"
+            "description": "Invalid organization or sink UUID, or invalid operation payload when applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "402": {
-            "description": "Required entitlement unavailable"
+            "description": "Native SIEM operation requires an effective Business or Enterprise entitlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "Payment Required"
+                      ]
+                    },
+                    "message": {
+                      "type": "object",
+                      "required": [
+                        "error",
+                        "capability",
+                        "message"
+                      ],
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "business_entitlement_required"
+                          ]
+                        },
+                        "capability": {
+                          "type": "string",
+                          "enum": [
+                            "native_siem"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
-          "409": {
-            "description": "Sink state conflict"
+          "500": {
+            "description": "Storage operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -31838,14 +32009,23 @@
                     "type": "string"
                   },
                   "sink_type": {
-                    "type": "string"
+                    "type": "string",
+                    "enum": [
+                      "webhook",
+                      "http",
+                      "mqtt",
+                      "kafka",
+                      "splunk_hec",
+                      "sentinel",
+                      "elastic_ecs"
+                    ]
                   },
                   "is_active": {
                     "type": "boolean"
                   },
                   "config": {
                     "type": "object",
-                    "description": "Native Sentinel creation requires delivery=logs_ingestion, ingestion_endpoint, dcr_immutable_id, stream and an opaque credential_ref. See the Sentinel deployment guide."
+                    "description": "Connector-specific settings. New Sentinel sinks require delivery=logs_ingestion, ingestion_endpoint, dcr_immutable_id, stream and an opaque credential_ref. Splunk HEC and Elastic ECS accept connector authentication inputs. Returned records redact secret values."
                   },
                   "filter_actions": {
                     "type": "array",
@@ -31883,58 +32063,7 @@
             "adminSession": []
           },
           {
-            "adminAPIKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "org_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "sink_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
-        "responses": {
-          "200": {
-            "description": "Operation accepted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuditSinkRecord"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required"
-          },
-          "403": {
-            "description": "Insufficient organization permission"
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "Audit"
-        ],
-        "summary": "Update an audit sink",
-        "operationId": "updateAuditSink",
-        "security": [
-          {
-            "adminSession": []
+            "bearerAuth": []
           },
           {
             "adminAPIKey": []
@@ -31960,7 +32089,7 @@
             }
           }
         ],
-        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "description": "Requires audit:read or audit:write in the selected organization. Cookie-authenticated writes require CSRF validation. Management API keys require a scope that admits the method.",
         "responses": {
           "200": {
             "description": "Operation accepted",
@@ -31979,13 +32108,216 @@
             "description": "Insufficient organization permission"
           },
           "400": {
-            "description": "Invalid sink configuration"
+            "description": "Invalid organization or sink UUID, or invalid operation payload when applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No audit sink with this ID in the selected organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Audit"
+        ],
+        "summary": "Update an audit sink",
+        "operationId": "updateAuditSink",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sink_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Requires audit:write in the selected organization. Cookie-authenticated writes require CSRF validation. Management API keys require a scope that admits the method. Existing authorized native sinks may be disabled or have credentials rotated at the same destination when entitlement ends. Destination changes, expanded event scope and reactivation require current entitlement. Sentinel Logs Ingestion cannot be downgraded.",
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditSinkRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Insufficient organization permission"
+          },
+          "400": {
+            "description": "Invalid organization or sink UUID, or invalid operation payload when applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "402": {
-            "description": "Required entitlement unavailable"
+            "description": "Native SIEM operation requires an effective Business or Enterprise entitlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "Payment Required"
+                      ]
+                    },
+                    "message": {
+                      "type": "object",
+                      "required": [
+                        "error",
+                        "capability",
+                        "message"
+                      ],
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "business_entitlement_required"
+                          ]
+                        },
+                        "capability": {
+                          "type": "string",
+                          "enum": [
+                            "native_siem"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "409": {
-            "description": "Sink state conflict"
+            "description": "Sink changed concurrently or is no longer available for update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -32037,6 +32369,9 @@
             "adminSession": []
           },
           {
+            "bearerAuth": []
+          },
+          {
             "adminAPIKey": []
           }
         ],
@@ -32060,16 +32395,52 @@
             }
           }
         ],
-        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "description": "Requires audit:write in the selected organization. Cookie-authenticated writes require CSRF validation. Management API keys require a scope that admits the method.",
         "responses": {
           "200": {
-            "description": "Operation accepted"
+            "description": "The scoped sink deletion completed. An already absent ID has the same response."
           },
           "401": {
             "description": "Authentication required"
           },
           "403": {
             "description": "Insufficient organization permission"
+          },
+          "400": {
+            "description": "Invalid organization or sink UUID, or invalid operation payload when applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -32086,6 +32457,9 @@
             "adminSession": []
           },
           {
+            "bearerAuth": []
+          },
+          {
             "adminAPIKey": []
           }
         ],
@@ -32109,10 +32483,10 @@
             }
           }
         ],
-        "description": "Organization-scoped audit sink administration. Responses redact authentication credentials.",
+        "description": "Requires audit:write in the selected organization. Cookie-authenticated writes require CSRF validation. Management API keys require a scope that admits the method. Sends one synthetic event to the configured destination. A previously authorized active native sink remains eligible in continuity mode.",
         "responses": {
           "200": {
-            "description": "Operation accepted",
+            "description": "Delivery attempt completed. A delivery or connector initialization failure has success=false and an error string.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32139,13 +32513,105 @@
             "description": "Insufficient organization permission"
           },
           "400": {
-            "description": "Invalid sink configuration"
+            "description": "Invalid organization or sink UUID, or invalid operation payload when applicable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "402": {
-            "description": "Required entitlement unavailable"
+            "description": "Native SIEM operation requires an effective Business or Enterprise entitlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "Payment Required"
+                      ]
+                    },
+                    "message": {
+                      "type": "object",
+                      "required": [
+                        "error",
+                        "capability",
+                        "message"
+                      ],
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "business_entitlement_required"
+                          ]
+                        },
+                        "capability": {
+                          "type": "string",
+                          "enum": [
+                            "native_siem"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "409": {
-            "description": "Sink state conflict"
+            "description": "Native sink is disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Storage operation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -38732,6 +39198,9 @@
           },
           {
             "adminSession": []
+          },
+          {
+            "adminAPIKey": []
           }
         ],
         "parameters": [
@@ -38869,6 +39338,9 @@
           },
           {
             "adminSession": []
+          },
+          {
+            "adminAPIKey": []
           }
         ],
         "parameters": [
@@ -39394,6 +39866,9 @@
           },
           {
             "adminSession": []
+          },
+          {
+            "adminAPIKey": []
           }
         ],
         "parameters": [
