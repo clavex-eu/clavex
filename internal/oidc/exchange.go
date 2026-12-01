@@ -317,6 +317,7 @@ func ExchangeRefreshToken(
 	enricher ClaimsEnricher, // may be nil
 	flagsRepo *repository.FeatureFlagRepository, // may be nil; injects "flags" claim
 	attestationJKT string, // OAuth2-ATCA §10.3: cnf.jwk thumbprint from current request; empty if not attest_jwt_client_auth
+	publicClient bool, // registered auth method none, resolved by the authenticated token endpoint
 ) (*TokenSet, error) {
 	ctx, span := tracing.Tracer("clavex/oidc").Start(ctx, "oidc.token.refresh")
 	defer span.End()
@@ -330,6 +331,22 @@ func ExchangeRefreshToken(
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "refresh token not found")
 		return nil, &TokenError{Code: "invalid_grant", Description: "refresh token not found"}
+	}
+
+	// Authenticate the refresh authority before replay recovery or mutations.
+	// Public clients MUST use the original key (RFC 9449 section 6); registered
+	// confidential clients retain their existing client-authentication binding.
+	checkBinding := func(token *repository.RefreshToken) error {
+		if token.ClientID != clientID {
+			return &TokenError{Code: "invalid_grant", Description: "token was not issued to this client"}
+		}
+		if publicClient && token.DpopJKT != "" && (dpop == nil || dpop.JKT != token.DpopJKT) {
+			return &TokenError{Code: "invalid_grant", Description: "refresh token proof key mismatch"}
+		}
+		return nil
+	}
+	if err = checkBinding(rt); err != nil {
+		return nil, err
 	}
 
 	// Detect replay: if this token is already revoked, handle based on whether it
@@ -358,14 +375,19 @@ func ExchangeRefreshToken(
 			_ = tokens.RevokeFamilyByID(ctx, rt.FamilyID)
 			return nil, &TokenError{Code: "invalid_grant", Description: "refresh token already used"}
 		}
+		// A recovered successor must represent the SAME client, family,
+		// tenant and public proof key, including credentials created pre-fix.
+		if successor.OrgID != rt.OrgID || successor.FamilyID != rt.FamilyID {
+			return nil, &TokenError{Code: "invalid_grant", Description: "refresh successor authority mismatch"}
+		}
+		if err = checkBinding(successor); err != nil {
+			return nil, err
+		}
 		// Successor is still valid: the client lost the rotation response.
 		// Continue using the successor as the effective current token.
 		rt = successor
 	}
 
-	if !scopeWithinRegistration(rt.Scope, tc.RegisteredScopes) {
-		return nil, &TokenError{Code: "invalid_grant", Description: "refresh token scope is no longer registered"}
-	}
 	if rt.ClientID != clientID {
 		return nil, &TokenError{Code: "invalid_grant", Description: "token was not issued to this client"}
 	}
@@ -384,15 +406,8 @@ func ExchangeRefreshToken(
 		}
 	}
 
-	// RFC 9449 §6: if the token is DPoP-bound and NO DPoP proof at all was sent,
-	// that is an error. But we do NOT require the SAME key as was used at exchange
-	// time — RFC 9449 §6 says binding to a specific key is optional ("can"), and
-	// FAPI2 conformance uses different DPoP keys across the auth and refresh phases.
-	// The "sender-constrained" requirement (any valid DPoP proof must be present)
-	// is already enforced upstream in the token endpoint handler.
-
 	// Revoke old token before issuing new one
-	if err := tokens.RevokeByID(ctx, rt.ID); err != nil {
+	if err := tokens.ConsumeForRotation(ctx, rt.ID); err != nil {
 		return nil, fmt.Errorf("revoke old refresh token: %w", err)
 	}
 
@@ -448,7 +463,7 @@ func ExchangeRefreshToken(
 	}
 	effectiveMTLS := mtls
 
-	accessToken, _, err := tc.IssueAccessToken(clientID, rt.Scope, uc, dpop, effectiveMTLS)
+	accessToken, accessJTI, err := tc.IssueAccessToken(clientID, rt.Scope, uc, dpop, effectiveMTLS)
 	if err != nil {
 		return nil, fmt.Errorf("issue access token: %w", err)
 	}
@@ -480,6 +495,11 @@ func ExchangeRefreshToken(
 		return nil, fmt.Errorf("issue new refresh token: %w", err)
 	}
 
+	if store.DelegationRevocationsEnabled() {
+		if err := tokens.RegisterDelegationParent(ctx, accessJTI, hashString(newRefreshToken)); err != nil {
+			return nil, fmt.Errorf("persist source lineage: %w", err)
+		}
+	}
 	var idToken string
 	if rt.UserID != nil && uc != nil {
 		// Omit id_token in token refresh responses per OIDC Core §12

@@ -52,6 +52,16 @@
           "format": "uuid",
           "type": "string"
         }
+      },
+      "DelegationOperationID": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Optional stable UUID for one cross-org delegation operation. A committed duplicate is rejected without another effect or cached JWT output; use the same identifier after an ambiguous transport result. This identifies an operation and grants no authority. Ignored by other token grant profiles."
       }
     },
     "schemas": {
@@ -1906,6 +1916,259 @@
                 }
               }
             }
+          }
+        }
+      },
+      "DelegationSpec": {
+        "type": "object",
+        "properties": {
+          "source_client": {
+            "type": "string"
+          },
+          "actor_client": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "max_token_ttl_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "proof_ttl_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
+          },
+          "max_grant_ttl_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400
+          },
+          "source_profile": {
+            "type": "string",
+            "enum": [
+              "",
+              "public_dpop"
+            ]
+          },
+          "authority_mode": {
+            "type": "string",
+            "enum": [
+              "fresh_parent"
+            ]
+          },
+          "authorization_basis": {
+            "type": "string",
+            "enum": [
+              "user_consent"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowed_acr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "require_mfa": {
+            "type": "boolean"
+          },
+          "reactivate_relation": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_client",
+          "actor_client",
+          "resource",
+          "max_token_ttl_seconds",
+          "proof_ttl_seconds",
+          "max_grant_ttl_seconds",
+          "scopes",
+          "expires_at",
+          "authority_mode",
+          "authorization_basis"
+        ],
+        "additionalProperties": false
+      },
+      "DelegationBinding": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trust_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_org": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_org": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approved_a": {
+            "type": "boolean"
+          },
+          "approved_b": {
+            "type": "boolean"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "trust_active": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "epoch": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/DelegationSpec"
+          }
+        }
+      },
+      "DelegationProfileStatus": {
+        "type": "object",
+        "properties": {
+          "configured_gate_valid": {
+            "type": "boolean"
+          },
+          "epoch": {
+            "type": "string"
+          },
+          "not_before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "authority_modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authorization_bases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "DelegationGrant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "binding_id": {
+            "type": "string"
+          },
+          "consent_id": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "source_jkt": {
+            "type": "string"
+          },
+          "authority_mode": {
+            "type": "string"
+          },
+          "authorization_basis": {
+            "type": "string"
+          },
+          "source_authorization": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "profile_version": {
+            "type": "integer"
+          }
+        }
+      },
+      "DelegationIntent": {
+        "type": "object",
+        "properties": {
+          "intent_id": {
+            "type": "string"
+          },
+          "consent_uri": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "grant_id": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "DelegationAssertion": {
+        "type": "object",
+        "properties": {
+          "delegation_assertion": {
+            "type": "string"
+          },
+          "delegation_id": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "urn:clavex:params:oauth:token-type:delegation"
+            ]
+          },
+          "expires_in": {
+            "type": "integer"
+          }
+        }
+      },
+      "DelegationIntentStatus": {
+        "type": "object",
+        "required": [
+          "intent_id",
+          "grant_id"
+        ],
+        "properties": {
+          "intent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grant_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       }
@@ -34374,6 +34637,1174 @@
             "description": "Credential configuration lookup failed"
           }
         }
+      }
+    },
+    "/api/v1/organizations/{org_id}/delegation-bindings": {
+      "get": {
+        "operationId": "delegationBindingList",
+        "summary": "delegationBindingList",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DelegationBinding"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted revision/version when a single record is returned."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "delegationBindingPropose",
+        "summary": "delegationBindingPropose",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationBinding"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted revision/version when a single record is returned."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "trust_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "spec": {
+                    "$ref": "#/components/schemas/DelegationSpec"
+                  }
+                },
+                "required": [
+                  "trust_id",
+                  "spec"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/delegation-bindings/{binding_id}": {
+      "get": {
+        "operationId": "delegationBindingGet",
+        "summary": "delegationBindingGet",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationBinding"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted revision/version when a single record is returned."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/delegation-status": {
+      "get": {
+        "operationId": "delegationProfileStatus",
+        "summary": "delegationProfileStatus",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationProfileStatus"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted revision/version when a single record is returned."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/intents": {
+      "post": {
+        "operationId": "delegationIntentCreate",
+        "security": [],
+        "description": "Private Clavex source profile. Public none requires a current code/S256/DPoP parent and full proof. Confidential source requires registered private_key_jwt or verified mTLS. Admin JWT/H IDs are not source credentials. Only explicit use_dpop_nonce is retried.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "DPoP",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required for public_dpop: ATH over parent_token; canonical HTU, fresh JTI and server nonce."
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationIntent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "binding_id": {
+                    "type": "string"
+                  },
+                  "duration_seconds": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "parent_token": {
+                    "type": "string"
+                  },
+                  "client_assertion": {
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "binding_id",
+                  "parent_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/intents/{intent_id}/status": {
+      "post": {
+        "operationId": "delegationIntentStatus",
+        "security": [],
+        "description": "Private Clavex source profile. Public none requires a current code/S256/DPoP parent and full proof. Confidential source requires registered private_key_jwt or verified mTLS. Admin JWT/H IDs are not source credentials. Only explicit use_dpop_nonce is retried.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "intent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "DPoP",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required for public_dpop: ATH over parent_token; canonical HTU, fresh JTI and server nonce."
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationIntentStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "parent_token": {
+                    "type": "string"
+                  },
+                  "client_assertion": {
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "parent_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/grants/{grant_id}/status": {
+      "post": {
+        "operationId": "delegationGrantStatus",
+        "security": [],
+        "description": "Private Clavex source profile. Public none requires a current code/S256/DPoP parent and full proof. Confidential source requires registered private_key_jwt or verified mTLS. Admin JWT/H IDs are not source credentials. Only explicit use_dpop_nonce is retried.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "DPoP",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required for public_dpop: ATH over parent_token; canonical HTU, fresh JTI and server nonce."
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "parent_token": {
+                    "type": "string"
+                  },
+                  "client_assertion": {
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "parent_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/assertions": {
+      "post": {
+        "operationId": "delegationAssertion",
+        "security": [],
+        "description": "Private Clavex source profile. Public none requires a current code/S256/DPoP parent and full proof. Confidential source requires registered private_key_jwt or verified mTLS. Admin JWT/H IDs are not source credentials. Only explicit use_dpop_nonce is retried.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "DPoP",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required for public_dpop: ATH over parent_token; canonical HTU, fresh JTI and server nonce."
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationAssertion"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "binding_id": {
+                    "type": "string"
+                  },
+                  "grant_id": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "parent_token": {
+                    "type": "string"
+                  },
+                  "client_assertion": {
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "binding_id",
+                  "grant_id",
+                  "parent_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/revoke": {
+      "post": {
+        "operationId": "delegationRevoke",
+        "security": [],
+        "description": "Private Clavex source profile. Public none requires a current code/S256/DPoP parent and full proof. Confidential source requires registered private_key_jwt or verified mTLS. Admin JWT/H IDs are not source credentials. Only explicit use_dpop_nonce is retried.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "DPoP",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required for public_dpop: ATH over parent_token; canonical HTU, fresh JTI and server nonce."
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result"
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "binding_id": {
+                    "type": "string"
+                  },
+                  "grant_id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "proof_id": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "parent_token": {
+                    "type": "string"
+                  },
+                  "client_assertion": {
+                    "type": "string"
+                  },
+                  "client_assertion_type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "binding_id",
+                  "grant_id",
+                  "kind",
+                  "parent_token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/consent/{intent_id}": {
+      "get": {
+        "operationId": "delegationConsentGet",
+        "security": [],
+        "description": "HTML user operation: exact source user/client SSO session required; POST requires rendered CSRF and explicit decision. Login alone is not consent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "intent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML user page/result",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Session, authority or CSRF denied"
+          }
+        }
+      },
+      "post": {
+        "operationId": "delegationConsentPost",
+        "security": [],
+        "description": "HTML user operation: exact source user/client SSO session required; POST requires rendered CSRF and explicit decision. Login alone is not consent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "intent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML user page/result",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Session, authority or CSRF denied"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csrf": {
+                    "type": "string"
+                  },
+                  "decision": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "csrf",
+                  "decision"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{org_slug}/delegation/grants/{grant_id}": {
+      "get": {
+        "operationId": "delegationUserGrantGet",
+        "security": [],
+        "description": "HTML user operation: exact source user/client SSO session required; POST requires rendered CSRF and explicit decision. Login alone is not consent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML user page/result",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Session, authority or CSRF denied"
+          }
+        }
+      },
+      "post": {
+        "operationId": "delegationUserGrantPost",
+        "security": [],
+        "description": "HTML user operation: exact source user/client SSO session required; POST requires rendered CSRF and explicit decision. Login alone is not consent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML user page/result",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Session, authority or CSRF denied"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csrf": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "csrf",
+                  "kind"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/delegation-bindings/{binding_id}/{action}": {
+      "post": {
+        "operationId": "changeDelegationBinding",
+        "summary": "Update, reactivate, approve or revoke a delegation binding",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact quoted revision/version; no blind retry on conflict."
+          },
+          {
+            "$ref": "#/components/parameters/DelegationOperationID"
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "update",
+                "reactivate",
+                "approve",
+                "revoke"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationBinding"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Quoted revision/version when a single record is returned."
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or use_dpop_nonce challenge",
+            "headers": {
+              "DPoP-Nonce": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only use_dpop_nonce may be retried with fresh proof/JTI."
+              }
+            }
+          },
+          "403": {
+            "description": "Tenant/authority denied"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "412": {
+            "description": "Trust or binding revision conflict"
+          },
+          "428": {
+            "description": "Conditional revision required"
+          },
+          "503": {
+            "description": "Required dependency unavailable"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationSpec"
+              }
+            }
+          },
+          "description": "Required for update and reactivate. Send the complete binding policy."
+        },
+        "description": "Requires a tenant administrator with security write permission. Supply the quoted binding revision in If-Match. Source administrators update or reactivate with a complete policy body. Each organization only approves its own side. Either side can revoke. Approve and revoke use no body."
       }
     }
   },

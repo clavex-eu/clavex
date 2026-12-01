@@ -390,6 +390,8 @@ type RedisConfig struct {
 }
 
 type AuthConfig struct {
+	// DelegationGateFile pins the installation lineage outside the database restore domain.
+	DelegationGateFile string `mapstructure:"delegation_gate_file"`
 	// Optional bounded SPIFFE JWT/X509 client policy. Empty means disabled.
 	SPIFFEClientAuthFile   string `mapstructure:"spiffe_client_auth_file"`
 	SPIFFEClientAuthSHA256 string `mapstructure:"spiffe_client_auth_sha256"`
@@ -596,6 +598,7 @@ func LoadFrom(path string) (*Config, error) {
 		{"redis.tls_enabled", "CLAVEX_REDIS_TLS_ENABLED"},
 		{"auth.signing_key_file", "CLAVEX_AUTH_SIGNING_KEY_FILE"},
 		{"auth.issuer_base", "CLAVEX_AUTH_ISSUER_BASE"},
+		{"auth.delegation_gate_file", "CLAVEX_AUTH_DELEGATION_GATE_FILE"},
 		{"auth.spiffe_client_auth_file", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_FILE"},
 		{"auth.spiffe_client_auth_sha256", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_SHA256"},
 		{"auth.access_token_ttl", "CLAVEX_AUTH_ACCESS_TOKEN_TTL"},

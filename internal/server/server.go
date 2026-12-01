@@ -172,12 +172,12 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
 		AllowOriginFunc: cfg.HTTP.CORSAllowOrigin,
 		AllowMethods:    []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
-		AllowHeaders:    []string{echo.HeaderAuthorization, echo.HeaderContentType, echo.HeaderAccept, "If-Match", middleware.CSRFHeaderName},
+		AllowHeaders:    []string{echo.HeaderAuthorization, echo.HeaderContentType, echo.HeaderAccept, "If-Match", "Idempotency-Key", "DPoP", middleware.CSRFHeaderName},
 		// The browser console authenticates with the HttpOnly session cookie;
 		// credentialed CORS is required for cross-origin (subdomain) deploys.
 		// echo echoes the specific request origin (never "*") when this is set.
 		AllowCredentials: true,
-		ExposeHeaders:    []string{"ETag"},
+		ExposeHeaders:    []string{"ETag", "DPoP-Nonce", echo.HeaderXRequestID},
 	}))
 
 	// ── Compute base URL for OID4VCI / OID4VP ────────────────────────────────
@@ -650,6 +650,17 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// Token exchange — per-org token rate limit (prevents brute-force via client_credentials).
 		tenant.POST("/token", oidcH.Token,
 			orgRateLimiter.OrgTokenRateLimit("org_slug", orgResolver))
+
+		// Explicit user delegation profile. Disabled without external epoch gate.
+		tenant.POST("/delegation/intents", oidcH.DelegationIntentCreate, orgRateLimiter.OrgTokenRateLimit("org_slug", orgResolver))
+		tenant.POST("/delegation/intents/:intent_id/status", oidcH.DelegationIntentStatus)
+		tenant.POST("/delegation/grants/:grant_id/status", oidcH.DelegationGrantStatus)
+		tenant.GET("/delegation/consent/:intent_id", oidcH.DelegationConsent)
+		tenant.POST("/delegation/consent/:intent_id", oidcH.DelegationConsent)
+		tenant.POST("/delegation/assertions", oidcH.DelegationAssertion, orgRateLimiter.OrgTokenRateLimit("org_slug", orgResolver))
+		tenant.POST("/delegation/revoke", oidcH.DelegationGrantRevoke)
+		tenant.GET("/delegation/grants/:grant_id", oidcH.DelegationUserGrant)
+		tenant.POST("/delegation/grants/:grant_id", oidcH.DelegationUserGrant)
 
 		// Token introspection & revocation (RFC 7662 / RFC 7009)
 		tenant.POST("/introspect", oidcH.Introspect)
@@ -1285,6 +1296,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 		// Cross-org token exchange trust relationships (RFC 8693 multi-tenant)
 		crossOrgG := orgScoped.Group("/cross-org-trusts", middleware.RequireResourcePermission("security"))
+
+		delegationAdminG := orgScoped.Group("/delegation-bindings", middleware.RequireResourcePermission("security"))
+		delegationAdminG.POST("", oidcH.DelegationBindingCreate)
+		delegationAdminG.GET("", oidcH.DelegationBindingList)
+		delegationAdminG.GET("/:binding_id", oidcH.DelegationBindingGet)
+		orgScoped.GET("/delegation-status", oidcH.DelegationProfileStatus, middleware.RequireResourcePermission("security"))
+		delegationAdminG.POST("/:binding_id/:action", oidcH.DelegationBindingChange)
+
 		crossOrgG.GET("", crossOrgTrustH.List)
 		crossOrgG.GET("/inbound", crossOrgTrustH.ListInbound)
 		crossOrgG.POST("", crossOrgTrustH.Create)
@@ -2258,6 +2277,14 @@ func (s *Server) Start() error {
 
 // Shutdown gracefully drains in-flight requests and audit workers.
 func (s *Server) Shutdown(ctx context.Context) error {
+	// Close delegation write admission even while HTTP shutdown drains handlers.
+	// A blocked write returns a drain error; never report quarantine from shutdown.
+	var drainErr error
+	if s.oidcH != nil {
+		log.Info().Interface("delegation_release", s.oidcH.DelegationReleaseSnapshot()).Msg("closing local delegation write admission; fleet quarantine not confirmed")
+		drainErr = s.oidcH.DrainDelegationRelease(ctx)
+		log.Info().Interface("delegation_release", s.oidcH.DelegationReleaseSnapshot()).Bool("local_drain_confirmed", drainErr == nil).Msg("local delegation drain result; network delivery and resource acceptance not attested")
+	}
 	if s.domainResolverClose != nil {
 		defer s.domainResolverClose()
 	}

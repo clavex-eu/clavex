@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/audit"
+	"github.com/clavex-eu/clavex/internal/delegation"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/google/uuid"
@@ -19,6 +20,10 @@ import (
 const tokenExchangeGrantType = "urn:ietf:params:oauth:grant-type:token-exchange"
 
 func (h *OIDCHandler) tokenExchangeGrant(c echo.Context) error {
+	// Explicit new profile; legacy A2b path and all aud/azp checks stay intact.
+	if c.FormValue("subject_token_type") == delegation.SubjectTokenType {
+		return h.delegatedTokenExchange(c)
+	}
 	ctx := c.Request().Context()
 	slug := c.Param("org_slug")
 	target, err := h.orgs.GetBySlug(ctx, slug)

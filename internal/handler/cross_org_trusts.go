@@ -162,7 +162,7 @@ func (h *CrossOrgTrustHandler) Revoke(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid trust_id")
 	}
-	err = h.repo.Revoke(c.Request().Context(), trustID, sourceOrgID)
+	err = h.repo.RevokeAs(c.Request().Context(), trustID, sourceOrgID, middleware.ManagementActor(c))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.NewHTTPError(http.StatusNotFound, "trust not found or already revoked")

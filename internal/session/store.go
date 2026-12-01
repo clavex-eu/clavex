@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"strings"
 	"time"
 
@@ -79,7 +80,9 @@ func otpIdentHash(orgID, identifier string) string {
 
 // Store wraps Redis for OIDC session operations.
 type Store struct {
-	rdb redis.UniversalClient
+	rdb                redis.UniversalClient
+	revocations        *pgxpool.Pool
+	revocationsEnabled bool
 }
 
 // NewStore creates a session Store using the provided Redis client.
@@ -87,16 +90,65 @@ func NewStore(rdb redis.UniversalClient) *Store {
 	return &Store{rdb: rdb}
 }
 
+// WithDelegationRevocations uses the existing SQL database as the durable
+// delegation revocation authority. Call once during construction, before use.
+// Ordinary Redis checks remain mandatory and retain their existing semantics.
+func (s *Store) WithDelegationRevocations(pool *pgxpool.Pool) *Store {
+	s.revocations = pool
+	s.revocationsEnabled = true
+	return s
+}
+
+// DelegationRevocationsEnabled identifies durable source-authority wiring.
+// It does not mean this replica is permitted to issue delegations.
+func (s *Store) DelegationRevocationsEnabled() bool { return s != nil && s.revocationsEnabled }
+
 // ── Token revocation list ─────────────────────────────────────────────────────
 
 // RevokeToken adds a token's JTI to the revocation list.
 // ttl should be set to the token's remaining lifetime so Redis auto-expires it.
 func (s *Store) RevokeToken(ctx context.Context, jti string, ttl time.Duration) error {
+	if s == nil || s.rdb == nil {
+		return errors.New("revocation store unavailable")
+	}
+	if s.revocationsEnabled {
+		if s.revocations == nil {
+			return errors.New("durable revocation authority unavailable")
+		}
+		// SQL commits first. If Redis subsequently fails the durable denial remains;
+		// the caller receives an error and may safely retry. No positive response on
+		// an ambiguous SQL acknowledgement or a required cache failure.
+		if err := s.revokeDelegationParent(ctx, jti); err != nil {
+			return err
+		}
+	}
 	return s.rdb.Set(ctx, prefixRevoked+jti, "1", ttl).Err()
+}
+
+// revokeDelegationParent has a bounded, explicit commit boundary. An unknown
+// COMMIT outcome never proceeds to a positive response/cache-only success.
+func (s *Store) revokeDelegationParent(ctx context.Context, jti string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tx, err := s.revocations.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err = tx.Exec(ctx, `SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='8s'; SET LOCAL idle_in_transaction_session_timeout='10s'`); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `SELECT identity.delegation_revoke_parent($1)`, jti); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // IsRevoked returns true if the given JTI has been revoked.
 func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
+	if s == nil || s.rdb == nil {
+		return false, errors.New("revocation store unavailable")
+	}
 	res, err := s.rdb.Exists(ctx, prefixRevoked+jti).Result()
 	if err != nil {
 		return false, err
@@ -407,7 +459,7 @@ type EidasState struct {
 	OrgID          string `json:"org_id"`
 	// RequestID is the SAML AuthnRequest ID; the ACS enforces that the assertion's
 	// InResponseTo matches it (binds the response to this request).
-	RequestID      string `json:"request_id"`
+	RequestID string `json:"request_id"`
 }
 
 // SaveEidasState stores an EidasState under the relay-state key for 10 minutes.

@@ -146,19 +146,38 @@ func (r *RefreshTokenRepository) GetByID(ctx context.Context, id uuid.UUID) (*Re
 // RevokeByID marks a single refresh token as revoked.
 func (r *RefreshTokenRepository) RevokeByID(ctx context.Context, id uuid.UUID) error {
 	_, err := r.pool.Exec(ctx,
-		`UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = $1`,
+		`UPDATE refresh_tokens SET revoked_at = NOW(),delegation_rotation_consumed=false WHERE id = $1`,
 		id,
 	)
 	return err
 }
 
+// ConsumeForRotation preserves normal OAuth rotation while distinguishing it
+// from explicit source-authority revocation for delegated grants.
+func (r *RefreshTokenRepository) ConsumeForRotation(ctx context.Context, id uuid.UUID) error {
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW(),delegation_rotation_consumed=true WHERE id=$1`, id)
+	return err
+}
+
+func (r *RefreshTokenRepository) RegisterDelegationParent(ctx context.Context, jti, refreshHash string) error {
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, `SELECT identity.delegation_register_refresh($1,$2)`, jti, refreshHash)
+	return err
+}
+
 // RevokeFamilyByID revokes all tokens in a family (used on replay detection).
 func (r *RefreshTokenRepository) RevokeFamilyByID(ctx context.Context, familyID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx,
-		`UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL`,
-		familyID,
-	)
-	return err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err = tx.Exec(ctx, `SELECT identity.delegation_revoke_family($1)`, familyID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW(),delegation_rotation_consumed=false WHERE family_id=$1 AND revoked_at IS NULL`, familyID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ActiveSession is a view of a refresh token used by the sessions admin API.
@@ -240,32 +259,53 @@ func (r *RefreshTokenRepository) ListActiveByUser(ctx context.Context, orgID, us
 
 // RevokeAllByUser revokes every active refresh token for a given user.
 func (r *RefreshTokenRepository) RevokeAllByUser(ctx context.Context, orgID, userID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE refresh_tokens SET revoked_at = NOW()
-		WHERE org_id = $1 AND user_id = $2 AND revoked_at IS NULL
-	`, orgID, userID)
-	return err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err = tx.Exec(ctx, `SELECT identity.delegation_revoke_sources($1,$2,$3,$4)`, orgID, userID, nil, nil); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW() WHERE org_id=$1 AND user_id=$2 AND revoked_at IS NULL`, orgID, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // RevokeByUserAndClient revokes all active refresh tokens for a specific
 // (org, user, client) triple.  Used to implement RFC 6749 §4.1.2 token
 // revocation when an authorization code is detected to have been reused.
 func (r *RefreshTokenRepository) RevokeByUserAndClient(ctx context.Context, orgID, userID uuid.UUID, clientID string) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE refresh_tokens SET revoked_at = NOW()
-		WHERE org_id = $1 AND user_id = $2 AND client_id = $3 AND revoked_at IS NULL
-	`, orgID, userID, clientID)
-	return err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err = tx.Exec(ctx, `SELECT identity.delegation_revoke_sources($1,$2,$3,$4)`, orgID, userID, clientID, nil); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW() WHERE org_id=$1 AND user_id=$2 AND client_id=$3 AND revoked_at IS NULL`, orgID, userID, clientID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // RevokeAllByUserExcept revokes all sessions for a user except the specified one.
 // Used for "sign out all other sessions" / "revoke all except current".
 func (r *RefreshTokenRepository) RevokeAllByUserExcept(ctx context.Context, orgID, userID, exceptID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE refresh_tokens SET revoked_at = NOW()
-		WHERE org_id = $1 AND user_id = $2 AND id != $3 AND revoked_at IS NULL
-	`, orgID, userID, exceptID)
-	return err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err = tx.Exec(ctx, `SELECT identity.delegation_revoke_sources($1,$2,$3,$4)`, orgID, userID, nil, exceptID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW() WHERE org_id=$1 AND user_id=$2 AND id<>$3 AND revoked_at IS NULL`, orgID, userID, exceptID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // UpdateLastSeen refreshes the last_seen_at timestamp for a token (best-effort).

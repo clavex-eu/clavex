@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
@@ -138,7 +139,28 @@ func (r *CrossOrgTrustRepository) Revoke(
 	ctx context.Context,
 	trustID, sourceOrgID uuid.UUID,
 ) error {
-	tag, err := r.pool.Exec(ctx, `
+	return r.RevokeAs(ctx, trustID, sourceOrgID, sourceOrgID.String())
+}
+
+// RevokeAs records a caller identity supplied by trusted server authentication.
+// The actor is audit text only; sourceOrgID still enforces tenant ownership.
+func (r *CrossOrgTrustRepository) RevokeAs(ctx context.Context, trustID, sourceOrgID uuid.UUID, actor string) error {
+	if actor == "" {
+		return errors.New("authenticated audit actor required")
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // safe after commit
+	guarded, err := guardTrustMutation(ctx, tx, trustID)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `SELECT set_config('clavex.trust_actor',$1,true)`, actor); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `
 		UPDATE cross_org_trusts
 		SET is_active = FALSE
 		WHERE id = $1 AND source_org_id = $2 AND is_active = TRUE
@@ -149,7 +171,20 @@ func (r *CrossOrgTrustRepository) Revoke(
 	if tag.RowsAffected() == 0 {
 		return pgx.ErrNoRows
 	}
-	return nil
+	// A revoked directional relationship cannot resurrect persistent delegation
+	// approvals/grants on later reactivation. Preserve rows; new versions required.
+	_, err = tx.Exec(ctx, `UPDATE identity.delegation_bindings SET revoked=true WHERE trust_id=$1 AND installation_id IS NOT NULL`, trustID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO identity.delegation_events(request_id,binding_id,action,actor,metadata,epoch) SELECT $2,id,'trust.revoked',$3,jsonb_build_object('trust_id',trust_id::text),COALESCE((SELECT epoch FROM identity.delegation_fences f WHERE f.installation_id=delegation_bindings.installation_id),epoch) FROM identity.delegation_bindings WHERE trust_id=$1 AND installation_id IS NOT NULL`, trustID, uuid.NewString(), actor)
+	if err != nil {
+		return err
+	}
+	if err = finishTrustMutation(ctx, tx, guarded, trustID, actor); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // GetByID returns a trust by its UUID, scoped to the given sourceOrgID.
@@ -167,7 +202,7 @@ func (r *CrossOrgTrustRepository) GetByID(
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
 // toNullableTextArray converts an empty slice to nil (SQL NULL) so that the
-// JSONB semantics (NULL = no restriction) are preserved.
+// SQL representation is preserved. Runtime client allowlists are deny-all when empty.
 func toNullableTextArray(s []string) interface{} {
 	if len(s) == 0 {
 		return nil
@@ -187,22 +222,14 @@ func collectCrossOrgTrusts(rows pgx.Rows) ([]*models.CrossOrgTrust, error) {
 	return out, rows.Err()
 }
 
-// IsTrustAllowed checks a loaded trust against the requesting client_id and
-// the intersection of requested scopes. Returns true if the exchange is
-// permitted, plus the effective (narrowed) scope string.
+// IsTrustAllowed checks trust state/client membership and computes a scope cap.
+// It is not a complete exchange authoriser: issuance must still verify ownership,
+// source aud/azp, token validity/revocation and reject explicit scope escalation.
 func IsTrustAllowed(trust *models.CrossOrgTrust, clientID, requestedScope string) (allowed bool, effectiveScope string) {
-	// Client restriction.
-	if len(trust.AllowedClientIDs) > 0 {
-		ok := false
-		for _, c := range trust.AllowedClientIDs {
-			if c == clientID {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return false, ""
-		}
+	// Match the A2b issuance contract even for future callers of this helper.
+	// A trust is not a delegation grant and an empty client list grants nothing.
+	if trust == nil || !trust.IsActive || !slices.Contains(trust.AllowedClientIDs, clientID) {
+		return false, ""
 	}
 
 	// Scope narrowing against trust's allowed_scopes.
