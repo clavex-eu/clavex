@@ -45,6 +45,11 @@ func TestH11PublicClientlessJWTBearerDoesNotInventOwner(t *testing.T) {
 		signed, err := jwt.Sign(assertion, jwt.WithKey(jwa.PS256, key))
 		require.NoError(t, err)
 		rec := h1Request(e, "POST", "/"+f.org.Slug+"/token", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {string(signed)}, "scope": {"read"}, "client_id": {resource}}, "")
+		if resource != "" {
+			require.Equal(t, 400, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "invalid_client")
+			continue
+		}
 		require.Equal(t, 200, rec.Code, rec.Body.String())
 		var out oidc.TokenSet
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
@@ -52,11 +57,7 @@ func TestH11PublicClientlessJWTBearerDoesNotInventOwner(t *testing.T) {
 		require.NoError(t, err)
 		_, present := tok.Get(oidc.OAuthClientOwnerClaim)
 		require.False(t, present)
-		expected := resource
-		if expected == "" {
-			expected = issuer
-		}
-		require.Equal(t, []string{expected}, tok.Audience())
+		require.Equal(t, []string{issuer}, tok.Audience())
 		_, _, _, err = tc.VerifyClientOwnedAccessToken(out.AccessToken)
 		require.Error(t, err)
 	}
