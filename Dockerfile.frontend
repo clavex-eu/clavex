@@ -13,6 +13,12 @@ RUN npm run lint && npm run build && node scripts/notices.mjs /build/THIRD_PARTY
 # This base includes the fixed Alpine libraries used by the static console.
 FROM ghcr.io/nginx/nginx-unprivileged:1.30.8-alpine@sha256:00dd7b9d89a7683b2681184cbaa9535aa98d93d3a138ddd9ad323a16f000e35c
 USER root
+# Retain the already reviewed zlib fix until the upstream base includes it.
+RUN curl --fail --silent --show-error --retry 3 \
+        "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/$(apk --print-arch)/zlib-1.4-r0.apk" \
+        -o /tmp/zlib.apk \
+    && apk add --no-network --upgrade /tmp/zlib.apk \
+    && rm /tmp/zlib.apk
 COPY packaging/frontend-ca-allowed.sha256 packaging/OS_NOTICES.txt /usr/share/doc/clavex/
 COPY packaging/filter-system-ca.sh /tmp/filter-system-ca.sh
 RUN sh /tmp/filter-system-ca.sh /usr/share/doc/clavex/frontend-ca-allowed.sha256 \
