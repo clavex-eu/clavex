@@ -51,14 +51,14 @@ type swedenProviderConfig struct {
 	PreviousSigningFingerprint string    `json:"previous_signing_sha256,omitempty"`
 	PreviousSigningRetireAt    time.Time `json:"previous_signing_retire_at,omitempty"`
 
-	PreviousEncryptionRef string                   `json:"previous_encryption_ref,omitempty"`
-	NextSigningRef        string                   `json:"next_signing_ref,omitempty"`
-	AuthnContext          string                   `json:"authn_context"`
-	IdentityPolicy        string                   `json:"identity_policy"`
-	Sector                string                   `json:"sector"`
-	EntityCategories      []string                 `json:"entity_categories"`
-	WantAssertionsSigned  bool                     `json:"want_assertions_signed"`
-	UI                    swedenconnect.MetadataUI `json:"ui"`
+	PreviousEncryptionRef string                             `json:"previous_encryption_ref,omitempty"`
+	NextSigningRef        string                             `json:"next_signing_ref,omitempty"`
+	AuthnContext          string                             `json:"authn_context"`
+	IdentityPolicy        repository.FederatedIdentityPolicy `json:"identity_policy"`
+	Sector                string                             `json:"sector"`
+	EntityCategories      []string                           `json:"entity_categories"`
+	WantAssertionsSigned  bool                               `json:"want_assertions_signed"`
+	UI                    swedenconnect.MetadataUI           `json:"ui"`
 }
 
 func (h *OIDCHandler) federationDB() *repository.FederatedIdentityRepository {
@@ -74,7 +74,7 @@ func (h *OIDCHandler) legacySwedenProvider() (swedenProviderConfig, error) {
 		Version: 1, EntityID: r.sp.EntityID, ACS: r.sp.ACS, Issuer: r.config.IdP,
 		MetadataSource: swedenMountedTrustRef, TrustPin: r.config.AnchorSHA256,
 		SigningRef: swedenSigningRef, EncryptionRef: swedenEncryptionRef,
-		AuthnContext: r.config.AuthnContext, IdentityPolicy: "binding-only",
+		AuthnContext: r.config.AuthnContext, IdentityPolicy: repository.FederationBindingOnly,
 		SigningFingerprint: certFingerprint(r.sp.SigningCertificate.Raw), EncryptionFingerprint: certFingerprint(r.sp.EncryptionCertificate.Raw),
 		PreviousEncryptionRetireAt: r.sp.PreviousEncryptionRetireAt,
 		Sector:                     swedenPrivateSector, WantAssertionsSigned: r.sp.WantAssertionsSigned, UI: *r.config.UI,
@@ -97,7 +97,7 @@ func (h *OIDCHandler) swedenCandidateWithTrust(ctx context.Context, org, provide
 	if legacy == nil || org.String() != legacy.config.TenantID || client != legacy.config.ClientID {
 		return nil, errors.New("Sweden Connect custody is unavailable for this tenant and client")
 	}
-	if cfg.Version != 1 || cfg.IdentityPolicy != "binding-only" || cfg.EntityID != legacy.sp.EntityID || cfg.ACS != legacy.sp.ACS ||
+	if cfg.Version != 1 || !cfg.IdentityPolicy.Valid() || cfg.EntityID != legacy.sp.EntityID || cfg.ACS != legacy.sp.ACS ||
 		(cfg.MetadataSource != swedenMountedTrustRef && cfg.MetadataSource != swedenOfficialFeed) || legacy.anchors[cfg.TrustPin] == nil {
 		return nil, errors.New("unsupported Sweden Connect configuration or custody reference")
 	}
@@ -164,7 +164,7 @@ func (h *OIDCHandler) swedenCandidateWithTrust(ctx context.Context, org, provide
 	}
 
 	r := &swedenConnectRuntime{
-		origin: legacy.origin, sp: sp, managedCredentials: cfg.hasManagedKeys(), anchor: legacy.anchors[cfg.TrustPin],
+		origin: legacy.origin, sp: sp, managedCredentials: cfg.hasManagedKeys(), identityPolicy: cfg.IdentityPolicy, anchor: legacy.anchors[cfg.TrustPin],
 		config: SwedenConnectConfig{TenantID: org.String(), ClientID: client, EntityID: cfg.EntityID, IdP: cfg.Issuer, AuthnContext: cfg.AuthnContext, UI: &cfg.UI},
 	}
 	if cachedTrust != nil {
@@ -264,56 +264,16 @@ func (h *OIDCHandler) validDigestKey(p *repository.FederationProvider) bool {
 	return len(key) > 0 && subtle.ConstantTimeCompare(p.DigestKeyCheck, federationMAC(key, []byte("clavex/federated-subject/key-check/v1"))) == 1
 }
 
-// verifiedFederatedIdentity carries the verified protocol namespace and the
-// v1 lookup key. It deliberately never holds a raw identifier after encoding.
-type verifiedFederatedIdentity struct {
-	Issuer          string
-	Protocol        string
-	Format          string
-	Scope           string
-	NameQualifier   string
-	SPNameQualifier string
-	Digest          []byte
-	Assurance       string
-	AuthenticatedAt time.Time
-}
-
-func (h *OIDCHandler) swedenIdentity(provider *repository.FederationProvider, r *swedenConnectRuntime, identity swedenconnect.Identity) (verifiedFederatedIdentity, error) {
-	if identity.NameIDFormat != swedenconnect.PersistentNameID || identity.NameID == "" || len(identity.NameID) > 1024 {
-		return verifiedFederatedIdentity{}, repository.ErrFederationAuthority
+func (h *OIDCHandler) swedenIdentity(provider *repository.FederationProvider, r *swedenConnectRuntime, identity swedenconnect.Identity) (repository.VerifiedFederatedIdentity, error) {
+	if identity.NameIDFormat != swedenconnect.PersistentNameID {
+		return repository.VerifiedFederatedIdentity{}, repository.ErrFederationAuthority
 	}
 	// The Sweden Connect verifier permits explicit equal qualifiers or their
 	// omission. The canonical effective qualifiers are the trusted issuer/SP.
-	i := verifiedFederatedIdentity{Issuer: r.config.IdP, Protocol: "saml2", Format: identity.NameIDFormat, Scope: r.sp.EntityID,
+	i := repository.VerifiedFederatedIdentity{Issuer: r.config.IdP, Protocol: "saml2", Format: identity.NameIDFormat, Scope: r.sp.EntityID,
 		NameQualifier: r.config.IdP, SPNameQualifier: r.sp.EntityID, Assurance: identity.Context, AuthenticatedAt: identity.AuthenticationTime}
-	key := h.federationDigestKey()
-	if len(key) == 0 {
-		return i, repository.ErrFederationAuthority
-	}
-	b, _ := json.Marshal([]string{provider.OrgID.String(), provider.ID.String(), i.Protocol, i.Issuer, i.Format,
-		i.Scope, i.NameQualifier, i.SPNameQualifier, identity.NameID})
-	i.Digest = federationMAC(key, b)
-	clear(b)
-	return i, nil
-}
-
-func (i verifiedFederatedIdentity) addBinding(ctx context.Context, tx pgx.Tx, org, provider, user, actor uuid.UUID) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := tx.QueryRow(ctx, `INSERT INTO federated_identity_bindings
-		(org_id,provider_id,user_id,created_by,issuer,protocol,subject_format,sp_scope,name_qualifier,sp_name_qualifier,digest_version,subject_digest)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,$11) RETURNING id`,
-		org, provider, user, actor, i.Issuer, i.Protocol, i.Format, i.Scope, i.NameQualifier, i.SPNameQualifier, i.Digest).Scan(&id)
-	return id, err
-}
-
-func (h *OIDCHandler) resolveSwedenBinding(ctx context.Context, p *repository.FederationProvider, identity verifiedFederatedIdentity) (uuid.UUID, uuid.UUID, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	var id, user uuid.UUID
-	err := h.pool.QueryRow(ctx, `SELECT id,user_id FROM federated_identity_bindings
-		WHERE org_id=$1 AND provider_id=$2 AND digest_version=1 AND subject_digest=$3 AND revoked_at IS NULL`,
-		p.OrgID, p.ID, identity.Digest).Scan(&id, &user)
-	return id, user, err
+	err := i.DigestSubject(h.federationDigestKey(), provider.OrgID, provider.ID, identity.NameID)
+	return i, err
 }
 
 func certFingerprint(raw []byte) string {

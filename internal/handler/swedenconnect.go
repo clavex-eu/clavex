@@ -71,6 +71,7 @@ type swedenProvisionedKey struct {
 
 type swedenConnectRuntime struct {
 	managedCredentials bool
+	identityPolicy     repository.FederatedIdentityPolicy
 	custody            map[string]swedenProvisionedKey
 	provider           *repository.FederationProvider
 	config             SwedenConnectConfig
@@ -495,14 +496,24 @@ func (h *OIDCHandler) SwedenConnectACS(c echo.Context) error {
 			}
 			return c.NoContent(http.StatusNoContent)
 		}
-		binding, user, err := h.resolveSwedenBinding(ctx, r.provider, identity)
-		if errors.Is(err, pgx.ErrNoRows) {
+		identities := h.federationDB()
+		binding, err := identities.ResolveBinding(ctx, r.provider, identity)
+		if errors.Is(err, pgx.ErrNoRows) && r.identityPolicy == repository.FederationJIT {
+			if login.MaxAge > 0 && time.Now().Unix()-result.AuthenticationTime.Unix() > int64(login.MaxAge) {
+				return echo.ErrForbidden
+			}
+			if err := h.checkSwedenLoginPolicy(ctx, c.RealIP(), login, tx.ClientCreatedAt); err != nil {
+				return err
+			}
+			binding, err = identities.ProvisionBinding(ctx, r.provider, identity)
+		}
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, repository.ErrFederationAuthority) {
 			return echo.ErrForbidden
 		}
 		if err != nil {
 			return echo.ErrServiceUnavailable
 		}
-		userID = user
+		userID = binding.UserID
 		encryptionCertificate := r.sp.EncryptionCertificate
 		if result.UsedPreviousDecryption {
 			encryptionCertificate = r.sp.PreviousEncryptionCertificate
@@ -512,7 +523,7 @@ func (h *OIDCHandler) SwedenConnectACS(c echo.Context) error {
 			signingFingerprint = certFingerprint(r.sp.SigningCertificate.Raw)
 		}
 		ctx = repository.WithFederatedCode(ctx, repository.FederatedCodeProvenance{
-			ProviderID: r.provider.ID, BindingID: binding, SecurityEpoch: r.provider.SecurityEpoch, ClientCreatedAt: tx.ClientCreatedAt,
+			ProviderID: r.provider.ID, BindingID: binding.ID, SecurityEpoch: r.provider.SecurityEpoch, ClientCreatedAt: tx.ClientCreatedAt,
 			SigningFingerprint:      signingFingerprint,
 			EncryptionFingerprint:   certFingerprint(encryptionCertificate.Raw),
 			IdPSigningFingerprint:   result.ResponseSigner,
@@ -532,16 +543,10 @@ func (h *OIDCHandler) SwedenConnectACS(c echo.Context) error {
 }
 
 func (h *OIDCHandler) admitSwedenUser(ctx context.Context, ip string, login *session.LoginSession, created time.Time, userID uuid.UUID) (*models.User, error) {
+	if err := h.checkSwedenLoginPolicy(ctx, ip, login, created); err != nil {
+		return nil, err
+	}
 	tenant := uuid.MustParse(login.OrgID)
-	org, err := h.orgs.GetBySlug(ctx, login.OrgSlug)
-	if err != nil || org == nil || org.ID != tenant || !org.IsActive || org.MFARequired {
-		return nil, echo.ErrForbidden
-	}
-	client, err := h.clients.GetForOrg(ctx, login.ClientID, tenant)
-	if err != nil || !client.IsActive || !client.CreatedAt.Equal(created) || !client.RequirePKCE ||
-		client.MFARequired || !slices.Contains(client.RedirectURIs, login.RedirectURI) {
-		return nil, echo.ErrForbidden
-	}
 	user, err := h.users.GetByID(ctx, userID)
 	if err != nil || user == nil || user.OrgID != tenant || !user.IsActive || user.MFARequired || len(user.RequiredActions) != 0 {
 		return nil, echo.ErrForbidden
@@ -555,31 +560,45 @@ func (h *OIDCHandler) admitSwedenUser(ctx context.Context, ip string, login *ses
 			return nil, echo.ErrForbidden
 		}
 	}
+	return user, nil
+}
+
+func (h *OIDCHandler) checkSwedenLoginPolicy(ctx context.Context, ip string, login *session.LoginSession, created time.Time) error {
+	tenant := uuid.MustParse(login.OrgID)
+	org, err := h.orgs.GetBySlug(ctx, login.OrgSlug)
+	if err != nil || org == nil || org.ID != tenant || !org.IsActive || org.MFARequired {
+		return echo.ErrForbidden
+	}
+	client, err := h.clients.GetForOrg(ctx, login.ClientID, tenant)
+	if err != nil || !client.IsActive || !client.CreatedAt.Equal(created) || !client.RequirePKCE ||
+		client.MFARequired || !slices.Contains(client.RedirectURIs, login.RedirectURI) {
+		return echo.ErrForbidden
+	}
 	captcha, err := h.captchaRepo.Get(ctx, tenant)
 	if err != nil || captcha != nil && captcha.IsActive {
-		return nil, echo.ErrForbidden
+		return echo.ErrForbidden
 	}
 	rule, err := h.ipRules.CheckIP(ctx, tenant, ip)
 	if err != nil || rule == "deny" {
-		return nil, echo.ErrForbidden
+		return echo.ErrForbidden
 	}
 	policy, err := h.policies.LoadPolicy(ctx, tenant, nil)
 	if err != nil {
-		return nil, echo.ErrServiceUnavailable
+		return echo.ErrServiceUnavailable
 	}
 	for _, rule := range policy.Rules {
 		if rule.Enabled {
-			return nil, echo.ErrForbidden
+			return echo.ErrForbidden
 		}
 	}
 	flows, err := repository.NewLoginFlowRepository(h.pool).ListByOrg(ctx, tenant)
 	if err != nil {
-		return nil, echo.ErrServiceUnavailable
+		return echo.ErrServiceUnavailable
 	}
 	for _, flow := range flows {
 		if flow.IsActive {
-			return nil, echo.ErrForbidden
+			return echo.ErrForbidden
 		}
 	}
-	return user, nil
+	return nil
 }

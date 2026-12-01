@@ -329,7 +329,7 @@ func (h *OIDCHandler) SwedenImport(c echo.Context) error {
 		if err != nil {
 			return err
 		}
-		if _, err := identity.addBinding(ctx, tx, org, provider.ID, user, actor); err != nil {
+		if _, err := repository.InsertFederatedBinding(ctx, tx, org, provider.ID, user, actor, identity); err != nil {
 			return err
 		}
 		return h.federationDB().Audit(ctx, org, actor, provider.ID, "provider.imported")
@@ -513,7 +513,7 @@ func (h *OIDCHandler) startSwedenEnrollment(ctx context.Context, p *repository.F
 	return id, err
 }
 
-func (h *OIDCHandler) completeSwedenEnrollment(ctx context.Context, p *repository.FederationProvider, id uuid.UUID, login string, evidence verifiedFederatedIdentity) error {
+func (h *OIDCHandler) completeSwedenEnrollment(ctx context.Context, p *repository.FederationProvider, id uuid.UUID, login string, evidence repository.VerifiedFederatedIdentity) error {
 	hash := sha256.Sum256([]byte(login))
 	data, err := json.Marshal(evidence)
 	if err != nil {
@@ -581,11 +581,11 @@ func (h *OIDCHandler) SwedenDecide(c echo.Context) error {
 			if err := h.eligibleSwedenEnrollment(ctx, p.OrgID, user); err != nil {
 				return err
 			}
-			var identity verifiedFederatedIdentity
+			var identity repository.VerifiedFederatedIdentity
 			if json.Unmarshal(evidence, &identity) != nil || len(identity.Digest) != sha256.Size {
 				return echo.ErrConflict
 			}
-			if _, err := identity.addBinding(ctx, tx, p.OrgID, p.ID, user, actor); err != nil {
+			if _, err := repository.InsertFederatedBinding(ctx, tx, p.OrgID, p.ID, user, actor, identity); err != nil {
 				return err
 			}
 		}

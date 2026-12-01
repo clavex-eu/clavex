@@ -14,6 +14,7 @@ interface Configuration {
   issuer: string
   metadata_source: string
   trust_pin: string
+  identity_policy: "binding-only" | "jit"
   authn_context: string
   sector: string
   signing_ref: string
@@ -188,7 +189,7 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
         <div className="min-w-0"><dt className="font-medium">Application</dt><dd className="break-all">{provider.client_id}</dd></div>
         <div className="min-w-0"><dt className="font-medium">Metadata valid until</dt><dd>{provider.metadata_valid_until ? new Date(provider.metadata_valid_until).toLocaleString() : 'Unknown'}</dd></div>
         <div className="min-w-0"><dt className="font-medium">Trust anchor SHA-256</dt><dd className="break-all">{configuration.trust_pin}</dd></div>
-        <div className="min-w-0"><dt className="font-medium">Identity policy</dt><dd>Exact persistent NameID binding</dd></div>
+        <div className="min-w-0"><dt className="font-medium">Identity policy</dt><dd>{provider.configuration.identity_policy === 'jit' ? 'Just-in-time provisioning' : 'Existing bindings only'}</dd></div>
       </dl>
 
       {!provider.sql_authority && (
@@ -229,6 +230,16 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
                 <select className={input} value={configuration.authn_context} onChange={(event) => update({ authn_context: event.target.value })}>
                   <option value={loa + 'loa2'}>LoA2</option><option value={loa + 'loa3'}>LoA3</option>
                 </select>
+              </label>
+              <label className="text-sm">Identity resolution
+                <select className={input} value={configuration.identity_policy ?? 'binding-only'}
+                  onChange={(event) => update({ identity_policy: event.target.value === 'jit' ? 'jit' : 'binding-only' })}>
+                  <option value="binding-only">Existing bindings only</option>
+                  <option value="jit">Provision new users on first sign-in</option>
+                </select>
+                {configuration.identity_policy === 'jit' && <span className="mt-1 block text-gray-600">
+                  A verified persistent identity can create a tenant account with no assigned roles.
+                </span>}
               </label>
               <label className="text-sm">Sector
                 <select className={input} value={configuration.sector} onChange={(event) => update({ sector: event.target.value })}>

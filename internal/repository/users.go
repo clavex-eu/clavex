@@ -24,8 +24,12 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 }
 
 func (r *UserRepository) Create(ctx context.Context, orgID uuid.UUID, email string, firstName, lastName *string) (*models.User, error) {
+	return createUser(ctx, r.pool, orgID, email, firstName, lastName)
+}
+
+func createUser(ctx context.Context, q Querier, orgID uuid.UUID, email string, firstName, lastName *string) (*models.User, error) {
 	u := &models.User{}
-	err := r.pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		INSERT INTO users (org_id, email, first_name, last_name)
 		VALUES ($1, $2, $3, $4)
 		RETURNING id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified, metadata, created_at, updated_at, last_login_at
@@ -136,15 +140,7 @@ func (r *UserRepository) CreateWithExternalID(
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	u := &models.User{}
-	err = tx.QueryRow(ctx, `
-		INSERT INTO users (org_id, email, first_name, last_name)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified, metadata, created_at, updated_at, last_login_at
-	`, orgID, email, firstName, lastName).Scan(
-		&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
-		&u.IsActive, &u.IsEmailVerified, &u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
-	)
+	u, err := createUser(ctx, tx, orgID, email, firstName, lastName)
 	if err != nil {
 		return nil, err
 	}

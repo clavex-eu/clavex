@@ -1665,7 +1665,12 @@
             "type": "string"
           },
           "identity_policy": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "binding-only",
+              "jit"
+            ],
+            "description": "Exact existing binding is the default. Opt-in JIT can create a minimally privileged user and binding for a verified persistent subject."
           },
           "sector": {
             "type": "string"

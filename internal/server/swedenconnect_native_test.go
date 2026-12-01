@@ -979,6 +979,62 @@ func TestSwedenConnectNative(t *testing.T) {
 			require.NoError(t, err)
 			requestVerificationKey = publicCert.PublicKey.(*rsa.PublicKey)
 			redeem(t, callback(t, &otherClient, start(t, client, startURL), "synthetic-pseudonym", 302), 200)
+			t.Run("opt-in JIT across replicas", func(t *testing.T) {
+				const subject = "new-jit-pseudonym"
+				callback(t, &otherClient, start(t, client, startURL), subject, 403)
+				conf := fields["configuration"].(map[string]any)
+				beforeEnable := start(t, client, startURL)
+				conf["identity_policy"] = "jit"
+				fields = admin(client, "PUT", "/config", map[string]any{"expected_revision": fields["revision"], "enabled": true, "configuration": conf}, 200)
+				callback(t, &otherClient, beforeEnable, subject, 403)
+
+				first, second := makeNamedForm(t, start(t, client, startURL), subject), makeNamedForm(t, start(t, &otherClient, startURL), subject)
+				type callbackResult struct {
+					response *http.Response
+					err      error
+				}
+				results := make(chan callbackResult, 2)
+				ready := make(chan struct{})
+				post := func(browser *http.Client, form url.Values) {
+					<-ready
+					r, err := browser.PostForm(acs, form)
+					results <- callbackResult{response: r, err: err}
+				}
+				go post(&otherClient, first)
+				go post(client, second)
+				close(ready)
+				var accessTokens []string
+				for range 2 {
+					result := <-results
+					require.NoError(t, result.err)
+					result.response.Body.Close()
+					require.Equal(t, 302, result.response.StatusCode)
+					accessTokens = append(accessTokens, redeem(t, result.response, 200))
+				}
+				var jitUser, jitBinding uuid.UUID
+				require.NoError(t, pool.QueryRow(ctx, `SELECT id FROM users WHERE org_id=$1
+					AND email LIKE '%@federated.invalid' AND is_active AND NOT is_email_verified
+					AND NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id=users.id)
+					AND (SELECT count(*) FROM users WHERE org_id=$1 AND email LIKE '%@federated.invalid')=1`, org.ID).Scan(&jitUser))
+				require.NoError(t, pool.QueryRow(ctx, `SELECT id FROM federated_identity_bindings WHERE org_id=$1 AND user_id=$2`, org.ID, jitUser).Scan(&jitBinding))
+				for _, access := range accessTokens {
+					checkSubject(access, jitUser.String())
+				}
+				var auditCount int
+				require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM audit.audit_logs WHERE org_id=$1
+					AND action='federation.binding.provisioned' AND resource_id=$2`, org.ID, jitBinding.String()).Scan(&auditCount))
+				require.Equal(t, 1, auditCount)
+				issued := callback(t, &otherClient, start(t, client, startURL), subject, 302)
+				admin(client, "POST", "/bindings/"+jitBinding.String()+"/revoke", nil, 204)
+				redeem(t, issued, 400)
+				callback(t, &otherClient, start(t, client, startURL), subject, 403)
+				checkSubject(redeem(t, callback(t, client, start(t, &otherClient, startURL), "synthetic-pseudonym", 302), 200), user.ID.String())
+
+				conf["identity_policy"] = "binding-only"
+				fields = admin(client, "PUT", "/config", map[string]any{"expected_revision": fields["revision"], "enabled": true, "configuration": conf}, 200)
+				callback(t, &otherClient, start(t, client, startURL), "different-unknown-subject", 403)
+			})
+
 			keyAction("POST", "/"+next["id"].(string)+"/state", map[string]any{"state": "revoked"}, 204)
 			meta, err = otherClient.Get(entity)
 			require.NoError(t, err)
