@@ -17,7 +17,9 @@ type FederatedCodeProvenance struct {
 	EncryptionFingerprint   string
 	IdPSigningFingerprint   string
 	IdPAssertionFingerprint string
-	SPID                    *SPIDCodeAuthority `json:",omitempty"`
+	SPID                    *SPIDCodeAuthority         `json:",omitempty"`
+	NationalSAML            *NationalSAMLCodeAuthority `json:",omitempty"`
+	Broker                  *BrokerCodeAuthority       `json:",omitempty"`
 }
 
 // SPIDCodeAuthority pins the SPID tenant settings and the actual IdP registry
@@ -28,4 +30,27 @@ type SPIDCodeAuthority struct {
 	MetadataSHA256 string
 	SettingsAt     time.Time
 	RegistrationAt time.Time
+	CredentialID   *uuid.UUID `json:",omitempty"`
+}
+
+// NationalSAMLCodeAuthority captures the registered SAML SP configuration, signing
+// credential and issuer used by an accepted callback.
+type NationalSAMLCodeAuthority struct {
+	Scheme                string
+	IdpSigningFingerprint string
+	RegistrationID        uuid.UUID
+	SigningID             *uuid.UUID
+	SigningFingerprint    string
+	SettingsAt            time.Time
+	Issuer                string
+	EntityID              string
+}
+
+// BrokerCodeAuthority binds a verified OIDC result to its upstream registration.
+type BrokerCodeAuthority struct {
+	RegistrationID uuid.UUID
+	Scheme         string
+	SettingsAt     time.Time
+	Issuer         string
+	Audience       string
 }

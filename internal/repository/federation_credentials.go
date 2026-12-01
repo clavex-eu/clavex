@@ -18,11 +18,15 @@ const (
 	SAMLAssertionSigning FederationKeyPurpose = "saml-assertion-signing"
 	SAMLDecryption       FederationKeyPurpose = "saml-decryption"
 	SAMLMetadataSigning  FederationKeyPurpose = "saml-metadata-signing"
+	// BundIDLegacyPair is only imported from the existing BundID SAML
+	// registration, which uses the same registered certificate for both operations.
+	BundIDLegacyPair       FederationKeyPurpose = "saml-bundid-legacy-pair"
+	SPIDPlatformCredential FederationKeyPurpose = "saml-spid-platform"
 )
 
 func (p FederationKeyPurpose) Valid() bool {
 	switch p {
-	case SAMLRequestSigning, SAMLAssertionSigning, SAMLDecryption, SAMLMetadataSigning:
+	case SAMLRequestSigning, SAMLAssertionSigning, SAMLDecryption, SAMLMetadataSigning, BundIDLegacyPair, SPIDPlatformCredential:
 		return true
 	}
 	return false
@@ -53,10 +57,21 @@ func (c *FederationCredential) fields() []any {
 
 func (r *SigningKeyRepository) ListFederationCredentials(ctx context.Context, owner *uuid.UUID, provider *uuid.UUID) ([]FederationCredential, error) {
 	rows, err := queryForContext(ctx, r.pool).Query(ctx, `SELECT `+federationCredentialCols+`,
-	COALESCE((SELECT jsonb_agg(jsonb_build_object('provider_id',p.id,'slot',v.slot))
-	 FROM federation_providers p CROSS JOIN LATERAL jsonb_each_text(p.configuration) v(slot,ref)
-	 WHERE ($1::uuid IS NULL OR p.org_id=$1) AND ($2::uuid IS NULL OR p.id=$2)
-	 AND v.ref='managed:'||k.id::text AND v.slot IN ('signing_ref','encryption_ref','next_signing_ref','next_encryption_ref','previous_signing_ref','previous_encryption_ref')),'[]')
+	COALESCE((SELECT jsonb_agg(jsonb_build_object('provider_id',r.provider_id,'slot',r.slot)) FROM (
+	SELECT p.id AS provider_id,v.slot FROM federation_providers p
+	CROSS JOIN LATERAL jsonb_each_text(p.configuration) v(slot,ref)
+	WHERE ($1::uuid IS NULL OR p.org_id=$1) AND ($2::uuid IS NULL OR p.id=$2)
+	AND v.ref='managed:'||k.id::text AND v.slot IN ('signing_ref','encryption_ref','next_signing_ref','next_encryption_ref','previous_signing_ref','previous_encryption_ref')
+	UNION ALL
+	SELECT e.id,'signing_ref' FROM eidas_configs e
+	WHERE e.org_id=$1 AND $2::uuid IS NULL AND e.managed_signing_id=k.id
+	UNION ALL
+	SELECT b.org_id,'bundid_saml_registration' FROM bundid_saml_configs b
+	WHERE b.org_id=$1 AND $2::uuid IS NULL AND b.managed_credential_id=k.id
+	UNION ALL
+	SELECT sp.id,'spid_platform_registration' FROM spid_instance_config sp
+	WHERE $1::uuid IS NULL AND $2::uuid IS NULL AND sp.managed_credential_id=k.id
+	) r),'[]')
 	FROM signing_keys k WHERE federation_state IS NOT NULL AND
 	(k.org_id IS NOT DISTINCT FROM $1 OR ($2::uuid IS NOT NULL AND k.org_id IS NULL AND
 	 EXISTS (SELECT 1 FROM federation_credential_grants g JOIN federation_providers p ON p.id=g.provider_id WHERE g.credential_id=k.id AND g.provider_id=$2 AND p.org_id=$1)))
@@ -99,6 +114,35 @@ func (r *SigningKeyRepository) ResolveFederationCredential(ctx context.Context, 
 	(SELECT 1 FROM federation_credential_grants g JOIN federation_providers p ON p.id=g.provider_id WHERE g.credential_id=k.id AND g.provider_id=$4 AND p.org_id=$3)))`, id, purpose, org, provider).
 		Scan(append(c.fields(), &c.EncryptedKey)...)
 	return c, err
+}
+
+// ResolveSPIDCredential uses the singleton platform registration as the
+// authority, independent of per-provider tenant credential grants.
+func (r *SigningKeyRepository) ResolveSPIDCredential(ctx context.Context, registration, id uuid.UUID) (FederationCredential, error) {
+	var key FederationCredential
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT `+federationCredentialCols+`,k.key_enc
+		FROM signing_keys k JOIN spid_instance_config sp ON sp.managed_credential_id=k.id
+		WHERE sp.id=$1 AND k.id=$2 AND k.key_use=$3 AND k.org_id IS NULL AND k.federation_state='ready'
+		AND NOT pg_is_in_recovery()
+		AND k.certificate_not_before<=statement_timestamp() AND k.certificate_not_after>statement_timestamp()`,
+		registration, id, SPIDPlatformCredential).Scan(append(key.fields(), &key.EncryptedKey)...)
+	return key, err
+}
+
+// SPIDPlatformCredentialUsable protects legacy resume and federated session
+// reuse after a managed key is revoked while preserving pre-import behavior.
+func (r *SigningKeyRepository) SPIDPlatformCredentialUsable(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var allowed bool
+	err := r.pool.QueryRow(ctx, `SELECT NOT pg_is_in_recovery() AND NOT EXISTS (
+		SELECT 1 FROM spid_instance_config sp WHERE sp.managed_credential_id IS NOT NULL AND NOT EXISTS (
+			SELECT 1 FROM signing_keys k WHERE k.id=sp.managed_credential_id AND k.org_id IS NULL
+			  AND k.key_use=$1 AND k.federation_state='ready'
+			  AND k.certificate_not_before<=statement_timestamp()
+			  AND k.certificate_not_after>statement_timestamp()
+		))`, SPIDPlatformCredential).Scan(&allowed)
+	return allowed, err
 }
 
 // LockFederationCredential orders grant/key revocation against issuance.

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,12 @@ type FederationEnrollment struct {
 }
 
 func lockEnrollmentProvider(ctx context.Context, tx pgx.Tx, p *FederationProvider) error {
+	if p.UpstreamRegistrationID != uuid.Nil {
+		return lockBrokerProvider(ctx, tx, p.OrgID, p.ID, p.UpstreamRegistrationID, p.SecurityEpoch)
+	}
+	if scheme := strings.SplitN(p.Selector, ":", 2)[0]; scheme == "eidas" || scheme == "bundid-saml" {
+		return lockNationalSAMLProvider(ctx, tx, p.OrgID, p.ID, p.SecurityEpoch, scheme)
+	}
 	if p.ClientID == "" {
 		return lockSPIDProvider(ctx, tx, p.OrgID, p.ID, p.SecurityEpoch)
 	}
@@ -154,7 +161,32 @@ func (r *FederatedIdentityRepository) DecideEnrollment(ctx context.Context, p *F
 					return ErrFederationAuthority
 				}
 			}
-			if p.ClientID == "" {
+			if p.UpstreamRegistrationID != uuid.Nil {
+				if identity.BrokerTrust == nil || identity.Protocol != "oidc" ||
+					identity.BrokerTrust.RegistrationID != p.UpstreamRegistrationID || identity.BrokerTrust.Issuer != identity.Issuer ||
+					identity.BrokerTrust.Audience != identity.Scope {
+					return ErrFederationAuthority
+				}
+				if err := lockBrokerTrust(ctx, tx, p.OrgID, p.ID, *identity.BrokerTrust); err != nil {
+					return err
+				}
+			} else if scheme := strings.SplitN(p.Selector, ":", 2)[0]; scheme == "eidas" || scheme == "bundid-saml" {
+				if identity.NationalSAMLTrust == nil || identity.NationalSAMLTrust.Scheme != scheme || identity.Protocol != nationalSAMLProtocol(scheme) ||
+					identity.NationalSAMLTrust.Issuer != identity.Issuer || identity.NationalSAMLTrust.EntityID != identity.Scope {
+					return ErrFederationAuthority
+				}
+				var allowed bool
+				if err := tx.QueryRow(ctx, `SELECT configuration->>'issuer'=$2 AND COALESCE(configuration->>'idp_signing_sha256','')=$3 FROM federation_providers WHERE id=$1`,
+					p.ID, identity.Issuer, identity.NationalSAMLTrust.IdpSigningFingerprint).Scan(&allowed); err != nil {
+					return err
+				}
+				if !allowed {
+					return ErrFederationAuthority
+				}
+				if err := lockNationalSAMLTrust(ctx, tx, p.OrgID, *identity.NationalSAMLTrust); err != nil {
+					return err
+				}
+			} else if p.ClientID == "" {
 				if identity.SPIDTrust == nil || identity.Protocol != "spid-saml2" || identity.SPIDTrust.Issuer != identity.Issuer || identity.SPIDTrust.EntityID != identity.Scope {
 					return ErrFederationAuthority
 				}
@@ -211,18 +243,30 @@ func (r *FederatedIdentityRepository) CheckLinkProof(ctx context.Context, p *Fed
 	return err
 }
 
-func (r *FederatedIdentityRepository) SelfServiceSchemes(ctx context.Context, org uuid.UUID) ([]string, error) {
+type FederationLinkOption struct {
+	Scheme string
+	Label  string
+}
+
+func (r *FederatedIdentityRepository) SelfServiceSchemes(ctx context.Context, org uuid.UUID) ([]FederationLinkOption, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	rows, err := r.pool.Query(ctx, `SELECT CASE WHEN p.selector='sweden-connect' THEN p.selector ELSE 'spid' END
-		FROM federation_providers p WHERE p.org_id=$1 AND p.enabled AND NOT p.tombstoned
+	rows, err := r.pool.Query(ctx, `SELECT CASE WHEN i.id IS NOT NULL THEN i.provider_type||':'||i.id::text ELSE split_part(p.selector,':',1) END,
+        COALESCE(i.name,CASE split_part(p.selector,':',1)
+            WHEN 'spid' THEN 'SPID' WHEN 'eidas' THEN 'eIDAS'
+            WHEN 'bundid-saml' THEN 'BundID' ELSE 'Sweden Connect' END)
+		FROM federation_providers p LEFT JOIN identity_providers i ON i.org_id=p.org_id AND i.id=p.upstream_registration_id
+		WHERE p.org_id=$1 AND p.enabled AND NOT p.tombstoned
 		AND p.configuration @> '{"self_service_linking":true}'
 		AND ((p.selector='sweden-connect' AND p.metadata_valid_until>statement_timestamp()
 		   AND EXISTS(SELECT 1 FROM federation_authority))
-		   OR (p.selector='spid:'||$1::uuid::text AND EXISTS(SELECT 1 FROM spid_configs WHERE org_id=$1 AND is_active)))
+		   OR (p.selector='spid:'||$1::uuid::text AND EXISTS(SELECT 1 FROM spid_configs WHERE org_id=$1 AND is_active))
+		   OR (p.selector='eidas:'||$1::uuid::text AND EXISTS(SELECT 1 FROM eidas_configs WHERE org_id=$1 AND is_active))
+ OR (p.selector='bundid-saml:'||$1::uuid::text AND EXISTS(SELECT 1 FROM bundid_saml_configs WHERE org_id=$1 AND is_active))
+           OR (i.is_active AND i.provider_type IN ('cie','bundid') AND i.provider_type=split_part(p.selector,':',1)))
 		ORDER BY p.selector`, org)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[FederationLinkOption])
 }

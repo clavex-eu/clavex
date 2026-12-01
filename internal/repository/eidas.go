@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
@@ -22,7 +23,7 @@ func (r *EidasRepository) GetConfig(ctx context.Context, orgID uuid.UUID) (*mode
 	const q = `SELECT id, org_id, entity_id, eidas_node_url, acs_url,
 	                   idp_cert_pem, sp_cert_pem, sp_key_pem, requested_loa,
 	                   org_name, org_display_name, org_url, contact_email,
-	                   is_active, created_at, updated_at
+	                   is_active, created_at, updated_at, managed_signing_id
 	             FROM eidas_configs WHERE org_id = $1`
 	row := r.pool.QueryRow(ctx, q, orgID)
 	cfg := &models.EidasConfig{}
@@ -30,7 +31,7 @@ func (r *EidasRepository) GetConfig(ctx context.Context, orgID uuid.UUID) (*mode
 		&cfg.ID, &cfg.OrgID, &cfg.EntityID, &cfg.EidasNodeURL, &cfg.ACSURL,
 		&cfg.IdpCertPem, &cfg.SpCertPem, &cfg.SpKeyPem, &cfg.RequestedLoA,
 		&cfg.OrgName, &cfg.OrgDisplayName, &cfg.OrgURL, &cfg.ContactEmail,
-		&cfg.IsActive, &cfg.CreatedAt, &cfg.UpdatedAt,
+		&cfg.IsActive, &cfg.CreatedAt, &cfg.UpdatedAt, &cfg.ManagedSigningID,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -49,7 +50,7 @@ func (r *EidasRepository) Upsert(ctx context.Context, cfg *models.EidasConfig) (
 	               entity_id        = EXCLUDED.entity_id,
 	               eidas_node_url   = EXCLUDED.eidas_node_url,
 	               acs_url          = EXCLUDED.acs_url,
-	               idp_cert_pem     = EXCLUDED.idp_cert_pem,
+	               idp_cert_pem     = COALESCE(NULLIF(EXCLUDED.idp_cert_pem, ''), eidas_configs.idp_cert_pem),
 	               sp_cert_pem      = CASE WHEN EXCLUDED.sp_cert_pem = '' THEN eidas_configs.sp_cert_pem ELSE EXCLUDED.sp_cert_pem END,
 	               sp_key_pem       = CASE WHEN EXCLUDED.sp_key_pem  = '' THEN eidas_configs.sp_key_pem  ELSE EXCLUDED.sp_key_pem  END,
 	               requested_loa    = EXCLUDED.requested_loa,
@@ -59,10 +60,12 @@ func (r *EidasRepository) Upsert(ctx context.Context, cfg *models.EidasConfig) (
 	               contact_email    = EXCLUDED.contact_email,
 	               is_active        = EXCLUDED.is_active,
 	               updated_at       = NOW()
+	           WHERE eidas_configs.managed_signing_id IS NULL
+	             OR (EXCLUDED.sp_cert_pem = '' AND EXCLUDED.sp_key_pem = '')
 	           RETURNING id, org_id, entity_id, eidas_node_url, acs_url,
 	                     idp_cert_pem, sp_cert_pem, sp_key_pem, requested_loa,
 	                     org_name, org_display_name, org_url, contact_email,
-	                     is_active, created_at, updated_at`
+	                     is_active, created_at, updated_at, managed_signing_id`
 	row := r.pool.QueryRow(ctx, q,
 		cfg.OrgID, cfg.EntityID, cfg.EidasNodeURL, cfg.ACSURL,
 		cfg.IdpCertPem, cfg.SpCertPem, cfg.SpKeyPem, cfg.RequestedLoA,
@@ -73,7 +76,36 @@ func (r *EidasRepository) Upsert(ctx context.Context, cfg *models.EidasConfig) (
 		&out.ID, &out.OrgID, &out.EntityID, &out.EidasNodeURL, &out.ACSURL,
 		&out.IdpCertPem, &out.SpCertPem, &out.SpKeyPem, &out.RequestedLoA,
 		&out.OrgName, &out.OrgDisplayName, &out.OrgURL, &out.ContactEmail,
-		&out.IsActive, &out.CreatedAt, &out.UpdatedAt,
+		&out.IsActive, &out.CreatedAt, &out.UpdatedAt, &out.ManagedSigningID,
 	)
 	return out, err
+}
+
+// ImportManagedSigning switches custody and records the change in the same
+// transaction. The config revision prevents a stale certificate import.
+func (r *EidasRepository) ImportManagedSigning(ctx context.Context, org, registration, actor uuid.UUID, revision time.Time, key FederationCredential) error {
+	if key.OrgID == nil || *key.OrgID != org || key.Purpose != SAMLRequestSigning {
+		return ErrFederationAuthority
+	}
+	return NewFederatedIdentityRepository(r.pool).Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var locked uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM eidas_configs
+			WHERE org_id=$1 AND id=$2 AND updated_at=$3 AND managed_signing_id IS NULL
+			  AND sp_key_pem <> '' FOR UPDATE`, org, registration, revision).Scan(&locked); err != nil {
+			return err
+		}
+		if err := NewSigningKeyRepository(r.pool).InsertFederationCredential(ctx, key); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE eidas_configs
+			SET managed_signing_id=$2, sp_key_pem='', updated_at=clock_timestamp()
+			WHERE id=$1`, locked, key.ID); err != nil {
+			return err
+		}
+		kind, resource := "federation_credential", key.ID.String()
+		return NewAuditRepository(r.pool).Record(ctx, &models.AuditLog{
+			OrgID: &org, UserID: &actor, Action: "federation.credential.imported",
+			ResourceType: &kind, ResourceID: &resource, Status: "success",
+		})
+	})
 }

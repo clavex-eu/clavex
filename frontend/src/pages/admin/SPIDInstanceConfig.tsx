@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios'
 import { useState, useEffect } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, ShieldCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
@@ -20,9 +20,10 @@ interface SPIDInstanceConfig {
   entity_type: 'private' | 'public'
   created_at?: string
   updated_at?: string
+  managed_credential_id?: string
 }
 
-type FormState = Omit<SPIDInstanceConfig, 'id' | 'created_at' | 'updated_at'>
+type FormState = Omit<SPIDInstanceConfig, 'id' | 'created_at' | 'updated_at' | 'managed_credential_id'>
 
 const DEFAULT_FORM: FormState = {
   entity_id: '',
@@ -38,6 +39,7 @@ const DEFAULT_FORM: FormState = {
 }
 
 export default function SPIDInstanceConfigPage() {
+  const queries = useQueryClient()
   const [form, setForm] = useState<FormState>(DEFAULT_FORM)
   const [isNew, setIsNew] = useState(false)
 
@@ -88,6 +90,7 @@ export default function SPIDInstanceConfigPage() {
     },
     onSuccess: (res) => {
       const saved: SPIDInstanceConfig = res.data
+      queries.setQueryData(['spid-instance-config'], saved)
       setForm({
         entity_id: saved.entity_id,
         org_name: saved.org_name,
@@ -104,6 +107,16 @@ export default function SPIDInstanceConfigPage() {
       toast.success(isNew ? 'SPID instance configured' : 'SPID instance config saved')
     },
     onError: () => toast.error('Failed to save SPID instance configuration'),
+  })
+
+  const importCredential = useMutation({
+    mutationFn: (expected_updated_at: string) =>
+      api.post<SPIDInstanceConfig>('/spid/instance-config/import-credential', { expected_updated_at }),
+    onSuccess: ({ data }) => {
+      queries.setQueryData(['spid-instance-config'], data)
+      toast.success('Registered SPID key moved to managed custody')
+    },
+    onError: () => toast.error('Could not import the registered SPID key'),
   })
 
   const downloadMetadata = async () => {
@@ -161,10 +174,18 @@ export default function SPIDInstanceConfigPage() {
             {!isNew && (
               <div className="flex items-center gap-2 text-xs text-gray-500">
                 <ShieldCheck className="h-4 w-4 text-green-500" />
-                Signing certificate auto-generated
+                {data?.managed_credential_id ? 'Managed platform credential' : 'Registered platform certificate'}
               </div>
             )}
           </div>
+          {data?.updated_at && !data.managed_credential_id && (
+            <Button variant="secondary" disabled={save.isPending || importCredential.isPending} onClick={() => {
+              const revision = data.updated_at
+              if (revision && window.confirm('Move the registered SPID key to managed custody and keep the existing certificate?')) {
+                importCredential.mutate(revision)
+              }
+            }}>Import existing credential</Button>
+          )}
           <Input
             label="Entity ID (SP URI)"
             value={form.entity_id}

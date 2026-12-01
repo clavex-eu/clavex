@@ -5,13 +5,18 @@ import { Button, Card, Input, Modal, Select, Spinner } from '@/components/ui'
 import { ProviderDirectory } from '@/components/IdentityProvidersPage'
 import { getOptionalConfig, nationalConfigKey, orgPath, useDirectoryProviders } from '@/lib/federationProviders'
 import api from '@/lib/api'
+import NationalIdentity from '@/components/NationalIdentity'
 
-export function NationalBroker({ orgId, scheme }: { orgId: string; scheme: 'cie' | 'bundid' }) {
+export function NationalBroker({ orgId, scheme, section = 'configuration' }: {
+  orgId: string; scheme: 'cie' | 'bundid'; section?: 'configuration' | 'identities' | 'audit'
+}) {
   const directory = useDirectoryProviders(orgId)
   const queries = useQueryClient()
   const [adding, setAdding] = useState(false)
   const [environment, setEnvironment] = useState('production')
   const providers = directory.data?.filter(idp => idp.provider_type === scheme) ?? []
+  const [selected, setSelected] = useState('')
+  const registration = providers.find(provider => provider.id === selected) ?? providers[0]
   const save = useMutation({
     mutationFn: (body: object) => api.post(orgPath(orgId) + '/' + scheme, body),
     onSuccess: () => {
@@ -37,12 +42,20 @@ export function NationalBroker({ orgId, scheme }: { orgId: string; scheme: 'cie'
       {directory.isPending && <Spinner />}
       {directory.isError && <p role="alert">Broker registrations could not be loaded.</p>}
       {directory.isSuccess && <>
-        <div className="flex items-center justify-between gap-3">
+        {section === 'configuration' && <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold">OIDC broker registrations</h2>
           <Button onClick={() => { setEnvironment('production'); setAdding(true) }}>Add registration</Button>
-        </div>
+        </div>}
         {providers.length === 0 && <Card className="p-4 text-sm text-gray-600">No OIDC broker registrations.</Card>}
-        <ProviderDirectory orgId={orgId} providers={providers} />
+        {section === 'configuration' && <ProviderDirectory orgId={orgId} providers={providers} />}
+        {registration && <>
+          {providers.length > 1 && <Select aria-label="OIDC broker registration" label="OIDC broker registration" value={registration.id}
+            onChange={event => setSelected(event.target.value)}>
+            {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+          </Select>}
+          <NationalIdentity key={registration.id} orgId={orgId} scheme={scheme} section={section} registrationId={registration.id}
+            registrationAssurance={registration.role_claim_mappings?.__assurance_level__} />
+        </>}
       </>}
       {adding && <Modal open title={scheme === 'cie' ? 'Register CIE' : 'Register BundID broker'} onClose={() => setAdding(false)}>
         <form onSubmit={submit} className="space-y-4">
@@ -77,6 +90,9 @@ interface BundIDSAMLConfig {
   min_loa: string
   attribute_set: string[]
   is_active: boolean
+  sp_cert_pem?: string
+  managed_credential_id?: string
+  updated_at: string
 }
 
 const bundFields = [
@@ -104,6 +120,16 @@ export function BundIDSAML({ orgId }: { orgId: string }) {
       toast.success('BundID SAML configuration saved')
     },
     onError: () => toast.error('Could not save BundID SAML configuration'),
+  })
+
+  const importCredential = useMutation({
+    mutationFn: (expected_updated_at: string) =>
+      api.post<BundIDSAMLConfig>(orgPath(orgId) + '/identity-providers/bundid-saml/import-credential', { expected_updated_at }),
+    onSuccess: ({ data }) => {
+      queries.setQueryData(key, data)
+      toast.success('Existing BundID SAML certificate moved to managed custody')
+    },
+    onError: () => toast.error('Could not import the BundID SAML credential'),
   })
 
   async function downloadMetadata() {
@@ -156,6 +182,15 @@ export function BundIDSAML({ orgId }: { orgId: string }) {
           {current && <Button type="button" variant="secondary" onClick={() => void downloadMetadata()}>Download SP metadata</Button>}
         </div>
       </form>
+      {current?.sp_cert_pem && <div className="mt-5 border-t border-gray-200 pt-4 text-sm">
+        {current.managed_credential_id ? <p>Managed BundID SAML credential</p> : <Button type="button" variant="secondary"
+          disabled={save.isPending || importCredential.isPending} onClick={() => {
+            if (window.confirm('Move the existing BundID SAML key to managed custody and keep the registered certificate?')) {
+              importCredential.mutate(current.updated_at)
+            }
+          }}>Import existing credential</Button>}
+      </div>}
+
     </Card>
   )
 }

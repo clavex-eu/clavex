@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
@@ -119,6 +120,17 @@ func (r *IDPRepository) GetClientSecret(ctx context.Context, id uuid.UUID) (secr
 		`SELECT client_secret, apple_team_id, apple_key_id, apple_private_key FROM identity_providers WHERE id = $1`, id,
 	).Scan(&secret, &appleTeamID, &appleKeyID, &applePrivateKey)
 	return
+}
+
+// NationalBrokerSecret reads the registration secret only for the exact active
+// registration that supplied the token endpoint and browser transaction.
+func (r *IDPRepository) NationalBrokerSecret(ctx context.Context, org, id uuid.UUID, revision time.Time) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var secret string
+	err := r.pool.QueryRow(ctx, `SELECT client_secret FROM identity_providers
+		WHERE org_id=$1 AND id=$2 AND updated_at=$3 AND is_active`, org, id, revision).Scan(&secret)
+	return secret, err
 }
 
 // UpdateParams holds all fields for an identity provider update.

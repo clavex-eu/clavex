@@ -372,22 +372,24 @@ func (sp *ServiceProvider) ParseAssertion(samlResponseB64, expectedRequestID str
 	if parts := strings.SplitN(id.PersonIdentifier, "/", 3); len(parts) >= 2 {
 		id.CitizenCountry = strings.ToUpper(parts[0])
 	}
+	id.Verified = sp.verifiedIdentity(validated, expectedRequestID, now)
 	return id, nil
 }
 
 // EidasIdentity holds the verified attributes from an eIDAS authentication.
 type EidasIdentity struct {
-	NameID           string `json:"name_id"`
-	PersonIdentifier string `json:"person_identifier"`
-	FamilyName       string `json:"family_name"`
-	FirstName        string `json:"first_name"`
-	DateOfBirth      string `json:"date_of_birth"`
-	BirthName        string `json:"birth_name,omitempty"`
-	PlaceOfBirth     string `json:"place_of_birth,omitempty"`
-	Gender           string `json:"gender,omitempty"`
-	Address          string `json:"address,omitempty"`
-	LevelOfAssurance string `json:"level_of_assurance"`
-	CitizenCountry   string `json:"citizen_country"`
+	Verified         *VerifiedIdentity `json:"-"`
+	NameID           string            `json:"name_id"`
+	PersonIdentifier string            `json:"person_identifier"`
+	FamilyName       string            `json:"family_name"`
+	FirstName        string            `json:"first_name"`
+	DateOfBirth      string            `json:"date_of_birth"`
+	BirthName        string            `json:"birth_name,omitempty"`
+	PlaceOfBirth     string            `json:"place_of_birth,omitempty"`
+	Gender           string            `json:"gender,omitempty"`
+	Address          string            `json:"address,omitempty"`
+	LevelOfAssurance string            `json:"level_of_assurance"`
+	CitizenCountry   string            `json:"citizen_country"`
 }
 
 // SynthesiseEmail builds a stable placeholder email for eIDAS users.

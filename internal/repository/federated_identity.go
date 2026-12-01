@@ -15,6 +15,8 @@ import (
 var ErrFederationAuthority = errors.New("federated issuance no longer authorized")
 
 type FederationProvider struct {
+	UpstreamRegistrationID                    uuid.UUID
+	Selector                                  string
 	ID, OrgID                                 uuid.UUID
 	ClientID                                  string
 	Enabled, Tombstoned                       bool
@@ -59,7 +61,7 @@ func (r *FederatedIdentityRepository) RuntimeWithCache(ctx context.Context, cach
 	defer cancel()
 	var primary, active bool
 	var id, org *uuid.UUID
-	p := new(FederationProvider)
+	p := &FederationProvider{Selector: "sweden-connect"}
 	var cachedID uuid.UUID
 	var cachedRevision int64
 	var cachedDigest []byte
@@ -108,6 +110,12 @@ func LockFederationProvider(ctx context.Context, tx pgx.Tx, org, provider uuid.U
 }
 
 func lockFederatedBinding(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, client string, p FederatedCodeProvenance) error {
+	if p.Broker != nil {
+		return lockBrokerIssuance(ctx, tx, org, user, client, p)
+	}
+	if p.NationalSAML != nil {
+		return lockNationalSAMLIssuance(ctx, tx, org, user, client, p)
+	}
 	if p.SPID != nil {
 		return lockSPIDIssuance(ctx, tx, org, user, client, p)
 	}

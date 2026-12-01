@@ -163,20 +163,22 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
-	SPIDResumeProof  []byte                          `json:"spid_resume_proof,omitempty"`
-	SPIDAuthority    *models.FederatedCodeProvenance `json:"spid_authority,omitempty"`
-	SPIDBrowserProof []byte                          `json:"spid_browser_proof,omitempty"`
-	SPIDReuseContext string                          `json:"spid_reuse_context,omitempty"`
-	ID               string                          `json:"id"`
-	OrgSlug          string                          `json:"org_slug"`
-	OrgID            string                          `json:"org_id"`
-	ClientID         string                          `json:"client_id"`
-	RedirectURI      string                          `json:"redirect_uri"`
-	Scope            string                          `json:"scope"`
-	State            string                          `json:"state"`
-	Nonce            string                          `json:"nonce"`
-	PKCEChallenge    string                          `json:"pkce_challenge,omitempty"`
-	PKCEMethod       string                          `json:"pkce_method,omitempty"`
+	NationalSAMLAuthority   *models.FederatedCodeProvenance `json:"national_saml_authority,omitempty"`
+	NationalSAMLResumeProof []byte                          `json:"national_saml_resume_proof,omitempty"`
+	SPIDResumeProof         []byte                          `json:"spid_resume_proof,omitempty"`
+	SPIDAuthority           *models.FederatedCodeProvenance `json:"spid_authority,omitempty"`
+	SPIDBrowserProof        []byte                          `json:"spid_browser_proof,omitempty"`
+	SPIDReuseContext        string                          `json:"spid_reuse_context,omitempty"`
+	ID                      string                          `json:"id"`
+	OrgSlug                 string                          `json:"org_slug"`
+	OrgID                   string                          `json:"org_id"`
+	ClientID                string                          `json:"client_id"`
+	RedirectURI             string                          `json:"redirect_uri"`
+	Scope                   string                          `json:"scope"`
+	State                   string                          `json:"state"`
+	Nonce                   string                          `json:"nonce"`
+	PKCEChallenge           string                          `json:"pkce_challenge,omitempty"`
+	PKCEMethod              string                          `json:"pkce_method,omitempty"`
 	// ResponseMode: "query" (default) | "query.jwt" | "fragment.jwt" (JARM) | "form_post" | "fragment"
 	ResponseMode string `json:"response_mode,omitempty"`
 	// ResponseType: "code" (default) | "code id_token" (hybrid) | "code token" etc.
@@ -339,9 +341,17 @@ const prefixIDPState = "clavex:idp_state:"
 
 // IDPState holds the in-flight state during an upstream IdP OAuth2 redirect.
 type IDPState struct {
-	ProviderID     string `json:"provider_id"`
-	LoginSessionID string `json:"login_session_id"`
-	OrgSlug        string `json:"org_slug"`
+	OrgID             uuid.UUID `json:"org_id,omitempty"`
+	ManagedProviderID uuid.UUID `json:"managed_provider_id,omitempty"`
+	EnrollmentID      uuid.UUID `json:"enrollment_id,omitempty"`
+	Epoch             int64     `json:"epoch,omitempty"`
+	RegistrationAt    time.Time `json:"registration_at,omitempty"`
+	StartedAt         time.Time `json:"started_at,omitempty"`
+	BrowserDigest     []byte    `json:"browser_digest,omitempty"`
+	RedirectURI       string    `json:"redirect_uri,omitempty"`
+	ProviderID        string    `json:"provider_id"`
+	LoginSessionID    string    `json:"login_session_id"`
+	OrgSlug           string    `json:"org_slug"`
 	// CIE PKCE / OIDC nonce fields (populated only for provider_type == "cie")
 	CodeVerifier string `json:"code_verifier,omitempty"`
 	Nonce        string `json:"nonce,omitempty"`
@@ -423,10 +433,14 @@ const prefixBundIDSAMLState = "clavex:bundidsaml_state:"
 // BundIDSAMLState is stored during the BundID SAML SSO flow to correlate
 // AuthnRequest (relayState) → SAMLResponse callback.
 type BundIDSAMLState struct {
-	RequestID      string `json:"request_id"`       // AuthnRequest ID (_<uuid>)
-	LoginSessionID string `json:"login_session_id"` // OIDC authorize session to resume
-	OrgSlug        string `json:"org_slug"`
-	OrgID          string `json:"org_id"`
+	EnrollmentID   uuid.UUID `json:"enrollment_id,omitempty"`
+	Epoch          int64     `json:"epoch,omitempty"`
+	SettingsAt     time.Time `json:"settings_at,omitempty"`
+	BrowserDigest  []byte    `json:"browser_digest,omitempty"`
+	RequestID      string    `json:"request_id"`       // AuthnRequest ID (_<uuid>)
+	LoginSessionID string    `json:"login_session_id"` // OIDC authorize session to resume
+	OrgSlug        string    `json:"org_slug"`
+	OrgID          string    `json:"org_id"`
 }
 
 // SaveBundIDSAMLState stores a BundIDSAMLState for 10 minutes.
@@ -461,9 +475,13 @@ const prefixEidasState = "clavex:eidas_state:"
 
 // EidasState is stored during the eIDAS SSO flow to correlate AuthnRequest → SAMLResponse.
 type EidasState struct {
-	LoginSessionID string `json:"login_session_id"` // OIDC authorize session to resume
-	OrgSlug        string `json:"org_slug"`
-	OrgID          string `json:"org_id"`
+	EnrollmentID   uuid.UUID `json:"enrollment_id,omitempty"`
+	Epoch          int64     `json:"epoch,omitempty"`
+	SettingsAt     time.Time `json:"settings_at,omitempty"`
+	BrowserDigest  []byte    `json:"browser_digest,omitempty"`
+	LoginSessionID string    `json:"login_session_id"` // OIDC authorize session to resume
+	OrgSlug        string    `json:"org_slug"`
+	OrgID          string    `json:"org_id"`
 	// RequestID is the SAML AuthnRequest ID; the ACS enforces that the assertion's
 	// InResponseTo matches it (binds the response to this request).
 	RequestID string `json:"request_id"`

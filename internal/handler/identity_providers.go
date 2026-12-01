@@ -30,11 +30,12 @@ import (
 
 // IDPHandler manages identity provider CRUD and handles the OAuth2 SSO flow.
 type IDPHandler struct {
-	repo    *repository.IDPRepository
-	users   *repository.UserRepository
-	orgs    *repository.OrgRepository
-	store   *session.Store
-	auditor *audit.Emitter
+	identities *OIDCHandler
+	repo       *repository.IDPRepository
+	users      *repository.UserRepository
+	orgs       *repository.OrgRepository
+	store      *session.Store
+	auditor    *audit.Emitter
 }
 
 func NewIDPHandler(pool *pgxpool.Pool, store *session.Store) *IDPHandler {
@@ -44,6 +45,17 @@ func NewIDPHandler(pool *pgxpool.Pool, store *session.Store) *IDPHandler {
 		orgs:  repository.NewOrgRepository(pool),
 		store: store,
 	}
+}
+
+func (h *IDPHandler) WithFederatedIdentity(identities *OIDCHandler) {
+	h.identities = identities
+}
+
+func (h *IDPHandler) checkNationalBroker(c echo.Context, p *models.IdentityProvider) error {
+	if h.identities == nil || !brokerScheme(p.ProviderType) {
+		return nil
+	}
+	return h.identities.fenceLegacyBrokerCallback(c.Request().Context(), p)
 }
 
 // WithAuditor attaches the audit emitter so identity-provider mutations reach
@@ -362,6 +374,10 @@ func (h *IDPHandler) StartSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "identity provider not found or inactive")
 	}
 
+	if err := h.checkNationalBroker(c, provider); err != nil {
+		return err
+	}
+
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return echo.ErrInternalServerError
@@ -427,6 +443,13 @@ func (h *IDPHandler) CallbackSSO(c echo.Context) error {
 	if err != nil {
 		return echo.ErrNotFound
 	}
+	if stateData.ManagedProviderID != uuid.Nil {
+		return echo.ErrForbidden
+	}
+	if err := h.checkNationalBroker(c, provider); err != nil {
+		return err
+	}
+
 	clientSecret, appleTeamID, appleKeyID, applePrivKey, err := h.repo.GetClientSecret(ctx, provider.ID)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -725,6 +748,7 @@ func applyRoleClaimMappings(
 	}
 	return nil
 }
+
 // SetPromoted handles PUT /organizations/:org_id/identity-providers/:id/promote.
 // Body: {"is_promoted": true|false}
 func (h *IDPHandler) SetPromoted(c echo.Context) error {

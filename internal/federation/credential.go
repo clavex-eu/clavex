@@ -29,7 +29,7 @@ func CredentialEncryptor(kek string) (*clavexcrypto.Encryptor, error) {
 }
 
 func GenerateCredential(enc *clavexcrypto.Encryptor, org *uuid.UUID, purpose repository.FederationKeyPurpose) (repository.FederationCredential, error) {
-	if !purpose.Valid() {
+	if !purpose.Valid() || (purpose == repository.BundIDLegacyPair || purpose == repository.SPIDPlatformCredential) {
 		return repository.FederationCredential{}, ErrCredential
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 3072)

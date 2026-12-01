@@ -166,7 +166,7 @@ func (h *SPIDHandler) hasSPIDManagedAccount(ctx context.Context, p *repository.F
 
 func spidTrustProof(cfg *models.SPIDConfig, inst *models.SPIDInstanceConfig, idp *models.SPIDIdP) *models.SPIDCodeAuthority {
 	digest := sha256.Sum256([]byte(*idp.MetadataXML))
-	return &models.SPIDCodeAuthority{Issuer: idp.EntityID, EntityID: inst.EntityID, MetadataSHA256: hex.EncodeToString(digest[:]), SettingsAt: cfg.UpdatedAt, RegistrationAt: inst.UpdatedAt}
+	return &models.SPIDCodeAuthority{Issuer: idp.EntityID, EntityID: inst.EntityID, MetadataSHA256: hex.EncodeToString(digest[:]), SettingsAt: cfg.UpdatedAt, RegistrationAt: inst.UpdatedAt, CredentialID: inst.ManagedCredentialID}
 }
 
 func (h *SPIDHandler) identityAdminProvider(c echo.Context) (*repository.FederationProvider, error) {
@@ -263,7 +263,7 @@ func (h *SPIDHandler) IdentityEnrollmentStart(c echo.Context) error {
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	sp, err := h.buildSPFromInstance(inst, cfg.AuthnLevel, cfg.AttributeSet)
+	sp, err := h.buildSPFromInstance(ctx, inst, cfg.AuthnLevel, cfg.AttributeSet)
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}

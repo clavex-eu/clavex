@@ -542,21 +542,22 @@ type ClientScope struct {
 // One row per Clavex deployment: EntityID, signing keypair, legal/contact info
 // for SP metadata submitted to AgID. Migration 000161.
 type SPIDInstanceConfig struct {
-	ID             uuid.UUID `db:"id"               json:"id"`
-	EntityID       string    `db:"entity_id"        json:"entity_id"`
-	OrgName        string    `db:"org_name"         json:"org_name"`
-	OrgDisplayName string    `db:"org_display_name" json:"org_display_name"`
-	OrgLocality    string    `db:"org_locality"     json:"org_locality"`
-	OrgURL         string    `db:"org_url"          json:"org_url"`
-	ContactEmail   string    `db:"contact_email"    json:"contact_email"`
-	ContactPhone   *string   `db:"contact_phone"    json:"contact_phone,omitempty"`
-	VATNumber      *string   `db:"vat_number"       json:"vat_number,omitempty"`
-	IPACode        *string   `db:"ipa_code"         json:"ipa_code,omitempty"`
-	EntityType     string    `db:"entity_type"      json:"entity_type"` // "private" | "public"
-	SpCertPem      *string   `db:"sp_cert_pem"      json:"-"`
-	SpKeyPem       *string   `db:"sp_key_pem"       json:"-"`
-	CreatedAt      time.Time `db:"created_at"       json:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at"       json:"updated_at"`
+	ID                  uuid.UUID  `db:"id"               json:"id"`
+	EntityID            string     `db:"entity_id"        json:"entity_id"`
+	OrgName             string     `db:"org_name"         json:"org_name"`
+	OrgDisplayName      string     `db:"org_display_name" json:"org_display_name"`
+	OrgLocality         string     `db:"org_locality"     json:"org_locality"`
+	OrgURL              string     `db:"org_url"          json:"org_url"`
+	ContactEmail        string     `db:"contact_email"    json:"contact_email"`
+	ContactPhone        *string    `db:"contact_phone"    json:"contact_phone,omitempty"`
+	VATNumber           *string    `db:"vat_number"       json:"vat_number,omitempty"`
+	IPACode             *string    `db:"ipa_code"         json:"ipa_code,omitempty"`
+	EntityType          string     `db:"entity_type"      json:"entity_type"` // "private" | "public"
+	SpCertPem           *string    `db:"sp_cert_pem"      json:"-"`
+	SpKeyPem            *string    `db:"sp_key_pem"       json:"-"`
+	CreatedAt           time.Time  `db:"created_at"       json:"created_at"`
+	UpdatedAt           time.Time  `db:"updated_at"       json:"updated_at"`
+	ManagedCredentialID *uuid.UUID `db:"managed_credential_id" json:"managed_credential_id,omitempty"`
 }
 
 // SPIDConfig holds per-org SPID authentication preferences (migration 000031,
@@ -613,13 +614,14 @@ type BundIDSAMLConfig struct {
 	// Environment: "production" or "integration"
 	Environment string `db:"environment" json:"environment"`
 	// MinLoA: "low" | "substantial" | "high"
-	MinLoA       string    `db:"min_loa"       json:"min_loa"`
-	AttributeSet []string  `db:"attribute_set" json:"attribute_set"`
-	SpCertPem    *string   `db:"sp_cert_pem"   json:"sp_cert_pem,omitempty"`
-	SpKeyPem     *string   `db:"sp_key_pem"    json:"-"` // never serialised to clients
-	IsActive     bool      `db:"is_active"     json:"is_active"`
-	CreatedAt    time.Time `db:"created_at"   json:"created_at"`
-	UpdatedAt    time.Time `db:"updated_at"   json:"updated_at"`
+	MinLoA              string     `db:"min_loa"       json:"min_loa"`
+	AttributeSet        []string   `db:"attribute_set" json:"attribute_set"`
+	SpCertPem           *string    `db:"sp_cert_pem"   json:"sp_cert_pem,omitempty"`
+	SpKeyPem            *string    `db:"sp_key_pem"    json:"-"` // never serialised to clients
+	IsActive            bool       `db:"is_active"     json:"is_active"`
+	CreatedAt           time.Time  `db:"created_at"   json:"created_at"`
+	UpdatedAt           time.Time  `db:"updated_at"   json:"updated_at"`
+	ManagedCredentialID *uuid.UUID `db:"managed_credential_id" json:"managed_credential_id,omitempty"`
 }
 
 // ── OID4VCI / OID4VP models ───────────────────────────────────────────────────
@@ -986,22 +988,23 @@ const DefaultPageSize = 50
 
 // EidasConfig stores the SAML SP configuration for the eIDAS node integration.
 type EidasConfig struct {
-	ID             uuid.UUID `db:"id"               json:"id"`
-	OrgID          uuid.UUID `db:"org_id"           json:"org_id"`
-	EntityID       string    `db:"entity_id"        json:"entity_id"`
-	EidasNodeURL   string    `db:"eidas_node_url"   json:"eidas_node_url"`
-	ACSURL         string    `db:"acs_url"          json:"acs_url"`
-	IdpCertPem     string    `db:"idp_cert_pem"     json:"-"` // never serialised
-	SpCertPem      string    `db:"sp_cert_pem"      json:"sp_cert_pem"`
-	SpKeyPem       string    `db:"sp_key_pem"       json:"-"` // never serialised
-	RequestedLoA   string    `db:"requested_loa"    json:"requested_loa"`
-	OrgName        string    `db:"org_name"         json:"org_name"`
-	OrgDisplayName string    `db:"org_display_name" json:"org_display_name"`
-	OrgURL         string    `db:"org_url"          json:"org_url"`
-	ContactEmail   string    `db:"contact_email"    json:"contact_email"`
-	IsActive       bool      `db:"is_active"        json:"is_active"`
-	CreatedAt      time.Time `db:"created_at"       json:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at"       json:"updated_at"`
+	ManagedSigningID *uuid.UUID `db:"managed_signing_id" json:"managed_signing_id,omitempty"`
+	ID               uuid.UUID  `db:"id"               json:"id"`
+	OrgID            uuid.UUID  `db:"org_id"           json:"org_id"`
+	EntityID         string     `db:"entity_id"        json:"entity_id"`
+	EidasNodeURL     string     `db:"eidas_node_url"   json:"eidas_node_url"`
+	ACSURL           string     `db:"acs_url"          json:"acs_url"`
+	IdpCertPem       string     `db:"idp_cert_pem"     json:"-"` // never serialised
+	SpCertPem        string     `db:"sp_cert_pem"      json:"sp_cert_pem"`
+	SpKeyPem         string     `db:"sp_key_pem"       json:"-"` // never serialised
+	RequestedLoA     string     `db:"requested_loa"    json:"requested_loa"`
+	OrgName          string     `db:"org_name"         json:"org_name"`
+	OrgDisplayName   string     `db:"org_display_name" json:"org_display_name"`
+	OrgURL           string     `db:"org_url"          json:"org_url"`
+	ContactEmail     string     `db:"contact_email"    json:"contact_email"`
+	IsActive         bool       `db:"is_active"        json:"is_active"`
+	CreatedAt        time.Time  `db:"created_at"       json:"created_at"`
+	UpdatedAt        time.Time  `db:"updated_at"       json:"updated_at"`
 }
 
 // TrustedDevice is a device that has passed MFA verification and been

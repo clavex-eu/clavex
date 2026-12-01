@@ -86,7 +86,10 @@ func (h *SPIDHandler) UpsertInstanceConfig(c echo.Context) error {
 		return err
 	}
 
-	existing, _ := h.repo.GetSPIDInstanceConfig(ctx)
+	existing, err := h.repo.GetSPIDInstanceConfig(ctx)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
 
 	m := &models.SPIDInstanceConfig{
 		EntityID:       req.EntityID,
@@ -203,7 +206,7 @@ func (h *SPIDHandler) serveMetadata(c echo.Context) error {
 	if err != nil || instCfg == nil {
 		return echo.ErrNotFound
 	}
-	sp, err := h.buildSPFromInstance(instCfg, 2, spid.AttributeSetMinimo)
+	sp, err := h.buildSPFromInstance(ctx, instCfg, 2, spid.AttributeSetMinimo)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -277,7 +280,7 @@ func (h *SPIDHandler) StartSSO(c echo.Context) error {
 		}
 	}
 
-	sp, err := h.buildSPFromInstance(instCfg, cfg.AuthnLevel, cfg.AttributeSet)
+	sp, err := h.buildSPFromInstance(ctx, instCfg, cfg.AuthnLevel, cfg.AttributeSet)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -373,7 +376,7 @@ func (h *SPIDHandler) UpgradeSSO(c echo.Context) error {
 		}
 	}
 
-	sp, err := h.buildSPFromInstance(instCfg, loginSess.RequiredSPIDLevel, cfg.AttributeSet)
+	sp, err := h.buildSPFromInstance(ctx, instCfg, loginSess.RequiredSPIDLevel, cfg.AttributeSet)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -442,7 +445,7 @@ func (h *SPIDHandler) CallbackSSO(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	sp, err := h.buildSPFromInstance(instCfg, cfg.AuthnLevel, cfg.AttributeSet)
+	sp, err := h.buildSPFromInstance(ctx, instCfg, cfg.AuthnLevel, cfg.AttributeSet)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -631,11 +634,8 @@ func storeSPIDIdentityClaims(users *repository.UserRepository, userID uuid.UUID,
 
 // buildSPFromInstance constructs a spid.ServiceProvider from the instance config
 // plus per-org authentication preferences.
-func (h *SPIDHandler) buildSPFromInstance(inst *models.SPIDInstanceConfig, authnLevel int, attributeSet []string) (*spid.ServiceProvider, error) {
-	if inst.SpCertPem == nil || inst.SpKeyPem == nil {
-		return nil, echo.NewHTTPError(http.StatusPreconditionFailed, "SP certificate not configured — configure the SPID instance first")
-	}
-	cert, key, err := spid.ParseCertAndKey(*inst.SpCertPem, *inst.SpKeyPem)
+func (h *SPIDHandler) buildSPFromInstance(ctx context.Context, inst *models.SPIDInstanceConfig, authnLevel int, attributeSet []string) (*spid.ServiceProvider, error) {
+	cert, key, err := h.spidCredential(ctx, inst)
 	if err != nil {
 		return nil, err
 	}

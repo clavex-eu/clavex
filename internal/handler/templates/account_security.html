@@ -7,7 +7,7 @@
     <div class="mt-3 flex flex-wrap gap-3">
     {{range .FederationLinkSchemes}}
       <a class="rounded-md border border-gray-200 px-3 py-2 text-sm font-medium"
-        href="/{{$.OrgSlug}}/account/federation/{{.}}/link">{{if eq . "spid"}}Link SPID{{else}}Link Sweden Connect{{end}}</a>
+        href="/{{$.OrgSlug}}/account/federation/{{.Scheme}}/link">Link {{.Label}}</a>
     {{end}}
     </div>
   </section>

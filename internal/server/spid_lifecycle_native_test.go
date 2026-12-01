@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -38,7 +39,7 @@ import (
 func TestSPIDLifecycleNative(t *testing.T) {
 	binary, dsn, redisAddr := os.Getenv("FID04_NATIVE_BINARY"), os.Getenv("TEST_DATABASE_URL"), os.Getenv("FID04_NATIVE_REDIS")
 	if binary == "" || dsn == "" || redisAddr == "" {
-		t.Skip("owned schema 205 PostgreSQL, Redis and native server required")
+		t.Skip("owned schema 209 PostgreSQL, Redis and native server required")
 	}
 	db, err := pgxpool.ParseConfig(dsn)
 	require.NoError(t, err)
@@ -55,7 +56,7 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	sessions := session.NewStore(cache)
 	var schema int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT version FROM public.schema_migrations WHERE NOT dirty`).Scan(&schema))
-	require.Equal(t, 206, schema)
+	require.GreaterOrEqual(t, schema, 210)
 
 	org, err := repository.NewOrgRepository(pool).Create(ctx, "Owned SPID fixture", "fid04-"+strings.ToLower(rand.Text()[:8]), nil)
 	require.NoError(t, err)
@@ -87,7 +88,7 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	signingKey, err := os.ReadFile(signing.keyPath)
 	require.NoError(t, err)
 	certString, keyString := string(signingCert), string(signingKey)
-	_, err = idps.UpsertSPIDInstanceConfig(ctx, &models.SPIDInstanceConfig{EntityID: entity, EntityType: "private", SpCertPem: &certString, SpKeyPem: &keyString})
+	registration, err := idps.UpsertSPIDInstanceConfig(ctx, &models.SPIDInstanceConfig{EntityID: entity, EntityType: "private", SpCertPem: &certString, SpKeyPem: &keyString})
 	require.NoError(t, err)
 	issuer := "https://" + strings.ToLower(rand.Text()[:10]) + ".example.test/spid"
 	idpXML := fmt.Sprintf(`<md:EntityDescriptor xmlns:md="%s" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="%s"><md:IDPSSODescriptor protocolSupportEnumeration="%s"><md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>%s</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="%s"/></md:IDPSSODescriptor></md:EntityDescriptor>`, swedenTestMetadata, issuer, swedenTestProtocol, base64.StdEncoding.EncodeToString(idp.der), issuer)
@@ -167,6 +168,35 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	admin := middleware.Claims{OrgID: org.ID.String(), IsAdmin: true, RegisteredClaims: jwt.RegisteredClaims{Subject: person.ID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute))}}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, admin).SignedString([]byte(secret))
 	require.NoError(t, err)
+	metadataBefore, _ := send("GET", base+"/spid/metadata", "", "", nil, "", 200)
+	platform := admin
+	platform.OrgID, platform.IsSuperAdmin = "", true
+	platformToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, platform).SignedString([]byte(secret))
+	require.NoError(t, err)
+	const importPath = "/api/v1/spid/instance-config/import-credential"
+	importBody := func(timestamp time.Time) io.Reader {
+		body, err := json.Marshal(map[string]time.Time{"expected_updated_at": timestamp})
+		require.NoError(t, err)
+		return bytes.NewReader(body)
+	}
+	send("POST", base+importPath, "", token, importBody(registration.UpdatedAt), "application/json", 403)
+	send("POST", base+importPath, "", platformToken, importBody(registration.UpdatedAt.Add(-time.Second)), "application/json", 409)
+	importedBody, _ := send("POST", base+importPath, "", platformToken, importBody(registration.UpdatedAt), "application/json", 200)
+	require.NotContains(t, string(importedBody), "PRIVATE KEY")
+	var imported models.SPIDInstanceConfig
+	require.NoError(t, json.Unmarshal(importedBody, &imported))
+	require.NotNil(t, imported.ManagedCredentialID)
+	require.Equal(t, entity, imported.EntityID)
+	send("POST", base+importPath, "", platformToken, importBody(registration.UpdatedAt), "application/json", 409)
+	metadataAfter, _ := send("GET", base+"/spid/metadata", "", "", nil, "", 200)
+	registeredDER := base64.StdEncoding.EncodeToString(signing.der)
+	require.Contains(t, string(metadataBefore), registeredDER)
+	require.Contains(t, string(metadataAfter), registeredDER)
+	var sealed bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT s.sp_key_pem IS NULL AND k.org_id IS NULL AND octet_length(k.key_enc)>28
+	    FROM spid_instance_config s JOIN signing_keys k ON k.id=s.managed_credential_id
+	    WHERE s.id=$1 AND k.key_use='saml-spid-platform'`, imported.ID).Scan(&sealed))
+	require.True(t, sealed)
 	send("PUT", path+"/spid/identity-policy", "", token, strings.NewReader(`{"policy":"compatibility","self_service_linking":true,"verified_attribute_matching":false,"expected_revision":0}`), "application/json", 200)
 
 	linkURL := tenant + "/account/federation/spid/link"
@@ -242,6 +272,18 @@ func TestSPIDLifecycleNative(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, `SELECT b.id FROM federated_identity_bindings b WHERE b.org_id=$1 AND b.user_id=$2 AND b.revoked_at IS NULL AND b.verified_attribute_digest IS NULL`, org.ID, person.ID).Scan(&bindingID))
 	send("POST", path+"/identity-providers/spid/bindings/"+bindingID.String()+"/revoke", "", token, nil, "application/json", 204)
 	beginLogin("verified-issuer-scoped-fixture", "fixture-account@example.test", 403)
+	issuedBeforeRevocation, _ := beginLogin("explicitly-enrolled-attribute-subject", "unrelated@example.test", 302)
+	resume, err := issuedBeforeRevocation.Location()
+	require.NoError(t, err)
+	_, codeResponse := send("GET", resume.String(), "", "", nil, "", 302)
+	redirect, err := codeResponse.Location()
+	require.NoError(t, err)
+	pendingCode := redirect.Query().Get("code")
+	require.NotEmpty(t, pendingCode)
+	require.NoError(t, repository.NewSigningKeyRepository(pool).TransitionFederationCredential(ctx, nil, *imported.ManagedCredentialID, "revoked"))
+	form(tenant+"/token", url.Values{"grant_type": {"authorization_code"}, "client_id": {rp.ClientID}, "redirect_uri": {callback},
+		"code": {pendingCode}, "code_verifier": {verifier}}, "", 400)
+
 	var count int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE org_id=$1`, org.ID).Scan(&count))
 	require.Equal(t, 1, count)

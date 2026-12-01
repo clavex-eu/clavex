@@ -3603,10 +3603,20 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 		return renderMFAChallenge(c, orgName, logoURL, sessID, "", h.deviceTrustDaysForOrg(org))
 	}
 
+	if loginSess.NationalSAMLAuthority != nil && !nationalSAMLResumeBound(c, loginSess) {
+		return echo.ErrForbidden
+	}
 	if loginSess.SPIDAuthority != nil && (c.Param("org_slug") != loginSess.OrgSlug || !spidManagedResumeBound(c, loginSess)) {
 		return echo.ErrForbidden
 	}
 	if loginSess.SPIDAuthority == nil && loginSess.LastSPIDIdPEntityID != "" {
+		usable, err := h.federationKeys().SPIDPlatformCredentialUsable(ctx)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if !usable {
+			return echo.ErrForbidden
+		}
 		org, err := uuid.Parse(loginSess.OrgID)
 		if err != nil {
 			return echo.ErrForbidden
@@ -3629,13 +3639,14 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 			}
 		}
 	}
-	if loginSess.SPIDReuseContext != "" || loginSess.SPIDAuthority != nil {
+	if loginSess.SPIDReuseContext != "" || loginSess.SPIDAuthority != nil || loginSess.NationalSAMLAuthority != nil {
 		if loginSess.SPIDReuseContext != "" && !spidBrowserBound(c, loginSess) {
 			return echo.ErrForbidden
 		}
 		claimed, err := h.store.ConsumeLoginSession(ctx, sessID)
 		if err != nil || claimed == nil || claimed.SPIDReuseContext != loginSess.SPIDReuseContext ||
 			(claimed.SPIDAuthority == nil) != (loginSess.SPIDAuthority == nil) ||
+			(claimed.NationalSAMLAuthority == nil) != (loginSess.NationalSAMLAuthority == nil) || (claimed.NationalSAMLAuthority != nil && !nationalSAMLResumeBound(c, claimed)) ||
 			claimed.UserID != loginSess.UserID || claimed.MFAPending ||
 			(claimed.SPIDReuseContext != "" && !spidBrowserBound(c, claimed)) ||
 			(claimed.SPIDAuthority != nil && !spidManagedResumeBound(c, claimed)) {
@@ -3650,6 +3661,9 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session.LoginSession, userID *uuid.UUID, event, detail string) error {
 	ctx := c.Request().Context()
 	sessID := loginSess.ID
+	if loginSess.NationalSAMLAuthority != nil {
+		ctx = repository.WithFederatedCode(ctx, *loginSess.NationalSAMLAuthority)
+	}
 	if loginSess.SPIDAuthority != nil {
 		ctx = repository.WithFederatedCode(ctx, *loginSess.SPIDAuthority)
 	}

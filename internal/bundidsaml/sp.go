@@ -192,6 +192,7 @@ var (
 
 // BundIDIdentity holds the verified identity attributes extracted from a BundID assertion.
 type BundIDIdentity struct {
+	Verified *VerifiedIdentity `json:"-"`
 	// Sub is the persistent pseudonymous BundID-ID (eIDAS PersonIdentifier).
 	// Format: "DE/DE/<pseudonym>". Always present. Use as the stable account key.
 	Sub string
@@ -460,7 +461,9 @@ func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID stri
 		return nil, fmt.Errorf("bundidsaml: parse assertion: %w", err)
 	}
 
-	return extractBundIDAttributes(assertion), nil
+	identity := extractBundIDAttributes(assertion)
+	identity.Verified = verifiedIdentity(assertion, expectedIDPIssuer, sp.cfg.EntityID, loaURI(sp.cfg.MinLoA), time.Now())
+	return identity, nil
 }
 
 // extractBundIDAttributes maps SAML assertion attributes to BundIDIdentity.

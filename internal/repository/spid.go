@@ -2,11 +2,13 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -26,14 +28,14 @@ func (r *SPIDRepository) Pool() *pgxpool.Pool { return r.pool }
 
 const spidInstanceCols = `id, entity_id, org_name, org_display_name, org_locality, org_url,
 	contact_email, contact_phone, vat_number, ipa_code, entity_type,
-	sp_cert_pem, sp_key_pem, created_at, updated_at`
+	sp_cert_pem, sp_key_pem, created_at, updated_at, managed_credential_id`
 
 func scanSPIDInstanceConfig(row interface{ Scan(...any) error }) (*models.SPIDInstanceConfig, error) {
 	c := &models.SPIDInstanceConfig{}
 	return c, row.Scan(
 		&c.ID, &c.EntityID, &c.OrgName, &c.OrgDisplayName, &c.OrgLocality, &c.OrgURL,
 		&c.ContactEmail, &c.ContactPhone, &c.VATNumber, &c.IPACode, &c.EntityType,
-		&c.SpCertPem, &c.SpKeyPem, &c.CreatedAt, &c.UpdatedAt,
+		&c.SpCertPem, &c.SpKeyPem, &c.CreatedAt, &c.UpdatedAt, &c.ManagedCredentialID,
 	)
 }
 
@@ -41,10 +43,10 @@ func scanSPIDInstanceConfig(row interface{ Scan(...any) error }) (*models.SPIDIn
 func (r *SPIDRepository) GetSPIDInstanceConfig(ctx context.Context) (*models.SPIDInstanceConfig, error) {
 	row := r.pool.QueryRow(ctx, `SELECT `+spidInstanceCols+` FROM spid_instance_config LIMIT 1`)
 	c, err := scanSPIDInstanceConfig(row)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
-	return c, nil
+	return c, err
 }
 
 // UpsertSPIDInstanceConfig inserts or updates the singleton instance config.
@@ -75,6 +77,31 @@ func (r *SPIDRepository) UpsertSPIDInstanceConfig(ctx context.Context, c *models
 		c.SpCertPem, c.SpKeyPem,
 	)
 	return scanSPIDInstanceConfig(row)
+}
+
+// ImportSPIDCredential moves the exact registered platform key into custody.
+func (r *SPIDRepository) ImportSPIDCredential(ctx context.Context, registration, actor uuid.UUID, revision time.Time, key FederationCredential) error {
+	if key.OrgID != nil || key.Purpose != SPIDPlatformCredential || key.Source != "imported" {
+		return ErrFederationAuthority
+	}
+	return NewFederatedIdentityRepository(r.pool).Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var locked uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM spid_instance_config WHERE id=$1 AND updated_at=$2
+		  AND managed_credential_id IS NULL AND sp_key_pem IS NOT NULL FOR UPDATE`, registration, revision).Scan(&locked); err != nil {
+			return err
+		}
+		if err := NewSigningKeyRepository(r.pool).InsertFederationCredential(ctx, key); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE spid_instance_config SET managed_credential_id=$2,
+			sp_key_pem=NULL,updated_at=clock_timestamp() WHERE id=$1`, locked, key.ID); err != nil {
+			return err
+		}
+		kind, id := "federation_credential", key.ID.String()
+		return NewAuditRepository(r.pool).Record(ctx, &models.AuditLog{
+			UserID: &actor, Action: "federation.credential.imported", ResourceType: &kind, ResourceID: &id, Status: "success",
+		})
+	})
 }
 
 // ── SPID per-org config ────────────────────────────────────────────────────────

@@ -9,6 +9,8 @@ export const federationPurposes = {
   'saml-assertion-signing': 'SAML response and assertion signing',
   'saml-decryption': 'SAML assertion decryption',
   'saml-metadata-signing': 'SAML metadata signing',
+  'saml-spid-platform': 'SPID platform registration',
+  'saml-bundid-legacy-pair': 'BundID SAML registered signing and decryption',
 } as const
 
 export interface FederationCredential {
@@ -86,7 +88,7 @@ export default function FederationCredentials({ orgId }: { orgId?: string }) {
     {credentials.isError ? <p role="alert" className="text-sm">Federation credentials are unavailable for this session.</p> :
       <div className="flex flex-wrap items-end gap-3">
         <Select label="Credential purpose" aria-label="Credential purpose" value={purpose} onChange={e => setPurpose(e.target.value as typeof purpose)}>
-          {Object.entries(federationPurposes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          {Object.entries(federationPurposes).filter(([id]) => id !== 'saml-bundid-legacy-pair' && id !== 'saml-spid-platform').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </Select>
         <Button type="button" disabled={action.isPending || credentials.isPending} onClick={() => action.mutate({ suffix: '', body: { purpose } })}>Generate credential</Button>
         <label className="text-sm font-medium">Import encrypted envelope
@@ -113,7 +115,7 @@ export default function FederationCredentials({ orgId }: { orgId?: string }) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => downloadFederationCertificate(item)}>Certificate</Button>
-            {!orgId && item.state === 'ready' && <Button variant="secondary" size="sm" onClick={() => { setGrantKey(item.id); setGrantID('') }}>Manage grant</Button>}
+            {!orgId && item.state === 'ready' && item.purpose !== 'saml-spid-platform' && <Button variant="secondary" size="sm" onClick={() => { setGrantKey(item.id); setGrantID('') }}>Manage grant</Button>}
             {item.state === 'ready' && !expired && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={() => {
               if (window.confirm('Revoke this credential immediately? Any provider using it may stop authenticating.')) {
                 action.mutate({ suffix: `/${item.id}/state`, body: { state: 'revoked' } })

@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,14 +27,14 @@ func (r *BundIDSAMLRepository) Pool() *pgxpool.Pool { return r.pool }
 
 const bundidSAMLCols = `org_id, entity_id, org_name, org_display_name, org_url,
 	contact_email, contact_phone, environment, min_loa, attribute_set,
-	sp_cert_pem, sp_key_pem, is_active, created_at, updated_at`
+	sp_cert_pem, sp_key_pem, is_active, created_at, updated_at, managed_credential_id`
 
 func scanBundIDSAMLConfig(row interface{ Scan(...any) error }) (*models.BundIDSAMLConfig, error) {
 	c := &models.BundIDSAMLConfig{}
 	return c, row.Scan(
 		&c.OrgID, &c.EntityID, &c.OrgName, &c.OrgDisplayName, &c.OrgURL,
 		&c.ContactEmail, &c.ContactPhone, &c.Environment, &c.MinLoA, &c.AttributeSet,
-		&c.SpCertPem, &c.SpKeyPem, &c.IsActive, &c.CreatedAt, &c.UpdatedAt,
+		&c.SpCertPem, &c.SpKeyPem, &c.IsActive, &c.CreatedAt, &c.UpdatedAt, &c.ManagedCredentialID,
 	)
 }
 
@@ -41,10 +43,10 @@ func (r *BundIDSAMLRepository) GetConfig(ctx context.Context, orgID uuid.UUID) (
 	row := r.pool.QueryRow(ctx,
 		`SELECT `+bundidSAMLCols+` FROM bundid_saml_configs WHERE org_id = $1`, orgID)
 	c, err := scanBundIDSAMLConfig(row)
-	if err != nil {
-		return nil, nil // not found → nil, nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
 	}
-	return c, nil
+	return c, err
 }
 
 // UpsertConfig inserts or updates the BundID SAML config for an org.
@@ -121,4 +123,31 @@ func (r *BundIDSAMLRepository) GetCachedMetadata(ctx context.Context, environmen
 // dedicated bundid_idp_metadata table (migration 000052).
 func (r *BundIDSAMLRepository) SaveCachedMetadata(_ context.Context, _ string, _ string) error {
 	return nil // extend in migration 000052 if needed
+}
+
+// ImportManagedCredential atomically seals existing material, switches custody
+// and clears the old private key field. The certificate remains registered.
+func (r *BundIDSAMLRepository) ImportManagedCredential(ctx context.Context, org, actor uuid.UUID, revision time.Time, key FederationCredential) error {
+	if key.OrgID == nil || *key.OrgID != org || key.Purpose != BundIDLegacyPair || key.Source != "imported" {
+		return ErrFederationAuthority
+	}
+	return NewFederatedIdentityRepository(r.pool).Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var locked uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT org_id FROM bundid_saml_configs WHERE org_id=$1 AND updated_at=$2
+		  AND managed_credential_id IS NULL AND sp_key_pem IS NOT NULL FOR UPDATE`, org, revision).Scan(&locked); err != nil {
+			return err
+		}
+		if err := NewSigningKeyRepository(r.pool).InsertFederationCredential(ctx, key); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE bundid_saml_configs SET managed_credential_id=$2,
+			sp_key_pem=NULL,updated_at=clock_timestamp() WHERE org_id=$1`, locked, key.ID); err != nil {
+			return err
+		}
+		kind, id := "federation_credential", key.ID.String()
+		return NewAuditRepository(r.pool).Record(ctx, &models.AuditLog{
+			OrgID: &org, UserID: &actor, Action: "federation.credential.imported",
+			ResourceType: &kind, ResourceID: &id, Status: "success",
+		})
+	})
 }

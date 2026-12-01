@@ -282,6 +282,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	smtpH := handler.NewSMTPHandler(pool)
 	smsSettingsH := handler.NewSMSSettingsHandler(pool)
 	idpH := handler.NewIDPHandler(pool, store).WithAuditor(entityAuditor)
+	idpH.WithFederatedIdentity(oidcH)
 	scimPusher := scimpush.New(repository.NewScimPushRepositoryWithEnc(pool, enc)).
 		WithDeliveryRepo(repository.NewScimPushDeliveryRepository(pool)).
 		WithUserRepo(repository.NewUserRepository(pool)).
@@ -329,13 +330,17 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	oidcH.WithEidasRepository(repository.NewEidasRepository(pool))
 	oidcH.WithBundIDSAMLRepository(repository.NewBundIDSAMLRepository(pool))
 	cieH := handler.NewCIEHandler(pool, store, baseURL)
+	cieH.WithFederatedIdentity(oidcH)
 	franceConnectH := handler.NewFranceConnectHandler(pool, store, baseURL)
 	itsmeH := handler.NewItsmeHandler(pool, store, keys)
 	bundidH := handler.NewBundIDHandler(pool, store)
+	bundidH.WithFederatedIdentity(oidcH)
 	claveH := handler.NewClaveHandler(pool, store)
 	digidH := handler.NewDigiDHandler(pool, store)
 	bundidSAMLH := handler.NewBundIDSAMLHandler(pool, store)
+	bundidSAMLH.WithFederationIdentity(oidcH)
 	eidasH := handler.NewEidasHandler(pool, store)
+	eidasH.WithFederationCredentials(oidcH)
 
 	// ── eIDAS 2.0 / OID4VCI / OID4VP / Compliance handlers ──────────────────
 	walletVaultProfiles := walletsigning.LoadRegistry(cfg.OID4VCI.WalletVaultProfilesFile)
@@ -774,11 +779,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		tenant.GET("/bundidsaml/metadata", bundidSAMLH.Metadata)
 		// SSO entry point (browser is POSTed to BundID via HTTP-POST binding)
 		tenant.GET("/bundidsaml/sso", bundidSAMLH.StartSSO)
+		tenant.POST("/bundidsaml/enrollment/start", bundidSAMLH.IdentityEnrollmentStart)
 		// ACS callback (BundID POSTs SAMLResponse here)
 		tenant.POST("/bundidsaml/callback", bundidSAMLH.CallbackSSO)
 
 		// ── eIDAS node integration (27 EU member states) ──────────────────────
 		tenant.GET("/eidas/sso", eidasH.StartSSO)
+		tenant.POST("/eidas/enrollment/start", eidasH.IdentityEnrollmentStart)
+		tenant.POST("/national-broker/:scheme/:id/enrollment/start", oidcH.BrokerIdentityEnrollmentStart)
 		tenant.POST("/eidas/callback", eidasH.CallbackSSO)
 
 		// ── Passkey (discoverable credential / conditional UI) ────────────────
@@ -1014,6 +1022,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// SPID instance config — global, not org-scoped (singleton SP identity + keypair)
 		admin.GET("/spid/instance-config", spidH.GetInstanceConfig, middleware.RequireSuperAdmin())
 		admin.PUT("/spid/instance-config", spidH.UpsertInstanceConfig, middleware.RequireSuperAdmin())
+		admin.POST("/spid/instance-config/import-credential", spidH.ImportPlatformCredential, middleware.RequireSuperAdmin())
 		admin.GET("/spid/metadata", spidH.GetMetadataAdmin, middleware.RequireSuperAdmin())
 
 		// Per-org resources — scoped to caller's org (or superadmin)
@@ -1405,6 +1414,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		adminIDPs.DELETE("/:id", idpH.Delete)
 		adminIDPs.PUT("/:id/promote", idpH.SetPromoted) // promoted-source UX
 
+		brokerLifecycle := adminIDPs.Group("/:registration_id/lifecycle")
+		brokerLifecycle.GET("/config", oidcH.BrokerIdentityPolicy)
+		brokerLifecycle.PUT("/config", oidcH.ChangeBrokerIdentityPolicy)
+		brokerLifecycle.GET("/enrollments", oidcH.BrokerIdentityEnrollmentStatus)
+		brokerLifecycle.POST("/enrollments", oidcH.BrokerIdentityEnroll)
+		brokerLifecycle.POST("/enrollments/:id/decision", oidcH.BrokerIdentityDecide)
+		brokerLifecycle.POST("/bindings/:id/revoke", oidcH.BrokerIdentityRevoke)
+
 		swedenAdmin := adminIDPs.Group("/sweden-connect")
 		swedenAdmin.GET("/config", oidcH.SwedenProvider)
 		swedenAdmin.PUT("/config", oidcH.SwedenChangeProvider)
@@ -1450,6 +1467,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		orgScoped.GET("/bundid-saml/config", bundidSAMLH.GetConfig, middleware.RequireResourcePermission("identity_providers"))
 		orgScoped.PUT("/bundid-saml/config", bundidSAMLH.UpsertConfig, middleware.RequireResourcePermission("identity_providers"))
 		orgScoped.GET("/bundid-saml/metadata", bundidSAMLH.GetMetadataAdmin, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.GET("/bundid-saml/identity-policy", bundidSAMLH.IdentityPolicy, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.PUT("/bundid-saml/identity-policy", bundidSAMLH.ChangeIdentityPolicy, middleware.RequireResourcePermission("identity_providers"))
+		bundidSAMLAdmin := adminIDPs.Group("/bundid-saml")
+		bundidSAMLAdmin.POST("/import-credential", bundidSAMLH.ImportCredential)
+		bundidSAMLAdmin.GET("/enrollments", bundidSAMLH.IdentityEnrollmentStatus)
+		bundidSAMLAdmin.POST("/enrollments", bundidSAMLH.IdentityEnroll)
+		bundidSAMLAdmin.POST("/enrollments/:id/decision", bundidSAMLH.IdentityDecide)
+		bundidSAMLAdmin.POST("/bindings/:id/revoke", bundidSAMLH.IdentityRevoke)
 
 		// SPID per-org authentication preferences
 		orgScoped.GET("/spid/config", spidH.GetConfig, middleware.RequireResourcePermission("identity_providers"))
@@ -1467,6 +1492,15 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		orgScoped.GET("/eidas", eidasH.GetConfig, middleware.RequireResourcePermission("identity_providers"))
 		orgScoped.PUT("/eidas", eidasH.UpsertConfig, middleware.RequireResourcePermission("identity_providers"))
 		orgScoped.GET("/eidas/metadata", eidasH.Metadata, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.POST("/eidas/credentials/import", eidasH.ImportSigningCredential,
+			middleware.RequireResourcePermission("identity_providers"), middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
+		orgScoped.GET("/eidas/identity-policy", eidasH.IdentityPolicy, middleware.RequireResourcePermission("identity_providers"))
+		orgScoped.PUT("/eidas/identity-policy", eidasH.ChangeIdentityPolicy, middleware.RequireResourcePermission("identity_providers"))
+		eidasIdentityAdmin := adminIDPs.Group("/eidas")
+		eidasIdentityAdmin.GET("/enrollments", eidasH.IdentityEnrollmentStatus)
+		eidasIdentityAdmin.POST("/enrollments", eidasH.IdentityEnroll)
+		eidasIdentityAdmin.POST("/enrollments/:id/decision", eidasH.IdentityDecide)
+		eidasIdentityAdmin.POST("/bindings/:id/revoke", eidasH.IdentityRevoke)
 
 		// Webhooks
 		adminWebhooks := orgScoped.Group("/webhooks", middleware.RequireResourcePermission("webhooks"))

@@ -508,7 +508,8 @@ func (h *OIDCHandler) federationDecide(c echo.Context, p *repository.FederationP
 	if err := swedenDecode(c, &req); err != nil {
 		return err
 	}
-	if req.Approve == nil || (p.ClientID != "" && req.AuthorizeAttribute) {
+	cieSelector := "cie:" + p.OrgID.String() + ":" + p.UpstreamRegistrationID.String()
+	if req.Approve == nil || (req.AuthorizeAttribute && p.Selector != "spid:"+p.OrgID.String() && p.Selector != cieSelector) {
 		return echo.ErrBadRequest
 	}
 	if err := h.federationDB().DecideEnrollment(c.Request().Context(), p, id, actor, nil, *req.Approve, req.AuthorizeAttribute); err != nil {

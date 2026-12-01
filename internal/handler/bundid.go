@@ -27,10 +27,15 @@ import (
 // Registration: https://id.bund.de/de/fuer-dienstleister/registrierung
 // FITKO test system (integration): https://int.id.bund.de/oidc
 type BundIDHandler struct {
-	idpRepo *repository.IDPRepository
-	users   *repository.UserRepository
-	orgs    *repository.OrgRepository
-	store   *session.Store
+	identities *OIDCHandler
+	idpRepo    *repository.IDPRepository
+	users      *repository.UserRepository
+	orgs       *repository.OrgRepository
+	store      *session.Store
+}
+
+func (h *BundIDHandler) WithFederatedIdentity(identities *OIDCHandler) {
+	h.identities = identities
 }
 
 func NewBundIDHandler(pool *pgxpool.Pool, store *session.Store) *BundIDHandler {
@@ -146,6 +151,12 @@ func (h *BundIDHandler) StartSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "BundID provider not found or inactive")
 	}
 
+	if h.identities != nil {
+		if handled, err := h.identities.managedBrokerStart(c, provider, loginSess); handled {
+			return err
+		}
+	}
+
 	codeVerifier := newCIERandom(43)
 	state := newCIERandom(24)
 	nonce := newCIERandom(24)
@@ -190,12 +201,27 @@ func (h *BundIDHandler) CallbackSSO(c echo.Context) error {
 	if err != nil || stateData == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "BundID session expired — please restart the login")
 	}
-	if stateData.ProviderID != idpIDStr {
+	if stateData.ProviderID != idpIDStr || stateData.OrgSlug != c.Param("org_slug") {
 		return echo.NewHTTPError(http.StatusBadRequest, "state mismatch")
 	}
 
+	if stateData.ManagedProviderID != uuid.Nil {
+		if h.identities == nil {
+			return echo.ErrForbidden
+		}
+		registrationID, err := uuid.Parse(idpIDStr)
+		if err != nil {
+			return echo.ErrForbidden
+		}
+		registration, err := h.identities.brokerRegistration(ctx, stateData.OrgID, registrationID, "bundid")
+		if err != nil {
+			return err
+		}
+		return h.identities.managedBrokerCallback(c, h.idpRepo, "bundid", state, code, stateData, registration)
+	}
+
 	loginSess, err := h.store.GetLoginSession(ctx, stateData.LoginSessionID)
-	if err != nil || loginSess == nil {
+	if err != nil || loginSess == nil || loginSess.OrgSlug != stateData.OrgSlug {
 		return echo.NewHTTPError(http.StatusBadRequest, "login session expired — please restart the login")
 	}
 
@@ -206,9 +232,15 @@ func (h *BundIDHandler) CallbackSSO(c echo.Context) error {
 	providerID, _ := uuid.Parse(stateData.ProviderID)
 	// Cross-tenant guard: the provider must belong to the login session's org.
 	provider, err := h.idpRepo.GetForOrg(ctx, providerID, orgID)
-	if err != nil {
+	if err != nil || !provider.IsActive || provider.ProviderType != "bundid" {
 		return echo.ErrNotFound
 	}
+	if h.identities != nil {
+		if err := h.identities.fenceLegacyBrokerCallback(ctx, provider); err != nil {
+			return err
+		}
+	}
+
 	clientSecret, _, _, _, err := h.idpRepo.GetClientSecret(ctx, provider.ID)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -251,7 +283,7 @@ func (h *BundIDHandler) CallbackSSO(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, "BundID user provisioning failed")
 		}
 		applyAutoEnrollRole(ctx, h.orgs, h.users, orgID, user)
-		log.Info().Str("sub", identity.Sub).Str("org_id", orgID.String()).Msg("bundid: jit provisioned user")
+		log.Info().Str("org_id", orgID.String()).Msg("bundid: jit provisioned user")
 	}
 	if !user.IsActive {
 		return echo.NewHTTPError(http.StatusForbidden, "account disabled")

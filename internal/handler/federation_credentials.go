@@ -57,6 +57,13 @@ func (h *OIDCHandler) CreateFederationCredential(c echo.Context) error {
 	if err := swedenDecode(c, &req); err != nil {
 		return err
 	}
+	if req.Purpose == repository.SPIDPlatformCredential {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "import the existing credential from the SPID platform registration")
+	}
+	if req.Purpose == repository.BundIDLegacyPair {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "import the existing credential from its BundID SAML registration")
+	}
+
 	enc, err := federation.CredentialEncryptor(h.cfg.Auth.KeyEncryptionKey)
 	if err != nil {
 		return echo.ErrServiceUnavailable
@@ -168,7 +175,7 @@ func (h *OIDCHandler) SetFederationCredentialGrant(c echo.Context) error {
 		}
 		var valid bool
 		if err := tx.QueryRow(ctx, `SELECT federation_state='ready' AND certificate_not_after>clock_timestamp() FROM signing_keys
-			WHERE id=$1 AND org_id IS NULL AND federation_state IS NOT NULL FOR SHARE`, id).Scan(&valid); err != nil {
+			WHERE id=$1 AND org_id IS NULL AND federation_state IS NOT NULL AND key_use<>$2 FOR SHARE`, id, repository.SPIDPlatformCredential).Scan(&valid); err != nil {
 			return err
 		}
 		if *req.Allowed {

@@ -25,7 +25,7 @@ func (r *FederatedIdentityRepository) SPIDProvider(ctx context.Context, org uuid
 	defer cancel()
 	var primary, active bool
 	var policy FederatedIdentityPolicy
-	p := &FederationProvider{OrgID: org}
+	p := &FederationProvider{OrgID: org, Selector: "spid:" + org.String()}
 	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT NOT pg_is_in_recovery(),p.id,p.enabled,p.tombstoned,
 		p.revision,p.security_epoch,p.digest_key_check,p.configuration,p.configuration->>'identity_policy',s.is_active
 		FROM federation_providers p JOIN spid_configs s ON s.org_id=p.org_id
@@ -116,7 +116,10 @@ func lockSPIDIssuance(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, clien
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrFederationAuthority
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return lockSPIDCredential(ctx, tx, *p.SPID)
 }
 
 func (r *FederatedIdentityRepository) HasProviderBinding(ctx context.Context, org, provider, user uuid.UUID) (bool, error) {
@@ -136,6 +139,36 @@ func lockSPIDTrust(ctx context.Context, tx pgx.Tx, org uuid.UUID, proof models.S
 		WHERE s.org_id=$1 AND s.is_active AND s.updated_at=$5
 		  AND i.is_active AND encode(digest(i.metadata_xml,'sha256'),'hex')=$4
 		  AND sp.updated_at=$6 FOR SHARE OF s,i,sp`, org, proof.Issuer, proof.EntityID, proof.MetadataSHA256, proof.SettingsAt, proof.RegistrationAt).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrFederationAuthority
+	}
+	if err != nil {
+		return err
+	}
+	return lockSPIDCredential(ctx, tx, proof)
+}
+
+func lockSPIDCredential(ctx context.Context, tx pgx.Tx, proof models.SPIDCodeAuthority) error {
+	var current *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT managed_credential_id FROM spid_instance_config
+		WHERE entity_id=$1 AND updated_at=$2 FOR SHARE`, proof.EntityID, proof.RegistrationAt).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrFederationAuthority
+	}
+	if err != nil {
+		return err
+	}
+	if current == nil && proof.CredentialID == nil {
+		return nil
+	}
+	if current == nil || proof.CredentialID == nil || *current != *proof.CredentialID {
+		return ErrFederationAuthority
+	}
+	var ready bool
+	err = tx.QueryRow(ctx, `SELECT true FROM signing_keys WHERE id=$1 AND org_id IS NULL AND
+		key_use=$2 AND federation_state='ready'
+		AND certificate_not_before<=clock_timestamp() AND certificate_not_after>clock_timestamp()
+		FOR SHARE`, *current, SPIDPlatformCredential).Scan(&ready)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrFederationAuthority
 	}

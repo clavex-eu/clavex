@@ -147,7 +147,7 @@ type accountData struct {
 	// WebAuthnEnabled is true when the server is configured with a WebAuthn RP ID.
 	// Used to conditionally render passkey enrollment buttons.
 	WebAuthnEnabled       bool
-	FederationLinkSchemes []string
+	FederationLinkSchemes []repository.FederationLinkOption
 }
 
 func renderAccount(c echo.Context, tmpl *template.Template, data accountData) error {
@@ -491,7 +491,7 @@ func (h *AccountHandler) Security(c echo.Context) error {
 	passkeys := h.buildPasskeyDevices(ctx, mfas)
 
 	trustedDevs, _ := h.devices.ListByUser(ctx, org.ID, user.ID)
-	var linkSchemes []string
+	var linkSchemes []repository.FederationLinkOption
 	if listErr == nil && len(mfas) == 0 && !org.MFARequired && !user.MFARequired &&
 		!sess.CreatedAt.After(time.Now()) && time.Since(sess.CreatedAt) < accountLinkAge {
 		identities := repository.NewFederatedIdentityRepository(h.pool)

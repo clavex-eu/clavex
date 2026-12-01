@@ -73,11 +73,23 @@ func (h *OIDCHandler) linkProvider(c echo.Context) (*repository.FederationProvid
 		if err == nil && active && h.swedenConnect != nil {
 			launch = h.swedenConnect.config.ExternalBase + "/swedenconnect/enrollment/start"
 		}
+	case "eidas":
+		p, _, err = h.federationDB().EidasProvider(c.Request().Context(), org)
+		launch = "/" + url.PathEscape(local.OrgSlug) + "/eidas/enrollment/start"
+	case "bundid-saml":
+		p, _, err = h.federationDB().NationalSAMLProvider(c.Request().Context(), org, "bundid-saml")
+		launch = "/" + url.PathEscape(local.OrgSlug) + "/bundidsaml/enrollment/start"
 	case "spid":
 		p, _, err = h.federationDB().SPIDProvider(c.Request().Context(), org)
 		launch = "/" + url.PathEscape(local.OrgSlug) + "/spid/enrollment/start/"
 	default:
-		return nil, "", echo.ErrNotFound
+		scheme, registration, ok := strings.Cut(c.Param("scheme"), ":")
+		id, parseErr := uuid.Parse(registration)
+		if !ok || !brokerScheme(scheme) || parseErr != nil {
+			return nil, "", echo.ErrNotFound
+		}
+		p, _, err = h.federationDB().BrokerProvider(c.Request().Context(), org, id, scheme)
+		launch = brokerEnrollmentPath(local.OrgSlug, scheme, id)
 	}
 	if err != nil {
 		return nil, "", echo.ErrServiceUnavailable
@@ -158,7 +170,7 @@ func (h *OIDCHandler) AccountFederationLink(c echo.Context) error {
 		return echo.ErrForbidden
 	}
 	var idps []*models.SPIDIdP
-	if p.ClientID == "" {
+	if p.Selector == "spid:"+p.OrgID.String() {
 		idps, err = h.spidRepo.ListIdPs(ctx, false)
 		if err != nil || len(idps) == 0 {
 			return echo.ErrServiceUnavailable

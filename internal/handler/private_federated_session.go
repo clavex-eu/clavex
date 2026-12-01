@@ -204,6 +204,12 @@ func (h *OIDCHandler) trySPIDReuse(c echo.Context, req *oidc.AuthorizeRequest, m
 	if err != nil || (provider != nil && s.Authority == nil) {
 		return false, nil
 	}
+	if s.Authority == nil {
+		usable, err := h.federationKeys().SPIDPlatformCredentialUsable(ctx)
+		if err != nil || !usable {
+			return false, nil
+		}
+	}
 	if s.Authority != nil {
 		client, err := h.clients.GetForOrg(ctx, req.ClientID, tenant)
 		if err != nil {

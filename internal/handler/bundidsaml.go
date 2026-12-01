@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/session"
 	"github.com/clavex-eu/clavex/internal/tracing"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/rs/zerolog/log"
@@ -34,10 +36,11 @@ import (
 //  3. After FITKO approval, admin sets is_active = true.
 //  4. Users reach SSO via GET /:org_slug/bundidsaml/sso?login_session_id=...
 type BundIDSAMLHandler struct {
-	repo  *repository.BundIDSAMLRepository
-	users *repository.UserRepository
-	orgs  *repository.OrgRepository
-	store *session.Store
+	identities *OIDCHandler
+	repo       *repository.BundIDSAMLRepository
+	users      *repository.UserRepository
+	orgs       *repository.OrgRepository
+	store      *session.Store
 }
 
 func NewBundIDSAMLHandler(pool *pgxpool.Pool, store *session.Store) *BundIDSAMLHandler {
@@ -201,6 +204,22 @@ func (h *BundIDSAMLHandler) StartSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "BundID nicht konfiguriert für diese Organisation")
 	}
 
+	p, policy, err := h.identityProvider(ctx, org.ID)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if p != nil {
+		login, err := h.store.GetLoginSession(ctx, loginSessionID)
+		if err != nil || login == nil || login.OrgID != org.ID.String() || login.OrgSlug != orgSlug {
+			return echo.ErrForbidden
+		}
+	}
+	return h.launch(c, cfg, orgSlug, loginSessionID, "", p, policy)
+}
+
+func (h *BundIDSAMLHandler) launch(c echo.Context, cfg *models.BundIDSAMLConfig, orgSlug, loginSessionID, challenge string,
+	p *repository.FederationProvider, policy repository.NationalSAMLPolicy) error {
+	ctx := c.Request().Context()
 	sp, err := h.buildSP(c, cfg)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -212,6 +231,13 @@ func (h *BundIDSAMLHandler) StartSSO(c echo.Context) error {
 	if fetchErr != nil || idpMeta == nil {
 		log.Warn().Err(fetchErr).Str("env", cfg.Environment).Msg("bundidsaml: IdP metadata fetch failed")
 		return echo.NewHTTPError(http.StatusServiceUnavailable, "BundID IdP nicht erreichbar — bitte später erneut versuchen")
+	}
+	if p != nil {
+		cert, err := bundidsaml.ExtractIDPSigningCert(idpMeta)
+		if err != nil || !p.Enabled || p.Tombstoned || idpMeta.EntityID != policy.Issuer ||
+			certFingerprint(cert.Raw) != policy.IdpSigningFingerprint {
+			return echo.ErrForbidden
+		}
 	}
 	ssoURL, err := bundidsaml.ExtractIDPSSOURL(idpMeta)
 	if err != nil {
@@ -226,13 +252,21 @@ func (h *BundIDSAMLHandler) StartSSO(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	if err := h.store.SaveBundIDSAMLState(ctx, relayState, &session.BundIDSAMLState{
-		RequestID:      requestID,
-		LoginSessionID: loginSessionID,
-		OrgSlug:        orgSlug,
-		OrgID:          org.ID.String(),
-	}); err != nil {
-		return echo.ErrInternalServerError
+	state := &session.BundIDSAMLState{RequestID: requestID, LoginSessionID: loginSessionID, OrgSlug: orgSlug, OrgID: cfg.OrgID.String()}
+	if p != nil || cfg.ManagedCredentialID != nil {
+		h.bindBrowser(c, relayState, state, cfg, p)
+	}
+	if challenge != "" {
+		if p == nil {
+			return echo.ErrForbidden
+		}
+		state.EnrollmentID, err = h.identities.federationDB().StartEnrollment(ctx, p, requestID, challenge, h.identities.browserLinkProof(c, cfg.OrgID))
+		if err != nil {
+			return swedenDBErr(err)
+		}
+	}
+	if err := h.store.SaveBundIDSAMLState(ctx, relayState, state); err != nil {
+		return echo.ErrServiceUnavailable
 	}
 
 	return c.HTMLBlob(http.StatusOK, htmlForm)
@@ -257,15 +291,27 @@ func (h *BundIDSAMLHandler) CallbackSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "BundID-Sitzung abgelaufen — bitte erneut anmelden")
 	}
 
-	loginSess, err := h.store.GetLoginSession(ctx, state.LoginSessionID)
-	if err != nil || loginSess == nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "Anmeldesitzung abgelaufen — bitte von vorne beginnen")
+	orgID, err := uuid.Parse(state.OrgID)
+	if err != nil || c.Param("org_slug") != state.OrgSlug {
+		return echo.ErrForbidden
 	}
-
-	orgID, _ := uuid.Parse(state.OrgID)
 	cfg, err := h.repo.GetConfig(ctx, orgID)
 	if err != nil || cfg == nil {
-		return echo.ErrInternalServerError
+		return echo.ErrServiceUnavailable
+	}
+	p, policy, err := h.identityProvider(ctx, orgID)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if (p != nil || cfg.ManagedCredentialID != nil) && (!cfg.IsActive || !bundidBrowserBound(c, relayState, state, cfg, p)) {
+		return echo.ErrForbidden
+	}
+	var loginSess *session.LoginSession
+	if state.EnrollmentID == uuid.Nil {
+		loginSess, err = h.store.GetLoginSession(ctx, state.LoginSessionID)
+		if err != nil || loginSess == nil || loginSess.OrgID != state.OrgID || loginSess.OrgSlug != state.OrgSlug {
+			return echo.ErrForbidden
+		}
 	}
 
 	sp, err := h.buildSP(c, cfg)
@@ -275,12 +321,16 @@ func (h *BundIDSAMLHandler) CallbackSSO(c echo.Context) error {
 
 	// Fetch IdP signing cert for assertion validation. Reject explicitly when it
 	// cannot be resolved rather than parsing against empty metadata.
-	idpCert, idpIssuer := h.fetchIDPVerificationMaterial(ctx, cfg.Environment)
+	idpCert, issuer := h.fetchIDPVerificationMaterial(ctx, cfg.Environment)
 	if idpCert == nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "BundID IdP signing certificate unavailable")
 	}
 
-	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert, idpIssuer)
+	if p != nil && (issuer != policy.Issuer || certFingerprint(idpCert.Raw) != policy.IdpSigningFingerprint) {
+		return echo.ErrForbidden
+	}
+
+	identity, err := sp.ParseResponse(samlResponse, state.RequestID, idpCert, issuer)
 	if err != nil {
 		log.Warn().Err(err).Str("org_id", state.OrgID).Msg("bundidsaml: assertion validation failed")
 		span.RecordError(err)
@@ -292,28 +342,76 @@ func (h *BundIDSAMLHandler) CallbackSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "BundID hat keine Identität zurückgegeben")
 	}
 
-	// Derive a stable email address from the BundID pseudonymous identifier.
-	// BundID only releases email when the user has a verified BundID account AND
-	// the service has requested the EmailAddress attribute AND the user consented.
-	email := identity.EmailOrSynth()
-
-	user, err := h.users.GetByEmail(ctx, orgID, email)
-	if err != nil {
-		// JIT provisioning — create a new local user mapped to the BundID-ID.
-		fn := &identity.GivenName
-		ln := &identity.FamilyName
-		user, err = h.users.Create(ctx, orgID, email, fn, ln)
-		if err != nil {
-			return echo.NewHTTPError(http.StatusInternalServerError, "Benutzeranlage fehlgeschlagen")
+	var user *models.User
+	var binding repository.FederatedBinding
+	var proof *models.NationalSAMLCodeAuthority
+	if p != nil || cfg.ManagedCredentialID != nil {
+		proof = &models.NationalSAMLCodeAuthority{Scheme: bundidSAMLScheme, RegistrationID: orgID, SettingsAt: cfg.UpdatedAt,
+			Issuer: issuer, EntityID: cfg.EntityID, IdpSigningFingerprint: policy.IdpSigningFingerprint, SigningID: cfg.ManagedCredentialID}
+		if cfg.ManagedCredentialID != nil {
+			cert, err := eidasCertificate(*cfg.SpCertPem)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			proof.SigningFingerprint = certFingerprint(cert.Raw)
 		}
-		applyAutoEnrollRole(ctx, h.orgs, h.users, orgID, user)
-		log.Info().
-			Str("sub", identity.Sub).
-			Str("loa", identity.LoA).
-			Bool("synthetic_email", identity.EmailSynthetic).
-			Str("org_id", state.OrgID).
-			Msg("bundidsaml: jit provisioned user")
 	}
+
+	if p != nil {
+		verified, err := h.verifiedIdentity(p, cfg, issuer, identity)
+		if err != nil {
+			return err
+		}
+
+		if state.EnrollmentID != uuid.Nil {
+			if time.Since(verified.AuthenticatedAt) > 5*time.Minute {
+				return echo.ErrForbidden
+			}
+			verified.NationalSAMLTrust = proof
+			return h.identities.finishFederationEnrollment(c, p, state.EnrollmentID, state.RequestID, state.OrgSlug, bundidSAMLScheme, verified)
+		}
+		binding, err = h.identities.resolveNationalBinding(ctx, p, policy.Policy, verified)
+		if err != nil {
+			return err
+		}
+		if binding.ID != uuid.Nil {
+			user, err = h.users.GetForOrg(ctx, binding.UserID, orgID)
+			if err != nil {
+				return echo.ErrForbidden
+			}
+		}
+		identity.Sub, identity.LoA = identity.Verified.Subject, identity.Verified.Assurance
+		loginSess.AuthTime = identity.Verified.AuthenticatedAt.Unix()
+	}
+	if user == nil {
+		email := identity.EmailOrSynth()
+		user, err = h.users.GetByEmail(ctx, orgID, email)
+		if err == nil && p != nil {
+			has, err := h.identities.federationDB().HasProviderBinding(ctx, orgID, p.ID, user.ID)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if has {
+				return echo.ErrForbidden
+			}
+		}
+		if err != nil {
+			if p != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return echo.ErrServiceUnavailable
+			}
+			user, err = h.users.Create(ctx, orgID, email, &identity.GivenName, &identity.FamilyName)
+			if err != nil {
+				return echo.NewHTTPError(http.StatusInternalServerError, "Benutzeranlage fehlgeschlagen")
+			}
+			applyAutoEnrollRole(ctx, h.orgs, h.users, orgID, user)
+		}
+	}
+	if proof != nil {
+		if err := h.identities.recordNationalSAMLAuthority(c, orgID, p, binding.ID, proof, loginSess); err != nil {
+			return err
+		}
+	}
+
 	if !user.IsActive {
 		return echo.NewHTTPError(http.StatusForbidden, "Konto deaktiviert")
 	}
@@ -339,10 +437,7 @@ func (h *BundIDSAMLHandler) CallbackSSO(c echo.Context) error {
 
 // buildSP constructs a bundidsaml.ServiceProvider from the stored org config.
 func (h *BundIDSAMLHandler) buildSP(c echo.Context, cfg *models.BundIDSAMLConfig) (*bundidsaml.ServiceProvider, error) {
-	if cfg.SpCertPem == nil || cfg.SpKeyPem == nil {
-		return nil, echo.NewHTTPError(http.StatusPreconditionFailed, "SP-Zertifikat nicht konfiguriert")
-	}
-	cert, key, err := bundidsaml.ParseCertAndKey(*cfg.SpCertPem, *cfg.SpKeyPem)
+	cert, key, err := h.spMaterial(c.Request().Context(), cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,8 @@ interface EidasConfig {
   acs_url: string
   idp_cert_pem: string
   sp_cert_pem?: string
+  updated_at?: string
+  managed_signing_id?: string
   requested_loa: string
   org_name: string
   org_display_name: string
@@ -87,6 +89,7 @@ export default function EidasPage() {
   })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [configured, setConfigured] = useState(false)
 
@@ -119,6 +122,24 @@ export default function EidasPage() {
       toast.error('Failed to save eIDAS configuration')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const importSigningCredential = async () => {
+    if (!orgId || !cfg.updated_at || !cfg.sp_cert_pem || cfg.managed_signing_id ||
+      !window.confirm('Move this signing key into managed custody using its current certificate?')) return
+    setImporting(true)
+    try {
+      const result = await api.post<EidasConfig>(`/organizations/${orgId}/eidas/credentials/import`, {
+        expected_updated_at: cfg.updated_at,
+      })
+      setCfg(result.data)
+      queries.setQueryData(nationalConfigKey(orgId, 'eidas'), result.data)
+      toast.success('Existing signing certificate imported')
+    } catch {
+      toast.error('Signing credential import failed. Check the current revision and key-management permissions.')
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -252,12 +273,11 @@ export default function EidasPage() {
             eIDAS Node Certificate (IdP)
           </div>
           <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginBottom: 12 }}>
-            The signing certificate of the national eIDAS Connector/Node. Provided by the node operator
-            (e.g. AgID for Italy). Used to verify SAML response signatures.
+            The signing certificate of the national eIDAS Connector/Node. Provided by the node operator and used to verify SAML response signatures. Leave blank when editing to keep the configured certificate.
           </p>
           <textarea
             style={textarea}
-            value={cfg.idp_cert_pem}
+            value={cfg.idp_cert_pem ?? ''}
             onChange={e => setCfg(p => ({ ...p, idp_cert_pem: e.target.value }))}
             placeholder="-----BEGIN CERTIFICATE-----&#10;MIIBkTCB...&#10;-----END CERTIFICATE-----"
           />
@@ -268,7 +288,7 @@ export default function EidasPage() {
             SP Signing Certificate
           </div>
           <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginBottom: 12 }}>
-            Leave blank to auto-generate a 2048-bit RSA self-signed certificate on first save.
+            Clavex generates a 2048-bit RSA self-signed certificate on first save.
             Submit the downloaded SP metadata to the eIDAS node operator for registration.
           </p>
           <textarea
@@ -277,6 +297,13 @@ export default function EidasPage() {
             readOnly
             placeholder="Auto-generated on save (RSA 2048)"
           />
+          {cfg.managed_signing_id ? <p className="mt-2 text-sm text-emerald-800">Managed signing credential</p> :
+            cfg.sp_cert_pem && cfg.updated_at && <button type="button" disabled={importing || saving}
+              className="mt-2 rounded-md border border-gray-200 px-3 py-2 text-sm font-medium"
+              onClick={() => void importSigningCredential()}>
+              {importing ? 'Importing…' : 'Import current signing credential'}
+            </button>}
+
         </div>
 
         <div style={{ ...card, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12 }}>

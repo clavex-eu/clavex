@@ -37,8 +37,10 @@ type VerifiedFederatedIdentity struct {
 	Digest                  []byte
 	Assurance               string
 	AuthenticatedAt         time.Time
-	VerifiedAttributeDigest []byte                    `json:",omitempty"`
-	SPIDTrust               *models.SPIDCodeAuthority `json:",omitempty"`
+	VerifiedAttributeDigest []byte                            `json:",omitempty"`
+	SPIDTrust               *models.SPIDCodeAuthority         `json:",omitempty"`
+	NationalSAMLTrust       *models.NationalSAMLCodeAuthority `json:",omitempty"`
+	BrokerTrust             *models.BrokerCodeAuthority       `json:",omitempty"`
 }
 
 // DigestSubject preserves the FID-01 version-one wire encoding. The tenant,
@@ -117,19 +119,42 @@ func (r *FederatedIdentityRepository) binding(ctx context.Context, p *Federation
 // creates the user, binding and audit event. The provider row lock serializes
 // first logins and policy changes across instances.
 func (r *FederatedIdentityRepository) ProvisionBinding(ctx context.Context, p *FederationProvider, identity VerifiedFederatedIdentity) (FederatedBinding, error) {
+	return r.provisionBinding(ctx, p, identity, "")
+}
+
+func (r *FederatedIdentityRepository) ProvisionBrokerBinding(ctx context.Context, p *FederationProvider, identity VerifiedFederatedIdentity, legacyAlias string) (FederatedBinding, error) {
+	if identity.BrokerTrust == nil || identity.Protocol != "oidc" || legacyAlias == "" {
+		return FederatedBinding{}, ErrFederationAuthority
+	}
+	return r.provisionBinding(ctx, p, identity, legacyAlias)
+}
+
+func (r *FederatedIdentityRepository) provisionBinding(ctx context.Context, p *FederationProvider, identity VerifiedFederatedIdentity, legacyAlias string) (FederatedBinding, error) {
 	if !identity.validBindingSubject() || p == nil || !p.Enabled || p.Tombstoned {
 		return FederatedBinding{}, ErrFederationAuthority
 	}
 	var bind FederatedBinding
 	err := r.Transaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if err := LockFederationProvider(ctx, tx, p.OrgID, p.ID, p.ClientID, p.SecurityEpoch); err != nil {
+		var allowed bool
+		policyKey := "identity_policy"
+		if proof := identity.BrokerTrust; proof != nil {
+			if legacyAlias == "" || proof.RegistrationID != p.UpstreamRegistrationID || proof.Issuer != identity.Issuer || proof.Audience != identity.Scope {
+				return ErrFederationAuthority
+			}
+			if err := lockBrokerProvider(ctx, tx, p.OrgID, p.ID, proof.RegistrationID, p.SecurityEpoch); err != nil {
+				return err
+			}
+			if err := lockBrokerTrust(ctx, tx, p.OrgID, p.ID, *proof); err != nil {
+				return err
+			}
+			policyKey = "policy"
+		} else if err := LockFederationProvider(ctx, tx, p.OrgID, p.ID, p.ClientID, p.SecurityEpoch); err != nil {
 			return err
 		}
-		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(p.configuration->>'identity_policy' = $3,false)
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(p.configuration->>$4 = $3,false)
 			AND o.is_active AND NOT o.mfa_required
 			FROM federation_providers p JOIN organizations o ON o.id=p.org_id
-			WHERE p.org_id=$1 AND p.id=$2`, p.OrgID, p.ID, FederationJIT).Scan(&allowed); err != nil {
+			WHERE p.org_id=$1 AND p.id=$2`, p.OrgID, p.ID, FederationJIT, policyKey).Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {
@@ -140,6 +165,17 @@ func (r *FederatedIdentityRepository) ProvisionBinding(ctx context.Context, p *F
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if legacyAlias != "" {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE org_id=$1 AND lower(email)=lower($2))`,
+				p.OrgID, legacyAlias).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return ErrFederationAuthority
+			}
+		}
+
 		// This reserved address has no mailbox and conveys no upstream
 		// attributes. Provisioning never looks up an account by email.
 		user, err := createUser(ctx, tx, p.OrgID, uuid.NewString()+"@federated.invalid", nil, nil)

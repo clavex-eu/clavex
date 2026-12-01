@@ -24,12 +24,17 @@ import (
 // CIEHandler handles CIE (Carta d'Identità Elettronica) OIDC authentication.
 // CIE uses a standard OIDC Authorization Code Flow with PKCE (S256) and nonce.
 type CIEHandler struct {
-	idpRepo *repository.IDPRepository
-	users   *repository.UserRepository
-	orgs    *repository.OrgRepository
-	store   *session.Store
-	oid4w   *repository.OID4WRepository
-	baseURL string
+	identities *OIDCHandler
+	idpRepo    *repository.IDPRepository
+	users      *repository.UserRepository
+	orgs       *repository.OrgRepository
+	store      *session.Store
+	oid4w      *repository.OID4WRepository
+	baseURL    string
+}
+
+func (h *CIEHandler) WithFederatedIdentity(identities *OIDCHandler) {
+	h.identities = identities
 }
 
 func NewCIEHandler(pool *pgxpool.Pool, store *session.Store, baseURL string) *CIEHandler {
@@ -130,6 +135,12 @@ func (h *CIEHandler) StartSSO(c echo.Context) error {
 	}
 
 	// Generate PKCE code verifier + state + nonce.
+	if h.identities != nil {
+		if handled, err := h.identities.managedBrokerStart(c, provider, loginSess); handled {
+			return err
+		}
+	}
+
 	codeVerifier := newCIERandom(43) // 43-char verifier per RFC 7636
 	state := newCIERandom(24)
 	nonce := newCIERandom(24)
@@ -170,12 +181,27 @@ func (h *CIEHandler) CallbackSSO(c echo.Context) error {
 	if err != nil || stateData == nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "sessione CIE scaduta — riprovare")
 	}
-	if stateData.ProviderID != idpIDStr {
+	if stateData.ProviderID != idpIDStr || stateData.OrgSlug != c.Param("org_slug") {
 		return echo.NewHTTPError(http.StatusBadRequest, "state mismatch")
 	}
 
+	if stateData.ManagedProviderID != uuid.Nil {
+		if h.identities == nil {
+			return echo.ErrForbidden
+		}
+		registrationID, err := uuid.Parse(idpIDStr)
+		if err != nil {
+			return echo.ErrForbidden
+		}
+		registration, err := h.identities.brokerRegistration(ctx, stateData.OrgID, registrationID, "cie")
+		if err != nil {
+			return err
+		}
+		return h.identities.managedBrokerCallback(c, h.idpRepo, "cie", state, code, stateData, registration)
+	}
+
 	loginSess, err := h.store.GetLoginSession(ctx, stateData.LoginSessionID)
-	if err != nil || loginSess == nil {
+	if err != nil || loginSess == nil || loginSess.OrgSlug != stateData.OrgSlug {
 		return echo.NewHTTPError(http.StatusBadRequest, "sessione di login scaduta")
 	}
 
@@ -186,9 +212,15 @@ func (h *CIEHandler) CallbackSSO(c echo.Context) error {
 	providerID, _ := uuid.Parse(stateData.ProviderID)
 	// Cross-tenant guard: the provider must belong to the login session's org.
 	provider, err := h.idpRepo.GetForOrg(ctx, providerID, orgID)
-	if err != nil {
+	if err != nil || !provider.IsActive || provider.ProviderType != "cie" {
 		return echo.ErrNotFound
 	}
+	if h.identities != nil {
+		if err := h.identities.fenceLegacyBrokerCallback(ctx, provider); err != nil {
+			return err
+		}
+	}
+
 	clientSecret, _, _, _, err := h.idpRepo.GetClientSecret(ctx, provider.ID)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -229,7 +261,7 @@ func (h *CIEHandler) CallbackSSO(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusInternalServerError, "provisioning utente CIE fallito")
 		}
 		applyAutoEnrollRole(ctx, h.orgs, h.users, orgID, user)
-		log.Info().Str("fiscal_number", cieUser.FiscalNumber).Str("org_id", orgID.String()).Msg("cie: jit provisioned user")
+		log.Info().Str("org_id", orgID.String()).Msg("cie: jit provisioned user")
 	}
 	if !user.IsActive {
 		return echo.NewHTTPError(http.StatusForbidden, "account disabilitato")
@@ -321,6 +353,12 @@ func (h *CIEHandler) UpgradeSSO(c echo.Context) error {
 	}
 
 	// Generate PKCE + state + nonce for the upgrade auth request.
+	if h.identities != nil {
+		if handled, err := h.identities.managedBrokerStart(c, provider, loginSess); handled {
+			return err
+		}
+	}
+
 	codeVerifier := newCIERandom(43)
 	state := newCIERandom(24)
 	nonce := newCIERandom(24)

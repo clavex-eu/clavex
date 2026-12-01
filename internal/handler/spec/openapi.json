@@ -33466,7 +33466,8 @@
                           "saml-request-signing",
                           "saml-assertion-signing",
                           "saml-decryption",
-                          "saml-metadata-signing"
+                          "saml-metadata-signing",
+                          "saml-bundid-legacy-pair"
                         ]
                       },
                       "state": {
@@ -33750,7 +33751,9 @@
                           "saml-request-signing",
                           "saml-assertion-signing",
                           "saml-decryption",
-                          "saml-metadata-signing"
+                          "saml-metadata-signing",
+                          "saml-bundid-legacy-pair",
+                          "saml-spid-platform"
                         ]
                       },
                       "state": {
@@ -36576,6 +36579,1106 @@
           },
           "500": {
             "description": "SPID providers unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/bundid-saml/identity-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read the BundID SAML identity policy",
+        "responses": {
+          "200": {
+            "description": "Current policy and revision"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save the BundID SAML identity policy",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "settings": {
+                    "type": "object",
+                    "properties": {
+                      "policy": {
+                        "type": "string",
+                        "enum": [
+                          "compatibility",
+                          "binding-only"
+                        ]
+                      },
+                      "issuer": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "self_service_linking": {
+                        "type": "boolean",
+                        "default": false
+                      },
+                      "idp_signing_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "required": [
+                      "policy",
+                      "issuer",
+                      "idp_signing_sha256"
+                    ]
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "settings"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated policy"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/eidas/bindings/{id}/revoke": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Revoke a eIDAS binding",
+        "responses": {
+          "204": {
+            "description": "Binding revocation committed"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/eidas/identity-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read the eIDAS identity policy",
+        "responses": {
+          "200": {
+            "description": "Current policy and revision"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save the eIDAS identity policy",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "settings": {
+                    "type": "object",
+                    "properties": {
+                      "policy": {
+                        "type": "string",
+                        "enum": [
+                          "compatibility",
+                          "binding-only"
+                        ]
+                      },
+                      "issuer": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "self_service_linking": {
+                        "type": "boolean",
+                        "default": false
+                      }
+                    },
+                    "required": [
+                      "policy",
+                      "issuer"
+                    ]
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "settings"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated policy"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/bundid-saml/enrollments": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read the BundID SAML enrollment, binding and audit records",
+        "responses": {
+          "200": {
+            "description": "Tenant-scoped lifecycle records"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a one-time BundID SAML enrollment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Browser enrollment challenge and launch URL"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/bundid-saml/bindings/{id}/revoke": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Revoke a BundID SAML binding",
+        "responses": {
+          "204": {
+            "description": "Binding revocation committed"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/eidas/enrollments/{id}/decision": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Approve or reject a verified eIDAS enrollment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Enrollment decision committed"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/eidas/enrollments": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read the eIDAS enrollment, binding and audit records",
+        "responses": {
+          "200": {
+            "description": "Tenant-scoped lifecycle records"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a one-time eIDAS enrollment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Browser enrollment challenge and launch URL"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/bundid-saml/enrollments/{id}/decision": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Approve or reject a verified BundID SAML enrollment",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Enrollment decision committed"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/eidas/credentials/import": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "org_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Move the existing eIDAS request-signing credential into managed custody",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "expected_updated_at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Original public certificate and managed credential reference"
+          },
+          "403": {
+            "description": "Tenant administration permission required"
+          },
+          "409": {
+            "description": "Stale revision, invalid current state or duplicate binding"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/{registration_id}/lifecycle/bindings/{id}/revoke": {
+      "post": {
+        "summary": "Revoke a scoped broker binding",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "in": "path",
+            "name": "registration_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/{registration_id}/lifecycle/enrollments/{id}/decision": {
+      "post": {
+        "summary": "Approve or reject a verified broker enrollment",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "in": "path",
+            "name": "registration_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "authorize_attribute": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/{registration_id}/lifecycle/enrollments": {
+      "get": {
+        "summary": "List scoped broker enrollments, bindings and audit",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "in": "path",
+            "name": "registration_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an enrollment challenge for a local account",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "in": "path",
+            "name": "registration_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Operation completed"
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/bundid-saml/import-credential": {
+      "post": {
+        "summary": "Move registered BundID SAML key into tenant managed custody",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "expected_updated_at"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/{registration_id}/lifecycle/config": {
+      "get": {
+        "summary": "Read CIE or BundID OIDC lifecycle policy",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "in": "path",
+            "name": "registration_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "settings": {
+                      "type": "object",
+                      "properties": {
+                        "policy": {
+                          "type": "string",
+                          "enum": [
+                            "binding-only",
+                            "compatibility",
+                            "jit"
+                          ]
+                        },
+                        "issuer": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "public_key_pem": {
+                          "type": "string",
+                          "maxLength": 8192,
+                          "description": "Public PKIX SubjectPublicKeyInfo PEM from the authorized upstream registration"
+                        },
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "RS256",
+                            "PS256",
+                            "ES256"
+                          ]
+                        },
+                        "required_acr": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "self_service_linking": {
+                          "type": "boolean"
+                        },
+                        "verified_attribute_matching": {
+                          "type": "boolean",
+                          "description": "CIE only. Uses signed fiscal-number evidence after explicit enrollment approval."
+                        }
+                      },
+                      "required": [
+                        "policy",
+                        "issuer",
+                        "public_key_pem",
+                        "algorithm"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        }
+      },
+      "put": {
+        "summary": "Configure CIE or BundID OIDC lifecycle policy",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "in": "path",
+            "name": "registration_id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "settings": {
+                      "type": "object",
+                      "properties": {
+                        "policy": {
+                          "type": "string",
+                          "enum": [
+                            "binding-only",
+                            "compatibility",
+                            "jit"
+                          ]
+                        },
+                        "issuer": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "public_key_pem": {
+                          "type": "string",
+                          "maxLength": 8192,
+                          "description": "Public PKIX SubjectPublicKeyInfo PEM from the authorized upstream registration"
+                        },
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "RS256",
+                            "PS256",
+                            "ES256"
+                          ]
+                        },
+                        "required_acr": {
+                          "type": "string",
+                          "maxLength": 512
+                        },
+                        "self_service_linking": {
+                          "type": "boolean"
+                        },
+                        "verified_attribute_matching": {
+                          "type": "boolean",
+                          "description": "CIE only. Uses signed fiscal-number evidence after explicit enrollment approval."
+                        }
+                      },
+                      "required": [
+                        "policy",
+                        "issuer",
+                        "public_key_pem",
+                        "algorithm"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider configuration or request"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or record not found"
+          },
+          "409": {
+            "description": "Configuration revision or lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "settings": {
+                    "type": "object",
+                    "properties": {
+                      "policy": {
+                        "type": "string",
+                        "enum": [
+                          "binding-only",
+                          "compatibility",
+                          "jit"
+                        ]
+                      },
+                      "issuer": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "public_key_pem": {
+                        "type": "string",
+                        "maxLength": 8192,
+                        "description": "Public PKIX SubjectPublicKeyInfo PEM from the authorized upstream registration"
+                      },
+                      "algorithm": {
+                        "type": "string",
+                        "enum": [
+                          "RS256",
+                          "PS256",
+                          "ES256"
+                        ]
+                      },
+                      "required_acr": {
+                        "type": "string",
+                        "maxLength": 512
+                      },
+                      "self_service_linking": {
+                        "type": "boolean"
+                      },
+                      "verified_attribute_matching": {
+                        "type": "boolean",
+                        "description": "CIE only. Uses signed fiscal-number evidence after explicit enrollment approval."
+                      }
+                    },
+                    "required": [
+                      "policy",
+                      "issuer",
+                      "public_key_pem",
+                      "algorithm"
+                    ]
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "settings"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/spid/instance-config/import-credential": {
+      "post": {
+        "summary": "Import the existing SPID platform credential and retain its registered certificate",
+        "tags": [
+          "SPID"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "expected_updated_at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SPID configuration with managed credential reference"
+          },
+          "403": {
+            "description": "Platform superadmin required"
+          },
+          "409": {
+            "description": "Stale registration revision or already imported"
+          },
+          "422": {
+            "description": "Registered key and certificate cannot be imported"
           }
         }
       }
