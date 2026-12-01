@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lestrrat-go/jwx/v2/jwa"
+	"github.com/lestrrat-go/jwx/v2/jws"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
@@ -46,6 +49,10 @@ func TestPublicFederationAdminMountedOrgContract(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Auth.AdminSecret = uuid.NewString() + uuid.NewString()
 	cfg.Auth.IssuerBase = "https://iam.example.invalid"
+	cfg.Federation.Enabled = true
+	cfg.Federation.TrustAnchorMode = true
+	actor, err := repository.NewUserRepository(pool).Create(t.Context(), org.ID, "federation-admin-fixture@example.invalid", nil, nil)
+	require.NoError(t, err)
 	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	keyFile := filepath.Join(t.TempDir(), "test.pem")
@@ -61,7 +68,7 @@ func TestPublicFederationAdminMountedOrgContract(t *testing.T) {
 
 	credential := func(orgID uuid.UUID) string {
 		bearer, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-			"sub": uuid.NewString(), "org_id": orgID.String(), "is_admin": true,
+			"sub": actor.ID.String(), "org_id": orgID.String(), "is_admin": true,
 			"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 		}).SignedString([]byte(cfg.Auth.AdminSecret))
 		require.NoError(t, err)
@@ -97,9 +104,42 @@ func TestPublicFederationAdminMountedOrgContract(t *testing.T) {
 	require.Contains(t, call(http.MethodGet, "/subordinates", "", bearer, http.StatusOK), entityID)
 	require.Contains(t, call(http.MethodGet, "/subordinates/detail"+selector, "", bearer, http.StatusOK), entityID)
 	call(http.MethodPut, "/subordinates"+selector, subordinate, bearer, http.StatusOK)
-	call(http.MethodDelete, "/subordinates"+selector, "", bearer, http.StatusNoContent)
 	const mark = "https://profile.example.invalid/marks/member"
 	call(http.MethodPost, "/trust-mark-types", `{"trust_mark_id":"`+mark+`","name":"Member"}`, bearer, http.StatusCreated)
 	require.Contains(t, call(http.MethodGet, "/trust-mark-types", "", bearer, http.StatusOK), mark)
-	call(http.MethodDelete, "/trust-marks", `{"trust_mark_id":"`+mark+`","sub":"`+entityID+`"}`, bearer, http.StatusNotFound)
+	request := `{"trust_mark_id":"` + mark + `","sub":"` + entityID + `"}`
+	call(http.MethodPost, "/trust-marks", request, "", http.StatusUnauthorized)
+	call(http.MethodPost, "/trust-marks", request, credential(uuid.New()), http.StatusForbidden)
+	issued := call(http.MethodPost, "/trust-marks", request, bearer, http.StatusOK)
+	payload, err := jws.Verify([]byte(issued), jws.WithKey(jwa.PS256, &privateKey.PublicKey))
+	require.NoError(t, err)
+	require.Contains(t, string(payload), entityID)
+	var events int
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT count(*) FROM audit.audit_logs
+		WHERE org_id=$1 AND user_id=$2 AND action='federation.trust_mark.issue'`, org.ID, actor.ID).Scan(&events))
+	require.Equal(t, 1, events)
+
+	public := app.URL + "/" + org.Slug + "/federation/trust-mark"
+	legacy, err := app.Client().Post(public, "application/json", http.NoBody)
+	require.NoError(t, err)
+	legacy.Body.Close()
+	require.Equal(t, http.StatusMethodNotAllowed, legacy.StatusCode)
+	retrieve := func(want int) {
+		t.Helper()
+		query := url.Values{"trust_mark_type": {mark}, "sub": {entityID}}
+		res, err := app.Client().Get(public + "?" + query.Encode())
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, want, res.StatusCode)
+		if want == http.StatusOK {
+			raw, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.True(t, string(raw) == issued, "retrieval must return the already issued mark")
+		}
+	}
+	retrieve(http.StatusOK)
+	call(http.MethodDelete, "/trust-marks", request, bearer, http.StatusNoContent)
+	retrieve(http.StatusNotFound)
+	call(http.MethodPost, "/trust-marks", request, bearer, http.StatusConflict)
+	call(http.MethodDelete, "/subordinates"+selector, "", bearer, http.StatusNoContent)
 }

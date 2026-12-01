@@ -1771,7 +1771,25 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// Trust mark type management
 		fedTAG.POST("/trust-mark-types", fedTAH.UpsertTrustMarkType)
 		fedTAG.GET("/trust-mark-types", fedTAH.ListTrustMarkTypes)
-		// Trust mark revocation (issuance is done via the public endpoint)
+		fedTAG.POST("/trust-marks", func(c echo.Context) error {
+			org, err := uuid.Parse(c.Param("org_id"))
+			if err != nil {
+				return echo.ErrBadRequest
+			}
+			claims := middleware.GetClaims(c)
+			if claims == nil {
+				return echo.ErrUnauthorized
+			}
+			actor, err := uuid.Parse(claims.Subject)
+			if err != nil || actor == uuid.Nil {
+				return echo.ErrForbidden
+			}
+			user, err := repository.NewUserRepository(pool).GetByID(c.Request().Context(), actor)
+			if err != nil || user == nil || !user.IsActive || (!claims.IsSuperAdmin && user.OrgID != org) {
+				return echo.ErrForbidden
+			}
+			return fedH.IssueTrustMarkAdmin(c, org, actor)
+		})
 		fedTAG.DELETE("/trust-marks", fedTAH.RevokeTrustMark)
 
 		// ── Org binary assets (S3-backed logo, favicon, background) ──────────

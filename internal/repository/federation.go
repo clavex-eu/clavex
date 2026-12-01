@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -292,6 +293,32 @@ ORDER  BY trust_mark_id`
 
 // ── Trust Mark Issuance ───────────────────────────────────────────────────────
 
+// WithTrustMarkIssuance serializes issuance against tenant disablement,
+// subordinate status changes and trust-mark type edits.
+func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uuid.UUID, markType, subject string, issue func(context.Context, *FederationTrustMarkType) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var active bool
+		err := tx.QueryRow(ctx, `SELECT o.is_active AND s.status='active'
+			FROM federation_subordinates s JOIN organizations o ON o.id=s.org_id
+			WHERE s.org_id=$1 AND s.entity_id=$2 FOR SHARE OF o,s`, org, subject).Scan(&active)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return pgx.ErrNoRows
+		}
+		t, err := scanTrustMarkType(tx.QueryRow(ctx, `SELECT id, org_id, trust_mark_id, name, description,
+			logo_uri, ref_uri, lifetime_secs, created_at FROM federation_trust_mark_types
+			WHERE org_id=$1 AND trust_mark_id=$2 FOR SHARE`, org, markType))
+		if err != nil {
+			return err
+		}
+		return issue(WithQueryTransaction(ctx, r.pool, tx), t)
+	})
+}
+
 // IssueTrustMark persists a newly signed trust mark. Uses INSERT … ON CONFLICT
 // to replace an existing non-revoked mark for the same (org, trust_mark_id, subject).
 func (r *FederationRepository) IssueTrustMark(ctx context.Context, p IssueTrustMarkParams) (*FederationTrustMark, error) {
@@ -310,7 +337,7 @@ WHERE NOT federation_trust_marks.revoked
 RETURNING id, org_id, trust_mark_id, subject, issued_jwt, expires_at,
           revoked, revoked_at, revoked_reason, issued_at`
 
-	row := r.pool.QueryRow(ctx, q, p.OrgID, p.TrustMarkID, p.Subject, p.IssuedJWT, p.ExpiresAt)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q, p.OrgID, p.TrustMarkID, p.Subject, p.IssuedJWT, p.ExpiresAt)
 	return scanTrustMark(row)
 }
 
@@ -417,14 +444,18 @@ func scanTrustMarkType(row pgxScanner) (*FederationTrustMarkType, error) {
 
 func scanTrustMark(row pgxScanner) (*FederationTrustMark, error) {
 	var tm FederationTrustMark
+	var revokedReason *string
 	err := row.Scan(
 		&tm.ID, &tm.OrgID, &tm.TrustMarkID, &tm.Subject,
 		&tm.IssuedJWT, &tm.ExpiresAt,
-		&tm.Revoked, &tm.RevokedAt, &tm.RevokedReason,
+		&tm.Revoked, &tm.RevokedAt, &revokedReason,
 		&tm.IssuedAt,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if revokedReason != nil {
+		tm.RevokedReason = *revokedReason
 	}
 	return &tm, nil
 }

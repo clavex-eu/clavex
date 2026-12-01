@@ -97,7 +97,7 @@ func (r *AuditRepository) Record(ctx context.Context, entry *models.AuditLog) er
 	metadataJSON, _ := json.Marshal(entry.Metadata)
 	eventID := uuid.New().String()
 	eventType := "clavex." + strings.ReplaceAll(entry.Action, ".", ".")
-	_, err := r.pool.Exec(ctx, `
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, `
 		INSERT INTO audit.audit_logs (org_id, user_id, actor_email, action, resource_type, resource_id,
 			status, ip_address, user_agent, metadata, event_id, spec_version, event_source, event_type)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,

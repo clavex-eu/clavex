@@ -25695,82 +25695,26 @@
     },
     "/{org_slug}/federation/trust-mark": {
       "post": {
-        "operationId": "federationIssueTrustMark",
-        "summary": "federationIssueTrustMark",
-        "description": "Public tenant federation endpoint; management credentials are not required. Requires federation.enabled and global plus per-tenant trust_anchor_mode, and active URL tenant; otherwise 404. Canonical issuer comes from configured issuer base and tenant. Requires a previously configured trust mark type and active registered subordinate subject. Actual current endpoint has no caller authentication/subject-key possession check; anyone knowing these values can request the same authorized attestation. It signs/persists the mark and emits audit. This public issuance behavior is recorded for security review, not advertised as workload authentication or bilateral approval.",
-        "tags": [
-          "Federation contracts"
-        ],
+        "operationId": "rejectPublicTrustMarkIssuance",
+        "summary": "Reject public Trust Mark issuance",
+        "description": "Use GET to retrieve a previously issued Trust Mark. New issuance requires the organization Federation administration permission.",
         "parameters": [
           {
-            "name": "org_slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
+            "$ref": "#/components/parameters/OrgSlug"
           }
         ],
         "security": [],
         "responses": {
-          "200": {
-            "description": "Requires federation",
-            "content": {
-              "application/trust-mark+jwt": {
+          "405": {
+            "description": "Public issuance disabled",
+            "headers": {
+              "Allow": {
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "GET"
+                  ]
                 }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid input or OAuth/federation request"
-          },
-          "404": {
-            "description": "Feature/tenant/entity absent"
-          },
-          "500": {
-            "description": "Repository/signing unavailable"
-          }
-        },
-        "x-clavex-route-registration": {
-          "mounted_group": "tenant",
-          "group_chain": [
-            {
-              "name": "tenant",
-              "path": "/:org_slug",
-              "parent": "e",
-              "middleware": [
-                "middleware.HTMLPageCSP()"
-              ]
-            }
-          ],
-          "route_middleware": [],
-          "handler_expression": "fedH.TrustMarkEndpoint",
-          "source_line": 573
-        },
-        "x-clavex-source-contract": [
-          "internal/server/server.go",
-          "internal/federation/handler.go"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "trust_mark_id": {
-                    "type": "string"
-                  },
-                  "sub": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "trust_mark_id",
-                  "sub"
-                ]
               }
             }
           }
@@ -26954,6 +26898,76 @@
           "internal/handler/federation_ta.go"
         ],
         "x-clavex-currently-unavailable": true
+      },
+      "post": {
+        "operationId": "adminIssueFederationTrustMark",
+        "summary": "Approve issuance for an active subordinate",
+        "description": "Requires an active local administrator with the organization Federation write permission. Signing, storage and audit use the selected tenant.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "trust_mark_id",
+                  "sub"
+                ],
+                "properties": {
+                  "trust_mark_id": {
+                    "type": "string"
+                  },
+                  "sub": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Issued Trust Mark",
+            "content": {
+              "application/trust-mark+jwt": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Issuance permission required"
+          },
+          "404": {
+            "description": "Organization trust anchor unavailable"
+          },
+          "409": {
+            "description": "Type, active subordinate or issuance unavailable"
+          },
+          "503": {
+            "description": "Signing or persistence unavailable"
+          }
+        }
       }
     },
     "/api/v1/organizations/{org_id}/cross-org-trusts": {

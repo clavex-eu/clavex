@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/lestrrat-go/jwx/v2/jws"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/clavex-eu/clavex/internal/audit"
 	"github.com/clavex-eu/clavex/internal/config"
+	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
@@ -28,13 +30,14 @@ type EncKeyProvider interface {
 
 // Handler serves OpenID Federation 1.0 endpoints for a tenant.
 type Handler struct {
-	cfg     *config.Config
-	keys    oidc.Signer
-	clients *repository.ClientRepository
-	orgs    *repository.OrgRepository
-	fed     *repository.FederationRepository
-	auditor *audit.Emitter
-	encKeys EncKeyProvider // nil when request-object encryption is not enabled
+	cfg      *config.Config
+	keys     oidc.Signer
+	clients  *repository.ClientRepository
+	orgs     *repository.OrgRepository
+	fed      *repository.FederationRepository
+	auditor  *audit.Emitter
+	auditLog *repository.AuditRepository
+	encKeys  EncKeyProvider // nil when request-object encryption is not enabled
 }
 
 // WithEncKeys attaches the request-object encryption key so the leaf-OP entity
@@ -56,11 +59,12 @@ func (h *Handler) encJWK() []byte {
 // NewHandler creates a Handler for the given server config, pool and signing key set.
 func NewHandler(cfg *config.Config, pool *pgxpool.Pool, keys oidc.Signer) *Handler {
 	return &Handler{
-		cfg:     cfg,
-		keys:    keys,
-		clients: repository.NewClientRepository(pool),
-		orgs:    repository.NewOrgRepository(pool),
-		fed:     repository.NewFederationRepository(pool),
+		cfg:      cfg,
+		keys:     keys,
+		clients:  repository.NewClientRepository(pool),
+		orgs:     repository.NewOrgRepository(pool),
+		fed:      repository.NewFederationRepository(pool),
+		auditLog: repository.NewAuditRepository(pool),
 	}
 }
 
@@ -590,48 +594,33 @@ type IssueTrustMarkRequest struct {
 	Subject     string `json:"sub"`
 }
 
-// TrustMarkEndpoint handles POST /:org_slug/federation/trust-mark
-//
-// OIDF §7.4 — issues a signed trust-mark+jwt to a subject entity.
-// The trust mark type must be registered via the admin API first.
+// TrustMarkEndpoint leaves public retrieval to the GET endpoint. Issuance
+// requires the organization Federation administration permission.
 func (h *Handler) TrustMarkEndpoint(c echo.Context) error {
+	c.Response().Header().Set("Allow", http.MethodGet)
+	return echo.ErrMethodNotAllowed
+}
+
+// IssueTrustMarkAdmin is mounted only under the tenant Federation permission.
+func (h *Handler) IssueTrustMarkAdmin(c echo.Context, orgID, actor uuid.UUID) error {
+	organization, err := h.orgs.GetByID(c.Request().Context(), orgID)
+	if err != nil || organization == nil || !organization.IsActive {
+		return echo.ErrNotFound
+	}
+	c.SetParamNames("org_slug")
+	c.SetParamValues(organization.Slug)
 	issuer, org, err := h.taGuard(c)
 	if err != nil {
 		return err
 	}
-
-	var req IssueTrustMarkRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error": "invalid_request", "error_description": "invalid request body",
-		})
+	if org.id != orgID {
+		return echo.ErrForbidden
 	}
-	if req.TrustMarkID == "" || req.Subject == "" {
+	var req IssueTrustMarkRequest
+	c.Request().Body = http.MaxBytesReader(c.Response().Writer, c.Request().Body, 16<<10)
+	if err := c.Bind(&req); err != nil || req.TrustMarkID == "" || req.Subject == "" {
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error": "invalid_request", "error_description": "trust_mark_id and sub are required",
-		})
-	}
-
-	ctx := c.Request().Context()
-
-	// Verify the trust mark type exists.
-	tmType, dbErr := h.fed.GetTrustMarkType(ctx, org.id, req.TrustMarkID)
-	if dbErr != nil {
-		if errors.Is(dbErr, pgx.ErrNoRows) {
-			return c.JSON(http.StatusBadRequest, map[string]string{
-				"error":             "unknown_trust_mark_id",
-				"error_description": "trust mark type not registered with this trust anchor",
-			})
-		}
-		return echo.NewHTTPError(http.StatusInternalServerError, "federation: internal error")
-	}
-
-	// Verify the subject is a registered subordinate.
-	sub, subErr := h.fed.GetSubordinateByEntityID(ctx, org.id, req.Subject)
-	if subErr != nil || sub.Status != "active" {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error":             "unknown_subject",
-			"error_description": "subject is not an active subordinate of this trust anchor",
 		})
 	}
 
@@ -639,44 +628,40 @@ func (h *Handler) TrustMarkEndpoint(c echo.Context) error {
 	if taEntityID == "" {
 		taEntityID = issuer
 	}
-
-	lifetime := time.Duration(tmType.LifetimeSecs) * time.Second
-	if lifetime == 0 {
-		lifetime = 365 * 24 * time.Hour
-	}
-
-	jwt, expiresAt, signErr := IssueTrustMark(
-		taEntityID, req.Subject, req.TrustMarkID,
-		tmType.LogoURI, tmType.RefURI,
-		lifetime,
-		h.keys.CryptoSigner(), jwa.PS256, h.keys.KID(),
-	)
-	if signErr != nil {
-		c.Logger().Errorf("federation/trust-mark: sign: %v", signErr)
-		return echo.NewHTTPError(http.StatusInternalServerError, "federation: signing error")
-	}
-
-	if _, storeErr := h.fed.IssueTrustMark(ctx, repository.IssueTrustMarkParams{
-		OrgID:       org.id,
-		TrustMarkID: req.TrustMarkID,
-		Subject:     req.Subject,
-		IssuedJWT:   jwt,
-		ExpiresAt:   expiresAt,
-	}); storeErr != nil {
-		c.Logger().Errorf("federation/trust-mark: persist: %v", storeErr)
-		h.fedAudit(c, org.id, "federation.trust_mark.issue", req.Subject, "failure", map[string]any{
-			"trust_mark_id": req.TrustMarkID,
-		})
-		return echo.NewHTTPError(http.StatusInternalServerError, "federation: store error")
-	}
-	h.fedAudit(c, org.id, "federation.trust_mark.issue", req.Subject, "success", map[string]any{
-		"trust_mark_id": req.TrustMarkID,
-		"expires_at":    expiresAt.Format(time.RFC3339),
+	var issued string
+	err = h.fed.WithTrustMarkIssuance(c.Request().Context(), org.id, req.TrustMarkID, req.Subject, func(ctx context.Context, tmType *repository.FederationTrustMarkType) error {
+		lifetime := time.Duration(tmType.LifetimeSecs) * time.Second
+		if lifetime == 0 {
+			lifetime = 365 * 24 * time.Hour
+		}
+		raw, expires, err := IssueTrustMark(taEntityID, req.Subject, req.TrustMarkID, tmType.LogoURI, tmType.RefURI,
+			lifetime, h.keys.CryptoSigner(), jwa.PS256, h.keys.KID())
+		if err != nil {
+			return err
+		}
+		if _, err := h.fed.IssueTrustMark(ctx, repository.IssueTrustMarkParams{
+			OrgID: org.id, TrustMarkID: req.TrustMarkID, Subject: req.Subject, IssuedJWT: raw, ExpiresAt: expires,
+		}); err != nil {
+			return err
+		}
+		kind := "federation_entity"
+		if err := h.auditLog.Record(ctx, &models.AuditLog{OrgID: &org.id, UserID: &actor,
+			Action: "federation.trust_mark.issue", ResourceType: &kind, ResourceID: &req.Subject,
+			Status: "success", Metadata: map[string]any{"trust_mark_id": req.TrustMarkID, "expires_at": expires},
+		}); err != nil {
+			return err
+		}
+		issued = raw
+		return nil
 	})
-
-	// OIDF §7.4 — response is the raw compact JWS.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusConflict, "trust mark type, active subordinate or issuance unavailable")
+	}
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
 	c.Response().Header().Set("Cache-Control", "no-store")
-	return c.Blob(http.StatusOK, "application/trust-mark+jwt", []byte(jwt))
+	return c.Blob(http.StatusOK, "application/trust-mark+jwt", []byte(issued))
 }
 
 // TrustMarkListEndpoint handles GET /:org_slug/federation/trust-mark/list
