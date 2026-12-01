@@ -1624,6 +1624,205 @@
             "format": "date-time"
           }
         }
+      },
+      "SwedenConnectConfiguration": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "acs": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "metadata_source": {
+            "type": "string"
+          },
+          "trust_pin": {
+            "type": "string"
+          },
+          "signing_ref": {
+            "type": "string"
+          },
+          "encryption_ref": {
+            "type": "string"
+          },
+          "signing_sha256": {
+            "type": "string"
+          },
+          "encryption_sha256": {
+            "type": "string"
+          },
+          "previous_encryption_ref": {
+            "type": "string"
+          },
+          "next_signing_ref": {
+            "type": "string"
+          },
+          "authn_context": {
+            "type": "string"
+          },
+          "identity_policy": {
+            "type": "string"
+          },
+          "sector": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "want_assertions_signed": {
+            "type": "boolean"
+          },
+          "entity_categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "previous_encryption_retire_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ui": {
+            "type": "object",
+            "properties": {
+              "Organization": {
+                "type": "string"
+              },
+              "OrganizationDisplayName": {
+                "type": "string"
+              },
+              "OrganizationURL": {
+                "type": "string"
+              },
+              "DisplayNameSV": {
+                "type": "string"
+              },
+              "DescriptionSV": {
+                "type": "string"
+              },
+              "DisplayNameEN": {
+                "type": "string"
+              },
+              "DescriptionEN": {
+                "type": "string"
+              },
+              "LogoURL": {
+                "type": "string"
+              },
+              "TechnicalEmail": {
+                "type": "string"
+              },
+              "SupportEmail": {
+                "type": "string"
+              },
+              "LogoWidth": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              },
+              "LogoHeight": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "required": [
+          "version",
+          "entity_id",
+          "acs",
+          "issuer",
+          "metadata_source",
+          "trust_pin",
+          "signing_ref",
+          "encryption_ref",
+          "signing_sha256",
+          "encryption_sha256",
+          "authn_context",
+          "identity_policy",
+          "sector",
+          "ui"
+        ]
+      },
+      "SwedenConnectProvider": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "tombstoned": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "security_epoch": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "metadata_revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "metadata_valid_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refreshed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/SwedenConnectConfiguration"
+          },
+          "sql_authority": {
+            "type": "boolean"
+          },
+          "trust_pins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "custody": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "purpose": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "client_id",
+          "sql_authority",
+          "configuration"
+        ]
       }
     },
     "securitySchemes": {
@@ -1662,6 +1861,29 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Issuer access token. This is not the console administrator credential."
+      }
+    },
+    "responses": {
+      "SwedenConnect400": {
+        "description": "Invalid request"
+      },
+      "SwedenConnect401": {
+        "description": "Authentication required"
+      },
+      "SwedenConnect403": {
+        "description": "Insufficient organization or administrator permission"
+      },
+      "SwedenConnect404": {
+        "description": "Provider unavailable in this organization"
+      },
+      "SwedenConnect409": {
+        "description": "Stale revision or conflicting lifecycle state"
+      },
+      "SwedenConnect422": {
+        "description": "Invalid candidate configuration"
+      },
+      "SwedenConnect503": {
+        "description": "Required authority or custody unavailable"
       }
     }
   },
@@ -31987,6 +32209,911 @@
                 "$ref": "#/components/schemas/DeviceEnrollRequest"
               }
             }
+          }
+        }
+      }
+    },
+    "/swedenconnect/enrollment/start": {
+      "post": {
+        "summary": "Start browser authentication for a single-use Sweden Connect enrollment",
+        "operationId": "startSwedenConnectBrowserEnrollment",
+        "tags": [
+          "Identity Providers"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "challenge"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "minLength": 52,
+                    "maxLength": 52
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "303": {
+            "description": "Continue on the configured OIDC authorization endpoint"
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/config": {
+      "get": {
+        "operationId": "readSwedenConnectProvider",
+        "summary": "Read the current Sweden Connect provider and its applied revisions",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current provider, validation result or enrollment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwedenConnectProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateSwedenConnectProvider",
+        "summary": "Validate or apply a Sweden Connect configuration revision",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "validate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current provider, validation result or enrollment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SwedenConnectProvider"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "valid": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "valid"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "tombstoned": {
+                    "type": "boolean"
+                  },
+                  "configuration": {
+                    "$ref": "#/components/schemas/SwedenConnectConfiguration"
+                  }
+                },
+                "required": [
+                  "expected_revision",
+                  "enabled",
+                  "configuration"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/refresh": {
+      "post": {
+        "operationId": "refreshSwedenConnectMetadata",
+        "summary": "Verify and refresh the current signed metadata source",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current provider, validation result or enrollment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwedenConnectProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "expected_revision"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/import": {
+      "post": {
+        "operationId": "importSwedenConnectProvider",
+        "summary": "Preview or idempotently import the mounted SP and binding before cutover",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "dry_run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current provider, validation result or enrollment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SwedenConnectProvider"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tenant_id": {
+                          "type": "string"
+                        },
+                        "user_id": {
+                          "type": "string"
+                        },
+                        "client_id": {
+                          "type": "string"
+                        },
+                        "configuration": {
+                          "$ref": "#/components/schemas/SwedenConnectConfiguration"
+                        },
+                        "signing_sha256": {
+                          "type": "string"
+                        },
+                        "encryption_sha256": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tenant_id",
+                        "user_id",
+                        "client_id"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/activate": {
+      "post": {
+        "operationId": "activateSwedenConnectAuthority",
+        "summary": "Activate SQL provider and binding authority permanently",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current provider, validation result or enrollment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwedenConnectProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "expected_revision"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/enrollments": {
+      "get": {
+        "operationId": "listSwedenConnectEnrollments",
+        "summary": "List masked enrollment evidence, bindings and audit entries",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current provider, validation result or enrollment status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enrollments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "user_id": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "expires_at": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "type": "string"
+                          },
+                          "subject_format": {
+                            "type": "string"
+                          },
+                          "evidence_reference": {
+                            "type": "string"
+                          },
+                          "created_by": {
+                            "type": "string"
+                          },
+                          "decided_by": {
+                            "type": "string"
+                          },
+                          "decided_at": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "bindings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "user_id": {
+                            "type": "string"
+                          },
+                          "issuer": {
+                            "type": "string"
+                          },
+                          "subject_format": {
+                            "type": "string"
+                          },
+                          "sp_scope": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "created_by": {
+                            "type": "string"
+                          },
+                          "revoked_at": {
+                            "type": "string"
+                          },
+                          "revoked_by": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "audit": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string"
+                          },
+                          "resource_id": {
+                            "type": "string"
+                          },
+                          "user_id": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "enrollments",
+                    "bindings",
+                    "audit"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createSwedenConnectEnrollment",
+        "summary": "Create a short-lived single-use enrollment challenge for a local user",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "One-time enrollment challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "challenge": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "start_url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "challenge",
+                    "expires_at",
+                    "start_url"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/enrollments/{id}/decision": {
+      "post": {
+        "operationId": "decideSwedenConnectEnrollment",
+        "summary": "Approve or reject verified pending enrollment",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/sweden-connect/bindings/{id}/revoke": {
+      "post": {
+        "operationId": "revokeSwedenConnectBinding",
+        "summary": "Revoke a binding for future issuance",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/SwedenConnect400"
+          },
+          "401": {
+            "$ref": "#/components/responses/SwedenConnect401"
+          },
+          "403": {
+            "$ref": "#/components/responses/SwedenConnect403"
+          },
+          "404": {
+            "$ref": "#/components/responses/SwedenConnect404"
+          },
+          "409": {
+            "$ref": "#/components/responses/SwedenConnect409"
+          },
+          "422": {
+            "$ref": "#/components/responses/SwedenConnect422"
+          },
+          "503": {
+            "$ref": "#/components/responses/SwedenConnect503"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/swedenconnect/metadata": {
+      "get": {
+        "operationId": "getSwedenConnectSPMetadata",
+        "summary": "Get the configured Sweden Connect SP metadata",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "SAML SP metadata",
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Provider metadata unavailable for this host"
+          },
+          "503": {
+            "description": "Provider authority unavailable"
+          }
+        }
+      }
+    },
+    "/swedenconnect/callback": {
+      "post": {
+        "operationId": "postSwedenConnectACS",
+        "summary": "Continue the bound Sweden Connect authentication transaction",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "SAMLResponse",
+                  "RelayState"
+                ],
+                "properties": {
+                  "SAMLResponse": {
+                    "type": "string"
+                  },
+                  "RelayState": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "302": {
+            "description": "Continue the application or enrollment transaction"
+          },
+          "400": {
+            "description": "Invalid response or transaction"
+          },
+          "403": {
+            "description": "Identity or issuance not authorized"
+          },
+          "404": {
+            "description": "Provider unavailable for this host"
+          },
+          "503": {
+            "description": "Required authority unavailable"
           }
         }
       }

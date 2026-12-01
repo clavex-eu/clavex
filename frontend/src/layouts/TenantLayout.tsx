@@ -43,6 +43,7 @@ export default function TenantLayout() {
     {
       label: 'Identity & Access',
       items: [
+        { to: `${base}/identity-providers`, icon: Globe, label: 'Identity Providers' },
         { to: `${base}/login-flows`,      icon: GitBranch,      label: 'Login Flows'      },
         { to: `${base}/actions`,          icon: Zap,            label: 'Actions V2'       },
         { to: `${base}/lifecycle-rules`,  icon: Zap,            label: 'Lifecycle Rules'  },
@@ -56,7 +57,7 @@ export default function TenantLayout() {
     {
       label: 'EU Identity',
       items: [
-        { to: `${base}/identity-providers`,   icon: Globe,       label: 'EuroID'            },
+        { to: `${base}/sweden-connect`, icon: Globe, label: 'Sweden Connect' },
         { to: `${base}/spid`,                 icon: ShieldCheck, label: 'SPID SP'           },
         { to: `${base}/eidas`,                icon: Globe,       label: 'eIDAS Node'        },
         { to: `${base}/eidas-rp-metadata`,    icon: Shield,      label: 'eIDAS RP Metadata' },

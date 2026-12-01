@@ -244,7 +244,11 @@ func ExchangeCode(
 		mtlsThumb = mtls.X5TS256
 	}
 	var refreshToken string
-	if !tc.DisableRefreshToken {
+	persist := func(ctx context.Context) error {
+		if tc.DisableRefreshToken {
+			return nil
+		}
+		var err error
 		refreshToken, err = IssueRefreshToken(ctx, tokens, repository.CreateRefreshTokenParams{
 			OrgID:          ac.OrgID,
 			ClientID:       clientID,
@@ -256,16 +260,22 @@ func ExchangeCode(
 			MTLSX5TS256:    mtlsThumb,
 			AttestationJKT: attestationJKT,
 		})
-		if err != nil {
+		return err
+	}
+	if ac.Federation != nil {
+		finalizer, ok := codes.(interface {
+			FinalizeFederatedCode(context.Context, *repository.AuthCode, string, uuid.UUID, func(context.Context) error) error
+		})
+		if !ok || finalizer.FinalizeFederatedCode(ctx, ac, accessJTI, familyID, persist) != nil {
+			return nil, &TokenError{Code: "invalid_grant", Description: "federated authorization no longer available"}
+		}
+	} else {
+		if err := persist(ctx); err != nil {
 			return nil, fmt.Errorf("issue refresh token: %w", err)
 		}
-	}
-
-	// Store the access token JTI and refresh family_id on the auth code row so
-	// that if the code is replayed, only the specific tokens from this exchange
-	// can be revoked (RFC 6749 §4.1.2 — targeted revocation, not broad user+client).
-	if err := codes.SetRevocationData(ctx, ac.CodeHash, accessJTI, familyID); err != nil {
-		return nil, fmt.Errorf("persist code revocation data: %w", err)
+		if err := codes.SetRevocationData(ctx, ac.CodeHash, accessJTI, familyID); err != nil {
+			return nil, fmt.Errorf("persist code revocation data: %w", err)
+		}
 	}
 
 	// RFC 9396: persist the grant record so the consent management dashboard can

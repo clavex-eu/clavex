@@ -512,7 +512,7 @@ export default function IdentityProvidersPage({ orgId }: Props) {
   return (
     <div>
       <PageHeader
-        title="EuroID"
+        title="Identity Providers"
         action={
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />

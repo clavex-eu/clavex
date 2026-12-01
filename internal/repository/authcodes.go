@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // AuthCode is the DB representation of an authorization code.
 type AuthCode struct {
+	Federation    *FederatedCodeProvenance
 	ID            uuid.UUID
 	OrgID         uuid.UUID
 	ClientID      string
@@ -83,6 +85,64 @@ func NewAuthCodeRepository(pool Querier) *AuthCodeRepository {
 }
 
 func (r *AuthCodeRepository) Create(ctx context.Context, p CreateAuthCodeParams) error {
+	pve, ok := ctx.Value(federationCodeContextKey{}).(FederatedCodeProvenance)
+	if !ok {
+		if ctx.Value(legacyFederationContextKey{}) == nil {
+			return r.create(ctx, p, nil)
+		}
+		return r.federationTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
+			active, err := LockFederationCutover(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if active {
+				return ErrFederationAuthority
+			}
+			return NewAuthCodeRepository(tx).create(ctx, p, nil)
+		})
+	}
+	b, err := json.Marshal(pve)
+	if err != nil {
+		return err
+	}
+	return r.federationTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := lockFederatedBinding(ctx, tx, p.OrgID, p.UserID, p.ClientID, pve); err != nil {
+			return err
+		}
+		return NewAuthCodeRepository(tx).create(ctx, p, b)
+	})
+}
+
+func (r *AuthCodeRepository) federationTransaction(ctx context.Context, fn func(context.Context, pgx.Tx) error) error {
+	pool, ok := r.pool.(*pgxpool.Pool)
+	if !ok {
+		return ErrFederationAuthority
+	}
+	return NewFederatedIdentityRepository(pool).Transaction(ctx, fn)
+}
+
+// FinalizeFederatedCode commits token persistence and the issuance claim together.
+func (r *AuthCodeRepository) FinalizeFederatedCode(ctx context.Context, ac *AuthCode, jti string, family uuid.UUID, persist func(context.Context) error) error {
+	if ac.Federation == nil {
+		return ErrFederationAuthority
+	}
+	return r.federationTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := lockFederatedBinding(ctx, tx, ac.OrgID, ac.UserID, ac.ClientID, *ac.Federation); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE authorization_codes SET access_token_jti=$2,refresh_family_id=$3
+			WHERE id=$1 AND used_at IS NOT NULL AND COALESCE(access_token_jti,'')='' AND expires_at>clock_timestamp()`, ac.ID, jti, family)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrFederationAuthority
+		}
+		return persist(ctx)
+	})
+}
+
+func (r *AuthCodeRepository) create(ctx context.Context, p CreateAuthCodeParams, provenance []byte) error {
 	var authDetailsJSON []byte
 	if len(p.AuthorizationDetails) > 0 {
 		b, err := json.Marshal(p.AuthorizationDetails)
@@ -101,11 +161,11 @@ func (r *AuthCodeRepository) Create(ctx context.Context, p CreateAuthCodeParams)
 	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO authorization_codes
-			(org_id, client_id, user_id, code_hash, redirect_uri, scope, nonce, pkce_challenge, pkce_method, auth_time, expires_at, authorization_details, acr, claims_param, extra_claims, dpop_jkt)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			(org_id, client_id, user_id, code_hash, redirect_uri, scope, nonce, pkce_challenge, pkce_method, auth_time, expires_at, authorization_details, acr, claims_param, extra_claims, dpop_jkt, federation_provenance)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 	`, p.OrgID, p.ClientID, p.UserID, p.CodeHash, p.RedirectURI, p.Scope,
 		nullStr(p.Nonce), nullStr(p.PKCEChallenge), nullStr(p.PKCEMethod), p.AuthTime, p.ExpiresAt, authDetailsJSON, p.Acr,
-		nullStr(p.ClaimsParam), extraClaimsJSON, nullStr(p.DpopJKT),
+		nullStr(p.ClaimsParam), extraClaimsJSON, nullStr(p.DpopJKT), provenance,
 	)
 	return err
 }
@@ -115,7 +175,7 @@ func (r *AuthCodeRepository) Create(ctx context.Context, p CreateAuthCodeParams)
 func (r *AuthCodeRepository) Consume(ctx context.Context, codeHash string) (*AuthCode, error) {
 	ac := &AuthCode{}
 	var authDetailsRaw []byte
-	var extraClaimsRaw []byte
+	var extraClaimsRaw, federationRaw []byte
 	err := r.pool.QueryRow(ctx, `
 		UPDATE authorization_codes
 		SET used_at = NOW()
@@ -124,15 +184,20 @@ func (r *AuthCodeRepository) Consume(ctx context.Context, codeHash string) (*Aut
 		          COALESCE(nonce,''), COALESCE(pkce_challenge,''), COALESCE(pkce_method,''),
 		          COALESCE(auth_time,0), expires_at, used_at, created_at, authorization_details,
 		          COALESCE(acr,''), COALESCE(claims_param,''), COALESCE(extra_claims,'{}'),
-		          COALESCE(dpop_jkt,'')
+		          COALESCE(dpop_jkt,''), federation_provenance
 	`, codeHash).Scan(
 		&ac.ID, &ac.OrgID, &ac.ClientID, &ac.UserID, &ac.CodeHash,
 		&ac.RedirectURI, &ac.Scope, &ac.Nonce, &ac.PKCEChallenge, &ac.PKCEMethod,
 		&ac.AuthTime, &ac.ExpiresAt, &ac.UsedAt, &ac.CreatedAt, &authDetailsRaw,
-		&ac.Acr, &ac.ClaimsParam, &extraClaimsRaw, &ac.DpopJKT,
+		&ac.Acr, &ac.ClaimsParam, &extraClaimsRaw, &ac.DpopJKT, &federationRaw,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("consume authorization code: %w", err)
+	}
+	if len(federationRaw) > 0 {
+		if err := json.Unmarshal(federationRaw, &ac.Federation); err != nil || ac.Federation == nil {
+			return nil, ErrFederationAuthority
+		}
 	}
 	if len(authDetailsRaw) > 0 {
 		_ = json.Unmarshal(authDetailsRaw, &ac.AuthorizationDetails)

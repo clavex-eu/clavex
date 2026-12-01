@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -204,6 +205,15 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	// ── Handler instances ─────────────────────────────────────────────────────
 	health := handler.NewHealthHandler(pool)
 	oidcH := handler.NewOIDCHandler(cfg, pool, rdb, keys)
+	if path := os.Getenv("CLAVEX_SWEDENCONNECT_CONFIG_FILE"); path != "" {
+		if err := oidcH.EnableSwedenConnect(path); err != nil {
+			log.Error().Err(err).Msg("Sweden Connect integration unavailable")
+		}
+	}
+	e.GET("/swedenconnect/metadata", oidcH.SwedenConnectMetadata)
+	e.POST("/swedenconnect/callback", oidcH.SwedenConnectACS)
+	e.POST("/swedenconnect/enrollment/start", oidcH.SwedenEnrollmentBrowserStart)
+
 	if len(orgSigners) > 0 && orgSigners[0] != nil {
 		oidcH.WithOrgSigners(orgSigners[0])
 	}
@@ -1362,6 +1372,17 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		adminIDPs.PATCH("/:id", idpH.Update)
 		adminIDPs.DELETE("/:id", idpH.Delete)
 		adminIDPs.PUT("/:id/promote", idpH.SetPromoted) // promoted-source UX
+
+		swedenAdmin := adminIDPs.Group("/sweden-connect")
+		swedenAdmin.GET("/config", oidcH.SwedenProvider)
+		swedenAdmin.PUT("/config", oidcH.SwedenChangeProvider)
+		swedenAdmin.POST("/refresh", oidcH.SwedenRefreshProvider)
+		swedenAdmin.POST("/import", oidcH.SwedenImport)
+		swedenAdmin.POST("/activate", oidcH.SwedenActivate)
+		swedenAdmin.GET("/enrollments", oidcH.SwedenEnrollmentStatus)
+		swedenAdmin.POST("/enrollments", oidcH.SwedenEnroll)
+		swedenAdmin.POST("/enrollments/:id/decision", oidcH.SwedenDecide)
+		swedenAdmin.POST("/bindings/:id/revoke", oidcH.SwedenRevoke)
 
 		// Connector marketplace catalog — lists all available social, SMS, and email connectors.
 		// ?category=social|sms|email narrows to a specific connector type.

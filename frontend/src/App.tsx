@@ -60,7 +60,7 @@ import TenantSessionsPage from '@/pages/tenant/Sessions'
 import TenantWebhooksPage from '@/pages/tenant/Webhooks'
 import TenantScimPushPage from '@/pages/tenant/ScimPush'
 import TenantSettingsPage from '@/pages/tenant/Settings'
-import TenantIdentityProvidersPage from '@/pages/tenant/IdentityProviders'
+import TenantIdentityProvidersPage, { TenantSwedenConnectPage } from '@/pages/tenant/IdentityProviders'
 import CredentialStatusPage from '@/pages/tenant/CredentialStatus'
 import RiskDashboardPage from '@/pages/tenant/RiskDashboard'
 import ShieldDashboardPage from '@/pages/tenant/ShieldDashboard'
@@ -210,6 +210,7 @@ export default function App() {
           <Route path="webhooks" element={<TenantWebhooksPage />} />
           <Route path="scim-push" element={<TenantScimPushPage />} />
           <Route path="identity-providers" element={<TenantIdentityProvidersPage />} />
+          <Route path="sweden-connect" element={<TenantSwedenConnectPage />} />
           <Route path="spid" element={<SPIDConfigPage />} />
           <Route path="credentials" element={<CredentialStatusPage />} />
           <Route path="risk-dashboard" element={<RiskDashboardPage />} />

@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/breach"
@@ -181,6 +182,9 @@ var formPostTmpl = template.Must(template.New("form_post").Parse(`<!DOCTYPE html
 
 // OIDCHandler handles OIDC / OAuth2 protocol endpoints.
 type OIDCHandler struct {
+	swedenConnect    *swedenConnectRuntime
+	swedenDynamicMu  sync.Mutex
+	swedenDynamic    *swedenConnectRuntime
 	cfg              *config.Config
 	pool             *pgxpool.Pool
 	tc               *oidc.TokenConfig
@@ -1212,6 +1216,22 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		req.AuthorizationDetails = authorizationDetails
 	}
 
+	sweden := h.swedenConnect != nil && h.swedenConnect.config.TenantID == org.ID.String() && h.swedenConnect.config.ClientID == req.ClientID
+	if !sweden && h.swedenConnect == nil {
+		reserved, err := h.federationDB().OwnsApplication(ctx, org.ID, req.ClientID)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		sweden = reserved
+	}
+	if sweden && req.Prompt == "none" {
+		return h.redirectWithError(c, &oidc.AuthorizeError{
+			Code: "login_required", Description: "interactive Sweden Connect authentication required",
+			RedirectURI: req.RedirectURI, State: req.State, ResponseMode: req.ResponseMode,
+			ClientID: req.ClientID, OrgSlug: orgSlug,
+		})
+	}
+
 	// prompt=none: check for an existing SSO session (OIDC Core §3.1.2.1).
 	// If a valid SSO cookie exists for this org, issue the code silently.
 	// Otherwise return login_required without any UI interaction.
@@ -1300,7 +1320,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// "login", issue the code without showing the login form (OIDC Core §3.1.2.1).
 	// This is required for tests like oidcc-max-age-10000 that expect a consistent
 	// auth_time across multiple authorizations without prompt=none.
-	if !forceLogin {
+	if !forceLogin && !sweden {
 		ssoCookieLookup := ssoCookie
 		if req.SessionIsolation {
 			ssoCookieLookup = isolatedCookieName(req.ClientID)
@@ -1377,6 +1397,10 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	}
 	if err := h.store.SaveLoginSession(ctx, loginSess, 10*time.Minute); err != nil {
 		return echo.ErrInternalServerError
+	}
+
+	if sweden {
+		return h.startSwedenConnect(c, loginSess)
 	}
 
 	// Load per-org CAPTCHA settings (non-fatal if unavailable)
@@ -2661,6 +2685,16 @@ func (h *OIDCHandler) Logout(c echo.Context) error {
 		return c.FormValue(key)
 	}
 
+	if c.Request().Method == http.MethodPost {
+		c.Request().Body = http.MaxBytesReader(c.Response().Writer, c.Request().Body, 16<<10)
+		if err := c.Request().ParseForm(); err != nil {
+			return echo.ErrBadRequest
+		}
+	}
+	if clientID := param("client_id"); clientID != "" {
+		return h.confirmRPLogout(c, clientID)
+	}
+
 	ctx := c.Request().Context()
 	orgSlug := c.Param("org_slug")
 	tc, err := h.verificationTC(ctx, h.issuerFromRequest(c, orgSlug), orgSlug)
@@ -3541,6 +3575,13 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 		return renderMFAChallenge(c, orgName, logoURL, sessID, "", h.deviceTrustDaysForOrg(org))
 	}
 
+	return h.completeAuthorizedLogin(c, loginSess, nil, "login.success.idp", "")
+}
+
+func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session.LoginSession, userID *uuid.UUID, event, detail string) error {
+	ctx := c.Request().Context()
+	sessID := loginSess.ID
+
 	// max_age enforcement (OIDC Core §3.1.2.1): if the stored auth_time is older
 	// than max_age seconds the session is too old — force re-authentication.
 	if loginSess.MaxAge > 0 && loginSess.AuthTime > 0 {
@@ -3580,7 +3621,7 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	h.recordAuthEvent(c, loginSess.OrgID, nil, "", "login.success.idp", "")
+	h.recordAuthEvent(c, loginSess.OrgID, userID, "", event, detail)
 	_ = h.store.DeleteLoginSession(ctx, sessID)
 
 	var hybridTok string

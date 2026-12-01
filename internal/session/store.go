@@ -109,16 +109,18 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
-	ID            string `json:"id"`
-	OrgSlug       string `json:"org_slug"`
-	OrgID         string `json:"org_id"`
-	ClientID      string `json:"client_id"`
-	RedirectURI   string `json:"redirect_uri"`
-	Scope         string `json:"scope"`
-	State         string `json:"state"`
-	Nonce         string `json:"nonce"`
-	PKCEChallenge string `json:"pkce_challenge,omitempty"`
-	PKCEMethod    string `json:"pkce_method,omitempty"`
+	SPIDBrowserProof []byte `json:"spid_browser_proof,omitempty"`
+	SPIDReuseContext string `json:"spid_reuse_context,omitempty"`
+	ID               string `json:"id"`
+	OrgSlug          string `json:"org_slug"`
+	OrgID            string `json:"org_id"`
+	ClientID         string `json:"client_id"`
+	RedirectURI      string `json:"redirect_uri"`
+	Scope            string `json:"scope"`
+	State            string `json:"state"`
+	Nonce            string `json:"nonce"`
+	PKCEChallenge    string `json:"pkce_challenge,omitempty"`
+	PKCEMethod       string `json:"pkce_method,omitempty"`
 	// ResponseMode: "query" (default) | "query.jwt" | "fragment.jwt" (JARM) | "form_post" | "fragment"
 	ResponseMode string `json:"response_mode,omitempty"`
 	// ResponseType: "code" (default) | "code id_token" (hybrid) | "code token" etc.
@@ -217,6 +219,16 @@ func (s *Store) SaveLoginSession(ctx context.Context, sess *LoginSession, ttl ti
 // Returns nil, nil if the session does not exist or has expired.
 func (s *Store) GetLoginSession(ctx context.Context, id string) (*LoginSession, error) {
 	b, err := s.rdb.Get(ctx, prefixLogin+id).Bytes()
+	return decodeLoginSession(b, err)
+}
+
+// ConsumeLoginSession atomically takes a pending authentication transaction.
+func (s *Store) ConsumeLoginSession(ctx context.Context, id string) (*LoginSession, error) {
+	b, err := s.rdb.GetDel(ctx, prefixLogin+id).Bytes()
+	return decodeLoginSession(b, err)
+}
+
+func decodeLoginSession(b []byte, err error) (*LoginSession, error) {
 	if errors.Is(err, redis.Nil) {
 		return nil, nil
 	}

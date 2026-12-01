@@ -78,7 +78,7 @@ func NewRefreshTokenRepository(pool *pgxpool.Pool) *RefreshTokenRepository {
 }
 
 func (r *RefreshTokenRepository) Create(ctx context.Context, p CreateRefreshTokenParams) error {
-	_, err := r.pool.Exec(ctx, `
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, `
 		INSERT INTO refresh_tokens
 			(org_id, client_id, user_id, family_id, token_hash, scope, expires_at,
 			 dpop_jkt, mtls_x5t_s256, attest_jkt, user_agent, ip_address, device_name, last_seen_at)
@@ -96,7 +96,7 @@ func (r *RefreshTokenRepository) Create(ctx context.Context, p CreateRefreshToke
 		newID := uuid.UUID{}
 		// We need the new ID from the insert — use RETURNING instead
 		_ = newID // handled below via separate query for simplicity
-		_, _ = r.pool.Exec(ctx,
+		_, _ = queryForContext(ctx, r.pool).Exec(ctx,
 			`UPDATE refresh_tokens SET replaced_by = (SELECT id FROM refresh_tokens WHERE token_hash = $1) WHERE id = $2`,
 			p.TokenHash, *p.ReplacesID,
 		)
