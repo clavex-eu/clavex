@@ -2,7 +2,9 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/config"
+	"github.com/clavex-eu/clavex/internal/forwardauth"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -66,6 +69,57 @@ func TestMountedSCIMAndGovernanceContracts(t *testing.T) {
 		}
 		return response.Body.Bytes()
 	}
+	// Verify the mounted outbound delivery log with a synthetic record. No
+	// request is sent to the configured endpoint.
+	pushRoot := "/api/v1/organizations/" + org.ID.String() + "/scim-push"
+	pushToken := rand.Text()
+	pushBody, err := json.Marshal(map[string]any{
+		"name": "Fixture outbound", "endpoint_url": "https://directory.example.invalid",
+		"bearer_token": pushToken, "enabled_events": []string{"user.created"},
+	})
+	require.NoError(t, err)
+	pushResponse := call("POST", pushRoot, "Bearer "+admin, string(pushBody), 201)
+	require.NotContains(t, string(pushResponse), pushToken)
+	var outbound models.ScimPushConfig
+	require.NoError(t, json.Unmarshal(pushResponse, &outbound))
+	state := repository.NewScimPushDeliveryRepository(pool)
+	status := http.StatusCreated
+	state.Record(ctx, repository.ScimDeliveryParams{
+		ConfigID: outbound.ID, Event: "user.created", SubjectID: &user.ID,
+		SubjectType: "user", HTTPStatus: &status,
+	})
+	logResponse := call("GET", pushRoot+"/"+outbound.ID.String()+"/deliveries", "Bearer "+admin, "", 200)
+	var deliveries []models.ScimPushDelivery
+	require.NoError(t, json.Unmarshal(logResponse, &deliveries))
+	require.Len(t, deliveries, 1)
+	require.Equal(t, outbound.ID, deliveries[0].ConfigID)
+	require.Equal(t, "user.created", deliveries[0].Event)
+	require.True(t, deliveries[0].Success)
+	savedDelivery, err := state.GetDelivery(ctx, org.ID, outbound.ID, deliveries[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, deliveries[0].ID, savedDelivery.ID)
+	call("DELETE", pushRoot+"/"+outbound.ID.String(), "Bearer "+admin, "", 204)
+
+	// Exercise verification and revocation as the owner of the browser session.
+	sessionToken := rand.Text()
+	sessionHash := sha256.Sum256([]byte(sessionToken))
+	browserSessions := forwardauth.NewBrowserSessionRepository(pool)
+	require.NoError(t, browserSessions.Create(ctx, org.ID, user.ID, hex.EncodeToString(sessionHash[:]), "fixture", "127.0.0.1", time.Hour))
+	forwardRequest := func(action string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, cfg.Auth.IssuerBase+"/"+org.Slug+"/auth/"+action, nil)
+		req.AddCookie(&http.Cookie{Name: "_clavex_session", Value: sessionToken})
+		resp := httptest.NewRecorder()
+		srv.echo.ServeHTTP(resp, req)
+		return resp
+	}
+	verify := forwardRequest("verify")
+	require.Equal(t, http.StatusOK, verify.Code)
+	require.Empty(t, verify.Body.String())
+	require.Equal(t, user.ID.String(), verify.Header().Get("X-Auth-User-Id"))
+	require.Equal(t, org.ID.String(), verify.Header().Get("X-Auth-Org-Id"))
+	require.Equal(t, http.StatusFound, forwardRequest("sign-out?rd=/").Code)
+	require.Equal(t, http.StatusUnauthorized, forwardRequest("verify").Code)
+
 	root := "/api/v1/organizations/" + org.ID.String() + "/scim/tokens"
 	raw := call("POST", root, "Bearer "+admin, `{"label":"fixture"}`, 201)
 	var credential struct {
@@ -157,4 +211,47 @@ func TestMountedSCIMAndGovernanceContracts(t *testing.T) {
 	require.Contains(t, string(devices), registeredDevice.ID)
 	call("DELETE", ciba+"/device-tokens/"+registeredDevice.ID, "Bearer "+admin, "", 204)
 
+	adminRoot := "/api/v1/organizations/" + org.ID.String()
+	client, _, err := repository.NewClientRepository(pool).RegisterClient(ctx, repository.RegisterClientParams{
+		OrgID: org.ID, Name: "Family contract fixture", TokenEndpointAuthMethod: "none",
+		RedirectURIs: []string{"https://fixture.example.invalid/callback"}, GrantTypes: []string{"authorization_code"},
+	})
+	require.NoError(t, err)
+	families := adminRoot + "/app-families"
+	familyBody := call("POST", families, "Bearer "+admin, `{"name":"Fixture family"}`, 201)
+	var family models.AppFamily
+	require.NoError(t, json.Unmarshal(familyBody, &family))
+	memberPath := families + "/" + family.ID.String() + "/members"
+	payload, err := json.Marshal(map[string]string{"client_id": client.ClientID})
+	require.NoError(t, err)
+	memberBody := call("POST", memberPath, "Bearer "+admin, string(payload), 201)
+	require.Contains(t, string(memberBody), client.ClientID)
+	call("DELETE", memberPath+"/"+client.ClientID, "Bearer "+admin, "", 204)
+
+	entityReviews := adminRoot + "/entity-review-campaigns"
+	campaignInput, err := json.Marshal(map[string]any{
+		"name": "Role fixture", "entity_type": "role", "reviewer_id": user.ID,
+		"starts_at": time.Now().Add(time.Hour), "ends_at": time.Now().Add(2 * time.Hour),
+	})
+	require.NoError(t, err)
+	rawCampaign := call("POST", entityReviews, "Bearer "+admin, string(campaignInput), 201)
+	var entityCampaign models.EntityReviewCampaign
+	require.NoError(t, json.Unmarshal(rawCampaign, &entityCampaign))
+	entityItem, err := repository.NewEntityReviewRepository(pool).CreateItem(ctx, repository.CreateEntityReviewItemParams{
+		CampaignID: entityCampaign.ID, OrgID: org.ID, EntityType: "role", EntityID: role.ID.String(),
+		EntityName: role.Name, ReviewerID: user.ID,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, entityItem.Token)
+	listedItems := call("GET", entityReviews+"/"+entityCampaign.ID.String()+"/items", "Bearer "+admin, "", 200)
+	require.Contains(t, string(listedItems), entityItem.ID.String())
+	require.NotContains(t, string(listedItems), entityItem.Token)
+	decision, err := json.Marshal(map[string]string{"token": entityItem.Token, "decision": "confirmed"})
+	require.NoError(t, err)
+	decided := call("POST", adminRoot+"/entity-review/decide", "Bearer "+admin, string(decision), 200)
+	require.Contains(t, string(decided), `"decision":"confirmed"`)
+	require.NotContains(t, string(decided), entityItem.Token)
+
+	rpc := call("POST", adminRoot+"/mcp", "Bearer "+admin, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, 200)
+	require.Contains(t, string(rpc), `"name":"clavex_audit_copilot"`)
 }
