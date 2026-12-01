@@ -44,6 +44,7 @@ export default function TenantLayout() {
       label: 'Identity & Access',
       items: [
         { to: `${base}/identity-providers`, icon: Globe, label: 'Identity Providers' },
+        { to: `${base}/openid-federation`, icon: Shield, label: 'OpenID Federation' },
         { to: `${base}/login-flows`,      icon: GitBranch,      label: 'Login Flows'      },
         { to: `${base}/actions`,          icon: Zap,            label: 'Actions V2'       },
         { to: `${base}/lifecycle-rules`,  icon: Zap,            label: 'Lifecycle Rules'  },

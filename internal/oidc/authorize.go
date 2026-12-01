@@ -24,16 +24,17 @@ import (
 
 // AuthorizeRequest represents the validated parameters of an authorization request.
 type AuthorizeRequest struct {
-	OrgSlug        string
-	OrgID          string
-	ClientID       string
-	RedirectURI    string
-	Scope          string
-	State          string
-	Nonce          string
-	PKCEChallenge  string
-	PKCEMethod     string
-	IsPublicClient bool
+	OpenIDFederationRevision *string
+	OrgSlug                  string
+	OrgID                    string
+	ClientID                 string
+	RedirectURI              string
+	Scope                    string
+	State                    string
+	Nonce                    string
+	PKCEChallenge            string
+	PKCEMethod               string
+	IsPublicClient           bool
 	// ResponseMode selects how the authorization response is returned.
 	// Supported: "query" (default), "fragment" (hybrid default), "form_post",
 	// "jwt", "query.jwt", "fragment.jwt" (JARM).
@@ -322,25 +323,31 @@ func ValidateAuthorizeRequest(
 		attribute.String("oauth.response_mode", rm),
 		attribute.Bool("oauth.public_client", isPublic),
 	)
+	var federationRevision *string
+	if _, ok := client.Metadata["federation_entity_id"]; ok {
+		revision, _ := client.Metadata["federation_authority_version"].(string)
+		federationRevision = &revision
+	}
 	return &AuthorizeRequest{
-		OrgSlug:          orgSlug,
-		OrgID:            orgID,
-		ClientID:         clientID,
-		RedirectURI:      redirectURI,
-		Scope:            scope,
-		State:            state,
-		Nonce:            params["nonce"],
-		PKCEChallenge:    pkceChallenge,
-		PKCEMethod:       pkceMethod,
-		IsPublicClient:   isPublic,
-		ResponseMode:     rm,
-		ResponseType:     params["response_type"],
-		Prompt:           params["prompt"],
-		LoginHint:        params["login_hint"],
-		Display:          params["display"],
-		MaxAge:           parseMaxAge(params["max_age"]),
-		DpopJKT:          params["dpop_jkt"],
-		SessionIsolation: client.SessionIsolation,
+		OpenIDFederationRevision: federationRevision,
+		OrgSlug:                  orgSlug,
+		OrgID:                    orgID,
+		ClientID:                 clientID,
+		RedirectURI:              redirectURI,
+		Scope:                    scope,
+		State:                    state,
+		Nonce:                    params["nonce"],
+		PKCEChallenge:            pkceChallenge,
+		PKCEMethod:               pkceMethod,
+		IsPublicClient:           isPublic,
+		ResponseMode:             rm,
+		ResponseType:             params["response_type"],
+		Prompt:                   params["prompt"],
+		LoginHint:                params["login_hint"],
+		Display:                  params["display"],
+		MaxAge:                   parseMaxAge(params["max_age"]),
+		DpopJKT:                  params["dpop_jkt"],
+		SessionIsolation:         client.SessionIsolation,
 	}, nil
 }
 
@@ -394,22 +401,23 @@ func IssueAuthorizationCode(
 
 	expires := time.Now().Add(60 * time.Second)
 	if err := codes.Create(ctx, repository.CreateAuthCodeParams{
-		OrgID:                orgID,
-		ClientID:             req.ClientID,
-		UserID:               userUUID,
-		CodeHash:             codeHash,
-		RedirectURI:          req.RedirectURI,
-		Scope:                req.Scope,
-		Nonce:                req.Nonce,
-		PKCEChallenge:        req.PKCEChallenge,
-		PKCEMethod:           req.PKCEMethod,
-		AuthTime:             req.AuthTime,
-		ExpiresAt:            expires,
-		AuthorizationDetails: req.AuthorizationDetails,
-		Acr:                  ResolveACR(req.AcrValues),
-		ClaimsParam:          req.ClaimsParam,
-		ExtraClaims:          req.ExtraClaims,
-		DpopJKT:              req.DpopJKT,
+		OpenIDFederationRevision: req.OpenIDFederationRevision,
+		OrgID:                    orgID,
+		ClientID:                 req.ClientID,
+		UserID:                   userUUID,
+		CodeHash:                 codeHash,
+		RedirectURI:              req.RedirectURI,
+		Scope:                    req.Scope,
+		Nonce:                    req.Nonce,
+		PKCEChallenge:            req.PKCEChallenge,
+		PKCEMethod:               req.PKCEMethod,
+		AuthTime:                 req.AuthTime,
+		ExpiresAt:                expires,
+		AuthorizationDetails:     req.AuthorizationDetails,
+		Acr:                      ResolveACR(req.AcrValues),
+		ClaimsParam:              req.ClaimsParam,
+		ExtraClaims:              req.ExtraClaims,
+		DpopJKT:                  req.DpopJKT,
 	}); err != nil {
 		span.RecordError(err)
 		span.SetStatus(otelcodes.Error, err.Error())

@@ -15,8 +15,10 @@ package handler
 //   DELETE /api/v1/organizations/:org_id/federation/trust-marks             (revoke)
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"github.com/clavex-eu/clavex/internal/federation"
 	"net/http"
 	"net/url"
 
@@ -53,6 +55,7 @@ type upsertSubordinateRequest struct {
 	JWKS              json.RawMessage `json:"jwks,omitempty"`
 	JWKSUri           string          `json:"jwks_uri,omitempty"`
 	MetadataOverride  json.RawMessage `json:"metadata_override,omitempty"`
+	Constraints       json.RawMessage `json:"constraints,omitempty"`
 	MetadataPolicy    json.RawMessage `json:"metadata_policy,omitempty"`
 	TrustMarkIDs      []string        `json:"trust_mark_ids,omitempty"`
 	Status            string          `json:"status,omitempty"`
@@ -73,30 +76,35 @@ func (h *FederationTAHandler) RegisterSubordinate(c echo.Context) error {
 	if req.EntityID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "entity_id is required")
 	}
-	if !isValidURI(req.EntityID) {
-		return echo.NewHTTPError(http.StatusBadRequest, "entity_id must be a valid URI")
+	if !federation.ValidSubordinate(req.EntityID, req.JWKS, req.MetadataOverride, req.MetadataPolicy, req.Constraints, req.StatementLifetime) {
+		return echo.NewHTTPError(http.StatusBadRequest, "invalid subordinate keys, metadata, constraints or entity identifier")
 	}
 
 	ctx := c.Request().Context()
-	sub, dbErr := h.fed.UpsertSubordinate(ctx, repository.UpsertSubordinateParams{
-		OrgID:             orgID,
-		EntityID:          req.EntityID,
-		Name:              req.Name,
-		EntityTypes:       req.EntityTypes,
-		JWKS:              req.JWKS,
-		JWKSUri:           req.JWKSUri,
-		MetadataOverride:  req.MetadataOverride,
-		MetadataPolicy:    req.MetadataPolicy,
-		TrustMarkIDs:      req.TrustMarkIDs,
-		Status:            req.Status,
-		StatementLifetime: req.StatementLifetime,
+	var sub *repository.FederationSubordinate
+	dbErr := h.fed.MutateOpenIDFederation(ctx, orgID, middleware.ManagementActor(c), "federation.subordinate.register", req.EntityID, true, func(ctx context.Context) error {
+		var err error
+		sub, err = h.fed.UpsertSubordinate(ctx, repository.UpsertSubordinateParams{
+			OrgID:             orgID,
+			EntityID:          req.EntityID,
+			Name:              req.Name,
+			EntityTypes:       req.EntityTypes,
+			JWKS:              req.JWKS,
+			JWKSUri:           req.JWKSUri,
+			MetadataOverride:  req.MetadataOverride,
+			MetadataPolicy:    req.MetadataPolicy,
+			Constraints:       req.Constraints,
+			TrustMarkIDs:      req.TrustMarkIDs,
+			Status:            req.Status,
+			StatementLifetime: req.StatementLifetime,
+		})
+		return err
 	})
 	if dbErr != nil {
 		c.Logger().Errorf("federation/ta: upsert subordinate: %v", dbErr)
 		h.fedAudit(c, orgID, "federation.subordinate.register", req.EntityID, "failure", nil)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to register subordinate")
 	}
-	entityType := "subordinate"
 	entityID := req.EntityID
 	h.fedAudit(c, orgID, "federation.subordinate.register", entityID, "success", map[string]any{
 		"name":           req.Name,
@@ -104,7 +112,6 @@ func (h *FederationTAHandler) RegisterSubordinate(c echo.Context) error {
 		"trust_mark_ids": req.TrustMarkIDs,
 		"status":         sub.Status,
 	})
-	_ = entityType
 	return c.JSON(http.StatusCreated, subordinateResponse(sub))
 }
 
@@ -169,20 +176,29 @@ func (h *FederationTAHandler) UpdateSubordinate(c echo.Context) error {
 	}
 	// entity_id from query param takes precedence.
 	req.EntityID = entityID
+	if !federation.ValidSubordinate(req.EntityID, req.JWKS, req.MetadataOverride, req.MetadataPolicy, req.Constraints, req.StatementLifetime) {
+		return echo.ErrBadRequest
+	}
 
 	ctx := c.Request().Context()
-	sub, dbErr := h.fed.UpsertSubordinate(ctx, repository.UpsertSubordinateParams{
-		OrgID:             orgID,
-		EntityID:          req.EntityID,
-		Name:              req.Name,
-		EntityTypes:       req.EntityTypes,
-		JWKS:              req.JWKS,
-		JWKSUri:           req.JWKSUri,
-		MetadataOverride:  req.MetadataOverride,
-		MetadataPolicy:    req.MetadataPolicy,
-		TrustMarkIDs:      req.TrustMarkIDs,
-		Status:            req.Status,
-		StatementLifetime: req.StatementLifetime,
+	var sub *repository.FederationSubordinate
+	dbErr := h.fed.MutateOpenIDFederation(ctx, orgID, middleware.ManagementActor(c), "federation.subordinate.update", req.EntityID, true, func(ctx context.Context) error {
+		var err error
+		sub, err = h.fed.UpsertSubordinate(ctx, repository.UpsertSubordinateParams{
+			OrgID:             orgID,
+			EntityID:          req.EntityID,
+			Name:              req.Name,
+			EntityTypes:       req.EntityTypes,
+			JWKS:              req.JWKS,
+			JWKSUri:           req.JWKSUri,
+			MetadataOverride:  req.MetadataOverride,
+			MetadataPolicy:    req.MetadataPolicy,
+			Constraints:       req.Constraints,
+			TrustMarkIDs:      req.TrustMarkIDs,
+			Status:            req.Status,
+			StatementLifetime: req.StatementLifetime,
+		})
+		return err
 	})
 	if dbErr != nil {
 		c.Logger().Errorf("federation/ta: update subordinate: %v", dbErr)
@@ -209,7 +225,9 @@ func (h *FederationTAHandler) RevokeSubordinate(c echo.Context) error {
 	if entityID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "entity_id query parameter is required")
 	}
-	if dbErr := h.fed.UpdateSubordinateStatus(c.Request().Context(), orgID, entityID, "revoked"); dbErr != nil {
+	if dbErr := h.fed.MutateOpenIDFederation(c.Request().Context(), orgID, middleware.ManagementActor(c), "federation.subordinate.revoke", entityID, true, func(ctx context.Context) error {
+		return h.fed.UpdateSubordinateStatus(ctx, orgID, entityID, "revoked")
+	}); dbErr != nil {
 		h.fedAudit(c, orgID, "federation.subordinate.revoke", entityID, "failure", nil)
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to revoke subordinate")
 	}
@@ -313,7 +331,9 @@ func (h *FederationTAHandler) RevokeTrustMark(c echo.Context) error {
 		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "failed to look up trust mark")
 	}
-	if dbErr := h.fed.RevokeTrustMark(c.Request().Context(), orgID, req.TrustMarkID, req.Subject, req.Reason); dbErr != nil {
+	if dbErr := h.fed.MutateOpenIDFederation(c.Request().Context(), orgID, middleware.ManagementActor(c), "federation.trust_mark.revoke", req.Subject, false, func(ctx context.Context) error {
+		return h.fed.RevokeTrustMark(ctx, orgID, req.TrustMarkID, req.Subject, req.Reason)
+	}); dbErr != nil {
 		h.fedAudit(c, orgID, "federation.trust_mark.revoke", req.Subject, "failure", map[string]any{
 			"trust_mark_id": req.TrustMarkID,
 		})
@@ -371,11 +391,12 @@ func isValidURI(s string) bool {
 
 func subordinateResponse(s *repository.FederationSubordinate) map[string]any {
 	return map[string]any{
-		"id":                         s.ID,
-		"entity_id":                  s.EntityID,
-		"name":                       s.Name,
-		"entity_types":               s.EntityTypes,
-		"trust_mark_ids":             s.TrustMarkIDs,
+		"id":             s.ID,
+		"entity_id":      s.EntityID,
+		"name":           s.Name,
+		"entity_types":   s.EntityTypes,
+		"trust_mark_ids": s.TrustMarkIDs,
+		"jwks":           s.JWKS, "jwks_uri": s.JWKSUri, "metadata_override": s.MetadataOverride, "metadata_policy": s.MetadataPolicy, "constraints": s.Constraints,
 		"status":                     s.Status,
 		"statement_lifetime_seconds": s.StatementLifetime,
 		"created_at":                 s.CreatedAt,

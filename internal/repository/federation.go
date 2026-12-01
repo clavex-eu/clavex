@@ -31,6 +31,7 @@ type FederationSubordinate struct {
 	JWKS              json.RawMessage // {"keys":[...]}
 	JWKSUri           string
 	MetadataOverride  json.RawMessage
+	Constraints       json.RawMessage
 	MetadataPolicy    json.RawMessage
 	TrustMarkIDs      []string
 	Status            string
@@ -78,6 +79,7 @@ type UpsertSubordinateParams struct {
 	JWKS              json.RawMessage
 	JWKSUri           string
 	MetadataOverride  json.RawMessage
+	Constraints       json.RawMessage
 	MetadataPolicy    json.RawMessage
 	TrustMarkIDs      []string
 	Status            string // "active" | "suspended" | "revoked"
@@ -109,6 +111,9 @@ func NewFederationRepository(pool *pgxpool.Pool) *FederationRepository {
 
 // UpsertSubordinate creates or updates a subordinate entity registration.
 func (r *FederationRepository) UpsertSubordinate(ctx context.Context, p UpsertSubordinateParams) (*FederationSubordinate, error) {
+	if p.EntityTypes == nil {
+		p.EntityTypes = []string{}
+	}
 	if p.TrustMarkIDs == nil {
 		p.TrustMarkIDs = []string{}
 	}
@@ -118,8 +123,8 @@ func (r *FederationRepository) UpsertSubordinate(ctx context.Context, p UpsertSu
 	const q = `
 INSERT INTO federation_subordinates
     (org_id, entity_id, name, entity_types, jwks, jwks_uri,
-     metadata_override, metadata_policy, trust_mark_ids, status, statement_lifetime)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     metadata_override, metadata_policy, constraints, trust_mark_ids, status, statement_lifetime)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 ON CONFLICT (org_id, entity_id) DO UPDATE SET
     name               = EXCLUDED.name,
     entity_types       = EXCLUDED.entity_types,
@@ -127,18 +132,19 @@ ON CONFLICT (org_id, entity_id) DO UPDATE SET
     jwks_uri           = EXCLUDED.jwks_uri,
     metadata_override  = EXCLUDED.metadata_override,
     metadata_policy    = EXCLUDED.metadata_policy,
+ constraints = EXCLUDED.constraints,
     trust_mark_ids     = EXCLUDED.trust_mark_ids,
     status             = EXCLUDED.status,
     statement_lifetime = EXCLUDED.statement_lifetime,
     updated_at         = now()
 RETURNING id, org_id, entity_id, name, entity_types, jwks, jwks_uri,
-          metadata_override, metadata_policy, trust_mark_ids, status,
+          metadata_override, metadata_policy, constraints, trust_mark_ids, status,
           statement_lifetime, created_at, updated_at`
 
-	row := r.pool.QueryRow(ctx, q,
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q,
 		p.OrgID, p.EntityID, p.Name, p.EntityTypes,
 		nullableJSON(p.JWKS), nullableStr(p.JWKSUri),
-		nullableJSON(p.MetadataOverride), nullableJSON(p.MetadataPolicy),
+		nullableJSON(p.MetadataOverride), nullableJSON(p.MetadataPolicy), nullableJSON(p.Constraints),
 		p.TrustMarkIDs, p.Status, p.StatementLifetime,
 	)
 	return scanSubordinate(row)
@@ -149,12 +155,12 @@ RETURNING id, org_id, entity_id, name, entity_types, jwks, jwks_uri,
 func (r *FederationRepository) GetSubordinateByEntityID(ctx context.Context, orgID uuid.UUID, entityID string) (*FederationSubordinate, error) {
 	const q = `
 SELECT id, org_id, entity_id, name, entity_types, jwks, jwks_uri,
-       metadata_override, metadata_policy, trust_mark_ids, status,
+       metadata_override, metadata_policy, constraints, trust_mark_ids, status,
        statement_lifetime, created_at, updated_at
 FROM   federation_subordinates
 WHERE  org_id = $1 AND entity_id = $2`
 
-	row := r.pool.QueryRow(ctx, q, orgID, entityID)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q, orgID, entityID)
 	s, err := scanSubordinate(row)
 	if err != nil {
 		return nil, fmt.Errorf("federation: get subordinate %s: %w", entityID, err)
@@ -171,7 +177,7 @@ FROM   federation_subordinates
 WHERE  org_id = $1 AND status = 'active'
 ORDER  BY entity_id`
 
-	rows, err := r.pool.Query(ctx, q, orgID)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("federation: list subordinates: %w", err)
 	}
@@ -194,7 +200,7 @@ func (r *FederationRepository) UpdateSubordinateStatus(ctx context.Context, orgI
 UPDATE federation_subordinates
 SET    status = $3, updated_at = now()
 WHERE  org_id = $1 AND entity_id = $2`
-	_, err := r.pool.Exec(ctx, q, orgID, entityID, status)
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, q, orgID, entityID, status)
 	return err
 }
 
@@ -204,14 +210,14 @@ WHERE  org_id = $1 AND entity_id = $2`
 func (r *FederationRepository) ListSubordinatesFull(ctx context.Context, orgID uuid.UUID, status string) ([]*FederationSubordinate, error) {
 	const q = `
 SELECT id, org_id, entity_id, name, entity_types, jwks, jwks_uri,
-       metadata_override, metadata_policy, trust_mark_ids, status,
+       metadata_override, metadata_policy, constraints, trust_mark_ids, status,
        statement_lifetime, created_at, updated_at
 FROM   federation_subordinates
 WHERE  org_id = $1
   AND  ($2 = '' OR status = $2)
 ORDER  BY entity_id`
 
-	rows, err := r.pool.Query(ctx, q, orgID, status)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q, orgID, status)
 	if err != nil {
 		return nil, fmt.Errorf("federation: list subordinates full: %w", err)
 	}
@@ -244,7 +250,7 @@ ON CONFLICT (org_id, trust_mark_id) DO UPDATE SET
     lifetime_secs = EXCLUDED.lifetime_secs
 RETURNING id, org_id, trust_mark_id, name, description, logo_uri, ref_uri, lifetime_secs, created_at`
 
-	row := r.pool.QueryRow(ctx, q,
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q,
 		orgID, t.TrustMarkID, t.Name, t.Description,
 		nullableStr(t.LogoURI), nullableStr(t.RefURI), t.LifetimeSecs,
 	)
@@ -258,7 +264,7 @@ SELECT id, org_id, trust_mark_id, name, description, logo_uri, ref_uri, lifetime
 FROM   federation_trust_mark_types
 WHERE  org_id = $1 AND trust_mark_id = $2`
 
-	row := r.pool.QueryRow(ctx, q, orgID, trustMarkID)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q, orgID, trustMarkID)
 	t, err := scanTrustMarkType(row)
 	if err != nil {
 		return nil, fmt.Errorf("federation: get trust mark type %s: %w", trustMarkID, err)
@@ -274,7 +280,7 @@ FROM   federation_trust_mark_types
 WHERE  org_id = $1
 ORDER  BY trust_mark_id`
 
-	rows, err := r.pool.Query(ctx, q, orgID)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -295,10 +301,13 @@ ORDER  BY trust_mark_id`
 
 // WithTrustMarkIssuance serializes issuance against tenant disablement,
 // subordinate status changes and trust-mark type edits.
-func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uuid.UUID, markType, subject string, issue func(context.Context, *FederationTrustMarkType) error) error {
+func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uuid.UUID, version, markType, subject string, issue func(context.Context, *FederationTrustMarkType) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := LockOpenIDAuthority(ctx, tx, org, version); err != nil {
+			return err
+		}
 		var active bool
 		err := tx.QueryRow(ctx, `SELECT o.is_active AND s.status='active'
 			FROM federation_subordinates s JOIN organizations o ON o.id=s.org_id
@@ -349,7 +358,7 @@ SELECT id, org_id, trust_mark_id, subject, issued_jwt, expires_at,
 FROM   federation_trust_marks
 WHERE  org_id = $1 AND trust_mark_id = $2 AND subject = $3`
 
-	row := r.pool.QueryRow(ctx, q, orgID, trustMarkID, subject)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q, orgID, trustMarkID, subject)
 	tm, err := scanTrustMark(row)
 	if err != nil {
 		return nil, fmt.Errorf("federation: get trust mark (%s, %s): %w", trustMarkID, subject, err)
@@ -367,7 +376,7 @@ WHERE  org_id = $1 AND trust_mark_id = $2
   AND  NOT revoked AND expires_at > now()
 ORDER  BY subject`
 
-	rows, err := r.pool.Query(ctx, q, orgID, trustMarkID)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q, orgID, trustMarkID)
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +399,7 @@ func (r *FederationRepository) RevokeTrustMark(ctx context.Context, orgID uuid.U
 UPDATE federation_trust_marks
 SET    revoked = true, revoked_at = now(), revoked_reason = $4
 WHERE  org_id = $1 AND trust_mark_id = $2 AND subject = $3`
-	_, err := r.pool.Exec(ctx, q, orgID, trustMarkID, subject, reason)
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, q, orgID, trustMarkID, subject, reason)
 	return err
 }
 
@@ -407,7 +416,7 @@ func scanSubordinate(row pgxScanner) (*FederationSubordinate, error) {
 	err := row.Scan(
 		&s.ID, &s.OrgID, &s.EntityID, &s.Name, &s.EntityTypes,
 		&jwks, &jwksUri,
-		&metaOverride, &metaPolicy,
+		&metaOverride, &metaPolicy, &s.Constraints,
 		&s.TrustMarkIDs, &s.Status, &s.StatementLifetime,
 		&s.CreatedAt, &s.UpdatedAt,
 	)

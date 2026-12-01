@@ -9,6 +9,7 @@ export const federationPurposes = {
   'saml-assertion-signing': 'SAML response and assertion signing',
   'saml-decryption': 'SAML assertion decryption',
   'saml-metadata-signing': 'SAML metadata signing',
+  'openid-federation-signing': 'OpenID Federation signing',
   'saml-spid-platform': 'SPID platform registration',
   'saml-bundid-legacy-pair': 'BundID SAML registered signing and decryption',
 } as const

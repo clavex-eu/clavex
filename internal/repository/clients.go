@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
@@ -496,8 +498,9 @@ func (r *ClientRepository) ListByOrgPage(ctx context.Context, orgID uuid.UUID, l
 // Federation clients always use private_key_jwt authentication — no shared
 // secret is generated or stored.
 type FederationRegisterParams struct {
-	OrgID    uuid.UUID
-	EntityID string // OIDF RP entity identifier (stored in metadata)
+	AuthorityVersion string
+	OrgID            uuid.UUID
+	EntityID         string // OIDF RP entity identifier (stored in metadata)
 	// ClientID, when non-empty, is used as-is. For automatic registration
 	// (OIDF §10.2) the RP's entity ID is its client_id; leave empty for
 	// explicit registration to auto-generate a random opaque client_id.
@@ -523,6 +526,23 @@ type FederationRegisterParams struct {
 // Idempotent: if a client with this entity_id already exists for the org it is
 // updated; otherwise a new client is inserted.
 func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRegisterParams) (*models.OIDCClient, error) {
+	return r.registerFederatedWithAuthority(ctx, p)
+}
+
+func (r *ClientRepository) registerFederatedWithAuthority(ctx context.Context, p FederationRegisterParams) (*models.OIDCClient, error) {
+	var client *models.OIDCClient
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := LockOpenIDAuthority(ctx, tx, p.OrgID, p.AuthorityVersion); err != nil {
+			return err
+		}
+		var err error
+		client, err = r.registerFederated(WithQueryTransaction(ctx, r.pool, tx), p)
+		return err
+	})
+	return client, err
+}
+
+func (r *ClientRepository) registerFederated(ctx context.Context, p FederationRegisterParams) (*models.OIDCClient, error) {
 	if p.TokenEndpointAuthMethod == "" {
 		p.TokenEndpointAuthMethod = "private_key_jwt"
 	}
@@ -544,6 +564,7 @@ func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRe
 	meta := map[string]interface{}{
 		"federation_entity_id":         p.EntityID,
 		"federation_registration_type": regType,
+		"federation_authority_version": p.AuthorityVersion,
 	}
 	if p.TrustAnchor != "" && p.ExpiresAt > 0 {
 		meta["federation_trust_anchor"] = p.TrustAnchor
@@ -558,6 +579,27 @@ func (r *ClientRepository) RegisterFederated(ctx context.Context, p FederationRe
 
 	// Attempt INSERT … ON CONFLICT (org_id, metadata->>'federation_entity_id')
 	// to make the operation idempotent.
+	q := queryForContext(ctx, r.pool)
+	if p.AuthorityVersion != "" && regType == "automatic" {
+		var redirect, logout, grants, responses, scopes []string
+		err := q.QueryRow(ctx, `SELECT redirect_uris,post_logout_redirect_uris,grant_types,response_types,scopes
+   FROM oidc_clients WHERE org_id=$1 AND metadata->>'federation_entity_id'=$2 FOR UPDATE`,
+			p.OrgID, p.EntityID).Scan(&redirect, &logout, &grants, &responses, &scopes)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil {
+			p.RedirectURIs = federationIntersection(p.RedirectURIs, redirect)
+			p.PostLogoutRedirectURIs = federationIntersection(p.PostLogoutRedirectURIs, logout)
+			p.GrantTypes = federationIntersection(p.GrantTypes, grants)
+			p.ResponseTypes = federationIntersection(p.ResponseTypes, responses)
+			p.Scopes = federationIntersection(p.Scopes, scopes)
+			if len(p.RedirectURIs) == 0 || !slices.Contains(p.Scopes, "openid") ||
+				!slices.Contains(p.GrantTypes, "authorization_code") || !slices.Contains(p.ResponseTypes, "code") {
+				return nil, ErrOpenIDFederationRevision
+			}
+		}
+	}
 	client := &models.OIDCClient{}
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO oidc_clients (
@@ -612,4 +654,14 @@ func generateID(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return base64.RawURLEncoding.EncodeToString(b)[:n]
+}
+
+func federationIntersection(candidate, previous []string) []string {
+	out := make([]string, 0, len(candidate))
+	for _, value := range candidate {
+		if slices.Contains(previous, value) {
+			out = append(out, value)
+		}
+	}
+	return out
 }

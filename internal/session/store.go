@@ -163,23 +163,24 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
-	LegacyUpstreamAuthority *models.BrokerCodeAuthority     `json:"legacy_upstream_authority,omitempty"`
-	NationalSAMLAuthority   *models.FederatedCodeProvenance `json:"national_saml_authority,omitempty"`
-	NationalSAMLResumeProof []byte                          `json:"national_saml_resume_proof,omitempty"`
-	SPIDResumeProof         []byte                          `json:"spid_resume_proof,omitempty"`
-	SPIDAuthority           *models.FederatedCodeProvenance `json:"spid_authority,omitempty"`
-	SPIDBrowserProof        []byte                          `json:"spid_browser_proof,omitempty"`
-	SPIDReuseContext        string                          `json:"spid_reuse_context,omitempty"`
-	ID                      string                          `json:"id"`
-	OrgSlug                 string                          `json:"org_slug"`
-	OrgID                   string                          `json:"org_id"`
-	ClientID                string                          `json:"client_id"`
-	RedirectURI             string                          `json:"redirect_uri"`
-	Scope                   string                          `json:"scope"`
-	State                   string                          `json:"state"`
-	Nonce                   string                          `json:"nonce"`
-	PKCEChallenge           string                          `json:"pkce_challenge,omitempty"`
-	PKCEMethod              string                          `json:"pkce_method,omitempty"`
+	OpenIDFederationRevision *string                         `json:"openid_federation_revision,omitempty"`
+	LegacyUpstreamAuthority  *models.BrokerCodeAuthority     `json:"legacy_upstream_authority,omitempty"`
+	NationalSAMLAuthority    *models.FederatedCodeProvenance `json:"national_saml_authority,omitempty"`
+	NationalSAMLResumeProof  []byte                          `json:"national_saml_resume_proof,omitempty"`
+	SPIDResumeProof          []byte                          `json:"spid_resume_proof,omitempty"`
+	SPIDAuthority            *models.FederatedCodeProvenance `json:"spid_authority,omitempty"`
+	SPIDBrowserProof         []byte                          `json:"spid_browser_proof,omitempty"`
+	SPIDReuseContext         string                          `json:"spid_reuse_context,omitempty"`
+	ID                       string                          `json:"id"`
+	OrgSlug                  string                          `json:"org_slug"`
+	OrgID                    string                          `json:"org_id"`
+	ClientID                 string                          `json:"client_id"`
+	RedirectURI              string                          `json:"redirect_uri"`
+	Scope                    string                          `json:"scope"`
+	State                    string                          `json:"state"`
+	Nonce                    string                          `json:"nonce"`
+	PKCEChallenge            string                          `json:"pkce_challenge,omitempty"`
+	PKCEMethod               string                          `json:"pkce_method,omitempty"`
 	// ResponseMode: "query" (default) | "query.jwt" | "fragment.jwt" (JARM) | "form_post" | "fragment"
 	ResponseMode string `json:"response_mode,omitempty"`
 	// ResponseType: "code" (default) | "code id_token" (hybrid) | "code token" etc.

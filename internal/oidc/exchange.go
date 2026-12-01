@@ -262,7 +262,7 @@ func ExchangeCode(
 		})
 		return err
 	}
-	if ac.Federation != nil {
+	if ac.Federation != nil || tc.OpenIDFederationClient {
 		finalizer, ok := codes.(interface {
 			FinalizeFederatedCode(context.Context, *repository.AuthCode, string, uuid.UUID, func(context.Context) error) error
 		})
@@ -407,8 +407,10 @@ func ExchangeRefreshToken(
 	}
 
 	// Revoke old token before issuing new one
-	if err := tokens.ConsumeForRotation(ctx, rt.ID); err != nil {
-		return nil, fmt.Errorf("revoke old refresh token: %w", err)
+	if tc.CommitOpenIDRefresh == nil {
+		if err := tokens.ConsumeForRotation(ctx, rt.ID); err != nil {
+			return nil, fmt.Errorf("revoke old refresh token: %w", err)
+		}
 	}
 
 	// Prepare new access token
@@ -479,27 +481,44 @@ func ExchangeRefreshToken(
 	if mtls != nil {
 		newMTLSX5TS256 = mtls.X5TS256
 	}
-	newRefreshToken, err := IssueRefreshToken(ctx, tokens, repository.CreateRefreshTokenParams{
-		OrgID:          rt.OrgID,
-		ClientID:       clientID,
-		UserID:         rt.UserID,
-		FamilyID:       rt.FamilyID, // same family
-		Scope:          rt.Scope,
-		ExpiresAt:      rt.ExpiresAt, // inherit original expiry (don't extend)
-		ReplacesID:     &rt.ID,
-		DpopJKT:        newDpopJKT,
-		MTLSX5TS256:    newMTLSX5TS256,
-		AttestationJKT: rt.AttestationJKT, // carry forward the bound key
-	})
-	if err != nil {
-		return nil, fmt.Errorf("issue new refresh token: %w", err)
+	var newRefreshToken string
+	persist := func(ctx context.Context) error {
+		if tc.CommitOpenIDRefresh != nil {
+			if err := tokens.ConsumeForRotation(ctx, rt.ID); err != nil {
+				return err
+			}
+		}
+		newRefreshToken, err = IssueRefreshToken(ctx, tokens, repository.CreateRefreshTokenParams{
+			OrgID:          rt.OrgID,
+			ClientID:       clientID,
+			UserID:         rt.UserID,
+			FamilyID:       rt.FamilyID, // same family
+			Scope:          rt.Scope,
+			ExpiresAt:      rt.ExpiresAt, // inherit original expiry (don't extend)
+			ReplacesID:     &rt.ID,
+			DpopJKT:        newDpopJKT,
+			MTLSX5TS256:    newMTLSX5TS256,
+			AttestationJKT: rt.AttestationJKT, // carry forward the bound key
+		})
+		if err != nil {
+			return fmt.Errorf("issue new refresh token: %w", err)
+		}
+
+		if store.DelegationRevocationsEnabled() {
+			if err := tokens.RegisterDelegationParent(ctx, accessJTI, hashString(newRefreshToken)); err != nil {
+				return fmt.Errorf("persist source lineage: %w", err)
+			}
+		}
+		return nil
+	}
+	if tc.CommitOpenIDRefresh != nil {
+		if err := tc.CommitOpenIDRefresh(ctx, persist); err != nil {
+			return nil, &TokenError{Code: "invalid_grant", Description: "OpenID Federation trust changed during refresh"}
+		}
+	} else if err := persist(ctx); err != nil {
+		return nil, err
 	}
 
-	if store.DelegationRevocationsEnabled() {
-		if err := tokens.RegisterDelegationParent(ctx, accessJTI, hashString(newRefreshToken)); err != nil {
-			return nil, fmt.Errorf("persist source lineage: %w", err)
-		}
-	}
 	var idToken string
 	if rt.UserID != nil && uc != nil {
 		// Omit id_token in token refresh responses per OIDC Core §12

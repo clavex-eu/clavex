@@ -52,17 +52,18 @@ type AuthCode struct {
 
 // CreateAuthCodeParams holds the fields for creating an authorization code.
 type CreateAuthCodeParams struct {
-	OrgID         uuid.UUID
-	ClientID      string
-	UserID        uuid.UUID
-	CodeHash      string
-	RedirectURI   string
-	Scope         string
-	Nonce         string
-	PKCEChallenge string
-	PKCEMethod    string
-	AuthTime      int64
-	ExpiresAt     time.Time
+	OpenIDFederationRevision *string
+	OrgID                    uuid.UUID
+	ClientID                 string
+	UserID                   uuid.UUID
+	CodeHash                 string
+	RedirectURI              string
+	Scope                    string
+	Nonce                    string
+	PKCEChallenge            string
+	PKCEMethod               string
+	AuthTime                 int64
+	ExpiresAt                time.Time
 	// AuthorizationDetails is the optional RFC 9396 RAR JSON array.
 	AuthorizationDetails []map[string]any
 	// Acr is the ACR value to store (empty string = not set).
@@ -134,12 +135,11 @@ func (r *AuthCodeRepository) federationTransaction(ctx context.Context, fn func(
 
 // FinalizeFederatedCode commits token persistence and the issuance claim together.
 func (r *AuthCodeRepository) FinalizeFederatedCode(ctx context.Context, ac *AuthCode, jti string, family uuid.UUID, persist func(context.Context) error) error {
-	if ac.Federation == nil {
-		return ErrFederationAuthority
-	}
 	return r.federationTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if err := lockFederatedBinding(ctx, tx, ac.OrgID, ac.UserID, ac.ClientID, *ac.Federation); err != nil {
-			return err
+		if ac.Federation != nil {
+			if err := lockFederatedBinding(ctx, tx, ac.OrgID, ac.UserID, ac.ClientID, *ac.Federation); err != nil {
+				return err
+			}
 		}
 		tag, err := tx.Exec(ctx, `UPDATE authorization_codes SET access_token_jti=$2,refresh_family_id=$3
 			WHERE id=$1 AND used_at IS NOT NULL AND COALESCE(access_token_jti,'')='' AND expires_at>clock_timestamp()`, ac.ID, jti, family)
@@ -172,11 +172,11 @@ func (r *AuthCodeRepository) create(ctx context.Context, p CreateAuthCodeParams,
 	}
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO authorization_codes
-			(org_id, client_id, user_id, code_hash, redirect_uri, scope, nonce, pkce_challenge, pkce_method, auth_time, expires_at, authorization_details, acr, claims_param, extra_claims, dpop_jkt, federation_provenance)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+			(org_id, client_id, user_id, code_hash, redirect_uri, scope, nonce, pkce_challenge, pkce_method, auth_time, expires_at, authorization_details, acr, claims_param, extra_claims, dpop_jkt, federation_provenance, openid_federation_revision)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 	`, p.OrgID, p.ClientID, p.UserID, p.CodeHash, p.RedirectURI, p.Scope,
 		nullStr(p.Nonce), nullStr(p.PKCEChallenge), nullStr(p.PKCEMethod), p.AuthTime, p.ExpiresAt, authDetailsJSON, p.Acr,
-		nullStr(p.ClaimsParam), extraClaimsJSON, nullStr(p.DpopJKT), provenance,
+		nullStr(p.ClaimsParam), extraClaimsJSON, nullStr(p.DpopJKT), provenance, p.OpenIDFederationRevision,
 	)
 	return err
 }

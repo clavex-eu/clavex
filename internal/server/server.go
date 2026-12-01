@@ -987,6 +987,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// Installation health dashboard + license status — superadmin only
 		adminSuperadmin := admin.Group("/superadmin", middleware.RequireSuperAdmin())
 		adminSuperadmin.GET("/health", healthDash.Get)
+		openIDFedAdmin := handler.NewOpenIDFederationAdmin(pool, cfg.Federation)
+		adminSuperadmin.GET("/federation/openid-authority", openIDFedAdmin.Authority(true, false))
+		adminSuperadmin.PUT("/federation/openid-authority", openIDFedAdmin.Authority(true, true))
 		// License status is wired in Start() once the checker is known.
 
 		// Impersonation — generate a short-lived token as a target user (superadmin only)
@@ -1847,6 +1850,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// federation ecosystems. Protected by the "federation" resource permission.
 		fedTAH := handler.NewFederationTAHandler(pool, audit.NewEmitter(baseURL, repository.NewAuditRepository(pool)))
 		fedTAG := orgScoped.Group("/federation", middleware.RequireResourcePermission("federation"))
+		fedTAG.GET("/openid-authority", openIDFedAdmin.Authority(false, false))
+		fedTAG.PUT("/openid-authority", openIDFedAdmin.Authority(false, true))
 		// Subordinate management
 		fedTAG.POST("/subordinates", fedTAH.RegisterSubordinate)
 		fedTAG.GET("/subordinates", fedTAH.ListSubordinatesAdmin) // full records; ?status=active|suspended|revoked|all

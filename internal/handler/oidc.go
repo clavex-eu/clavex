@@ -771,10 +771,12 @@ func (h *OIDCHandler) Discovery(c echo.Context) error {
 	resp["acr_values_supported"] = []string{"0"}
 
 	// Advertise federation registration only when this tenant has configured trust.
-	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
-	if fc.Enabled && !fc.TrustAnchorMode && len(fc.TrustAnchors) > 0 {
-		resp["client_registration_types_supported"] = []string{"automatic", "explicit"}
-		resp["federation_registration_endpoint"] = base + "/federation/register"
+	view, _ := h.openIDFederationAuthority(ctx, org)
+	if types := view.RegistrationTypes(); len(types) > 0 {
+		resp["client_registration_types_supported"] = types
+		if slices.Contains(types, "explicit") {
+			resp["federation_registration_endpoint"] = base + "/federation/register"
+		}
 		resp["request_object_signing_alg_values_supported"] = []string{"RS256", "PS256", "ES256"}
 	}
 
@@ -1032,13 +1034,13 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// federation RP is not yet in the database, so its request object can only be
 	// resolved and verified once auto-registration has fetched the RP's entity
 	// configuration (and thus its protocol jwks_uri).
-	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
+	view, _ := h.openIDFederationAuthority(ctx, org)
 	jarOptions := h.jarDecryptOpts()
-	var resolver *federation.Resolver
-	if fc.Enabled {
-		resolver = federation.NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
+	resolver := view.Resolver(orgSlug, org.ConformanceMode)
+	if resolver != nil {
 		jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
 	}
+
 	clientLookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
 
 	if requestURI := params["request_uri"]; requestURI != "" {
@@ -1192,6 +1194,11 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		}
 		return h.redirectWithError(c, authErr)
 	}
+	if parUsed && req.OpenIDFederationRevision != nil {
+		if revision, ok := params[openIDPARRevision]; !ok || revision != *req.OpenIDFederationRevision {
+			return echo.NewHTTPError(http.StatusBadRequest, "federation trust changed since the pushed request was accepted")
+		}
+	}
 
 	var authorizationDetails []map[string]any
 	if rawAD := params["authorization_details"]; rawAD != "" {
@@ -1283,21 +1290,22 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 					}
 				}
 				code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
-					OrgSlug:              orgSlug,
-					OrgID:                ssoSess.OrgID,
-					ClientID:             req.ClientID,
-					RedirectURI:          req.RedirectURI,
-					Scope:                req.Scope,
-					State:                req.State,
-					Nonce:                req.Nonce,
-					PKCEChallenge:        req.PKCEChallenge,
-					PKCEMethod:           req.PKCEMethod,
-					ResponseMode:         req.ResponseMode,
-					AuthTime:             ssoSess.AuthTime,
-					AuthorizationDetails: authorizationDetails,
-					AcrValues:            params["acr_values"],
-					ClaimsParam:          params["claims"],
-					DpopJKT:              req.DpopJKT,
+					OpenIDFederationRevision: req.OpenIDFederationRevision,
+					OrgSlug:                  orgSlug,
+					OrgID:                    ssoSess.OrgID,
+					ClientID:                 req.ClientID,
+					RedirectURI:              req.RedirectURI,
+					Scope:                    req.Scope,
+					State:                    req.State,
+					Nonce:                    req.Nonce,
+					PKCEChallenge:            req.PKCEChallenge,
+					PKCEMethod:               req.PKCEMethod,
+					ResponseMode:             req.ResponseMode,
+					AuthTime:                 ssoSess.AuthTime,
+					AuthorizationDetails:     authorizationDetails,
+					AcrValues:                params["acr_values"],
+					ClaimsParam:              params["claims"],
+					DpopJKT:                  req.DpopJKT,
 				}, ssoSess.UserID, h.store, h.codes)
 				if err != nil {
 					return h.redirectWithError(c, &oidc.AuthorizeError{
@@ -1357,21 +1365,22 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 					time.Now().Unix()-ssoSess.AuthTime > int64(req.MaxAge)
 				if !maxAgeExceeded {
 					code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
-						OrgSlug:              orgSlug,
-						OrgID:                ssoSess.OrgID,
-						ClientID:             req.ClientID,
-						RedirectURI:          req.RedirectURI,
-						Scope:                req.Scope,
-						State:                req.State,
-						Nonce:                req.Nonce,
-						PKCEChallenge:        req.PKCEChallenge,
-						PKCEMethod:           req.PKCEMethod,
-						ResponseMode:         req.ResponseMode,
-						AuthTime:             ssoSess.AuthTime,
-						AuthorizationDetails: authorizationDetails,
-						AcrValues:            params["acr_values"],
-						ClaimsParam:          params["claims"],
-						DpopJKT:              req.DpopJKT,
+						OpenIDFederationRevision: req.OpenIDFederationRevision,
+						OrgSlug:                  orgSlug,
+						OrgID:                    ssoSess.OrgID,
+						ClientID:                 req.ClientID,
+						RedirectURI:              req.RedirectURI,
+						Scope:                    req.Scope,
+						State:                    req.State,
+						Nonce:                    req.Nonce,
+						PKCEChallenge:            req.PKCEChallenge,
+						PKCEMethod:               req.PKCEMethod,
+						ResponseMode:             req.ResponseMode,
+						AuthTime:                 ssoSess.AuthTime,
+						AuthorizationDetails:     authorizationDetails,
+						AcrValues:                params["acr_values"],
+						ClaimsParam:              params["claims"],
+						DpopJKT:                  req.DpopJKT,
 					}, ssoSess.UserID, h.store, h.codes)
 					if err == nil {
 						// Silent SSO path: build hybrid id_token if needed.
@@ -1396,27 +1405,28 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// Persist the login session in Redis so the POST handler can access it
 	sessID := uuid.NewString()
 	loginSess := &session.LoginSession{
-		ID:                   sessID,
-		OrgSlug:              orgSlug,
-		OrgID:                org.ID.String(),
-		ClientID:             req.ClientID,
-		RedirectURI:          req.RedirectURI,
-		Scope:                req.Scope,
-		State:                req.State,
-		Nonce:                req.Nonce,
-		PKCEChallenge:        req.PKCEChallenge,
-		PKCEMethod:           req.PKCEMethod,
-		ResponseMode:         req.ResponseMode,
-		ResponseType:         req.ResponseType,
-		Prompt:               req.Prompt,
-		LoginHint:            req.LoginHint,
-		MaxAge:               req.MaxAge,
-		CreatedAt:            time.Now(),
-		AuthorizationDetails: authorizationDetails,
-		AcrValues:            params["acr_values"],
-		ClaimsParam:          params["claims"],
-		DpopJKT:              req.DpopJKT,
-		SessionIsolation:     req.SessionIsolation,
+		OpenIDFederationRevision: req.OpenIDFederationRevision,
+		ID:                       sessID,
+		OrgSlug:                  orgSlug,
+		OrgID:                    org.ID.String(),
+		ClientID:                 req.ClientID,
+		RedirectURI:              req.RedirectURI,
+		Scope:                    req.Scope,
+		State:                    req.State,
+		Nonce:                    req.Nonce,
+		PKCEChallenge:            req.PKCEChallenge,
+		PKCEMethod:               req.PKCEMethod,
+		ResponseMode:             req.ResponseMode,
+		ResponseType:             req.ResponseType,
+		Prompt:                   req.Prompt,
+		LoginHint:                req.LoginHint,
+		MaxAge:                   req.MaxAge,
+		CreatedAt:                time.Now(),
+		AuthorizationDetails:     authorizationDetails,
+		AcrValues:                params["acr_values"],
+		ClaimsParam:              params["claims"],
+		DpopJKT:                  req.DpopJKT,
+		SessionIsolation:         req.SessionIsolation,
 	}
 	if !sweden {
 		h.bindSPIDBrowser(c, loginSess)
@@ -1886,21 +1896,22 @@ skipMFA:
 	}
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
-		OrgSlug:              loginSess.OrgSlug,
-		OrgID:                loginSess.OrgID,
-		ClientID:             loginSess.ClientID,
-		RedirectURI:          loginSess.RedirectURI,
-		Scope:                loginSess.Scope,
-		State:                loginSess.State,
-		Nonce:                loginSess.Nonce,
-		PKCEChallenge:        loginSess.PKCEChallenge,
-		PKCEMethod:           loginSess.PKCEMethod,
-		AuthTime:             loginSess.AuthTime,
-		AuthorizationDetails: loginSess.AuthorizationDetails,
-		AcrValues:            loginSess.AcrValues,
-		ClaimsParam:          loginSess.ClaimsParam,
-		ExtraClaims:          loginSess.ExtraClaims,
-		DpopJKT:              loginSess.DpopJKT,
+		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OrgSlug:                  loginSess.OrgSlug,
+		OrgID:                    loginSess.OrgID,
+		ClientID:                 loginSess.ClientID,
+		RedirectURI:              loginSess.RedirectURI,
+		Scope:                    loginSess.Scope,
+		State:                    loginSess.State,
+		Nonce:                    loginSess.Nonce,
+		PKCEChallenge:            loginSess.PKCEChallenge,
+		PKCEMethod:               loginSess.PKCEMethod,
+		AuthTime:                 loginSess.AuthTime,
+		AuthorizationDetails:     loginSess.AuthorizationDetails,
+		AcrValues:                loginSess.AcrValues,
+		ClaimsParam:              loginSess.ClaimsParam,
+		ExtraClaims:              loginSess.ExtraClaims,
+		DpopJKT:                  loginSess.DpopJKT,
 	}, user.ID.String(), h.store, h.codes)
 	if err != nil {
 		c.Logger().Errorf("IssueAuthorizationCode failed: org=%s client=%s user=%s redirect=%s err=%v",
@@ -2036,6 +2047,7 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 					!slices.Contains(cl.RedirectURIs, c.FormValue("redirect_uri")) {
 					return tokenError(c, "invalid_grant", "federation client registration does not permit this exchange")
 				}
+				tc.OpenIDFederationClient = true
 				tc.DisableRefreshToken = !slices.Contains(cl.GrantTypes, "refresh_token")
 				tc.RegisteredScopes = cl.Scopes
 			}
@@ -2175,6 +2187,16 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 			if clForRefresh.TLSClientCertBoundAccessTokens && mtls == nil {
 				return tokenError(c, "invalid_client",
 					"mTLS client certificate is required for this client")
+			}
+		}
+		if clForRefresh == nil {
+			return echo.ErrServiceUnavailable
+		}
+		if _, federated := clForRefresh.Metadata["federation_entity_id"]; federated {
+			tc.RegisteredScopes = clForRefresh.Scopes
+			version, _ := clForRefresh.Metadata["federation_authority_version"].(string)
+			tc.CommitOpenIDRefresh = func(ctx context.Context, persist func(context.Context) error) error {
+				return repository.NewFederationRepository(h.pool).CommitOpenIDRefresh(ctx, clForRefresh.OrgID, clientID, version, persist)
 			}
 		}
 		// Build enricher for refresh flow (same hook, re-injects fresh claims on rotation).
@@ -2802,15 +2824,32 @@ func (h *OIDCHandler) authenticateClient(c echo.Context) (string, string, string
 		if err != nil || !client.IsActive {
 			return "", "", "", echo.ErrUnauthorized
 		}
-		cfg := h.cfg.Federation.ForTenant(slug, org.ConformanceMode)
-		if !cfg.Enabled {
-			cfg.TrustAnchors = nil
-		}
-		if !federation.FederationClientUsable(client, cfg.TrustAnchors) {
+		if !h.federationClientUsable(ctx, client, org) {
 			return "", "", "", echo.ErrUnauthorized
 		}
 	}
 	return id, secret, proof, nil
+}
+
+func (h *OIDCHandler) openIDFederationAuthority(ctx context.Context, org *models.Organization) (federation.AuthorityView, error) {
+	view, err := federation.ResolveAuthority(ctx, repository.NewFederationRepository(h.pool), h.cfg.Federation, org.ID, org.Slug, org.ConformanceMode)
+	if err == nil && view.SigningCredentialID != nil {
+		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_, err = repository.NewSigningKeyRepository(h.pool).ResolveOpenIDFederationSigner(bounded, view.SigningOwner, *view.SigningCredentialID)
+	}
+	if err != nil {
+		return federation.AuthorityView{}, err
+	}
+	return view, nil
+}
+
+func (h *OIDCHandler) federationClientUsable(ctx context.Context, client *models.OIDCClient, org *models.Organization) bool {
+	if _, fed := client.Metadata["federation_entity_id"]; !fed {
+		return true
+	}
+	view, err := h.openIDFederationAuthority(ctx, org)
+	return err == nil && view.ClientUsable(client)
 }
 
 func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, string, string, error) {
@@ -3063,7 +3102,15 @@ func (h *OIDCHandler) resolveClientJWKS(ctx context.Context, client *models.OIDC
 			if err != nil || !org.IsActive {
 				return nil, echo.ErrUnauthorized
 			}
-			transport = federation.NewTenantResolver(h.cfg.Federation, org.Slug, org.ConformanceMode).ProtocolHTTPClient()
+			view, err := h.openIDFederationAuthority(ctx, org)
+			if err != nil || !view.ClientUsable(client) {
+				return nil, echo.ErrUnauthorized
+			}
+			resolver := view.Resolver(org.Slug, org.ConformanceMode)
+			if resolver == nil {
+				return nil, echo.ErrUnauthorized
+			}
+			transport = resolver.ProtocolHTTPClient()
 		}
 		resp, httpErr := transport.Do(req)
 		if httpErr != nil || resp.StatusCode != http.StatusOK {
@@ -3490,20 +3537,21 @@ func (h *OIDCHandler) MFAChallengeSubmit(c echo.Context) error {
 	}
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
-		OrgSlug:              loginSess.OrgSlug,
-		OrgID:                loginSess.OrgID,
-		ClientID:             loginSess.ClientID,
-		RedirectURI:          loginSess.RedirectURI,
-		Scope:                loginSess.Scope,
-		State:                loginSess.State,
-		Nonce:                loginSess.Nonce,
-		PKCEChallenge:        loginSess.PKCEChallenge,
-		PKCEMethod:           loginSess.PKCEMethod,
-		AuthTime:             loginSess.AuthTime,
-		AuthorizationDetails: loginSess.AuthorizationDetails,
-		AcrValues:            loginSess.AcrValues,
-		ClaimsParam:          loginSess.ClaimsParam,
-		DpopJKT:              loginSess.DpopJKT,
+		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OrgSlug:                  loginSess.OrgSlug,
+		OrgID:                    loginSess.OrgID,
+		ClientID:                 loginSess.ClientID,
+		RedirectURI:              loginSess.RedirectURI,
+		Scope:                    loginSess.Scope,
+		State:                    loginSess.State,
+		Nonce:                    loginSess.Nonce,
+		PKCEChallenge:            loginSess.PKCEChallenge,
+		PKCEMethod:               loginSess.PKCEMethod,
+		AuthTime:                 loginSess.AuthTime,
+		AuthorizationDetails:     loginSess.AuthorizationDetails,
+		AcrValues:                loginSess.AcrValues,
+		ClaimsParam:              loginSess.ClaimsParam,
+		DpopJKT:                  loginSess.DpopJKT,
 	}, user.ID.String(), h.store, h.codes)
 	if err != nil {
 		return renderErr("An error occurred. Please try again.")
@@ -3701,21 +3749,22 @@ func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session
 	}
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
-		OrgSlug:              loginSess.OrgSlug,
-		OrgID:                loginSess.OrgID,
-		ClientID:             loginSess.ClientID,
-		RedirectURI:          loginSess.RedirectURI,
-		Scope:                loginSess.Scope,
-		State:                loginSess.State,
-		Nonce:                loginSess.Nonce,
-		PKCEChallenge:        loginSess.PKCEChallenge,
-		PKCEMethod:           loginSess.PKCEMethod,
-		AuthTime:             loginSess.AuthTime,
-		AuthorizationDetails: loginSess.AuthorizationDetails,
-		AcrValues:            loginSess.AcrValues,
-		ClaimsParam:          loginSess.ClaimsParam,
-		ExtraClaims:          loginSess.ExtraClaims,
-		DpopJKT:              loginSess.DpopJKT,
+		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OrgSlug:                  loginSess.OrgSlug,
+		OrgID:                    loginSess.OrgID,
+		ClientID:                 loginSess.ClientID,
+		RedirectURI:              loginSess.RedirectURI,
+		Scope:                    loginSess.Scope,
+		State:                    loginSess.State,
+		Nonce:                    loginSess.Nonce,
+		PKCEChallenge:            loginSess.PKCEChallenge,
+		PKCEMethod:               loginSess.PKCEMethod,
+		AuthTime:                 loginSess.AuthTime,
+		AuthorizationDetails:     loginSess.AuthorizationDetails,
+		AcrValues:                loginSess.AcrValues,
+		ClaimsParam:              loginSess.ClaimsParam,
+		ExtraClaims:              loginSess.ExtraClaims,
+		DpopJKT:                  loginSess.DpopJKT,
 	}, loginSess.UserID, h.store, h.codes)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -3850,21 +3899,22 @@ func (h *OIDCHandler) OID4VPResume(c echo.Context) error {
 	loginSess.OID4VPPending = false
 
 	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
-		OrgSlug:              loginSess.OrgSlug,
-		OrgID:                loginSess.OrgID,
-		ClientID:             loginSess.ClientID,
-		RedirectURI:          loginSess.RedirectURI,
-		Scope:                loginSess.Scope,
-		State:                loginSess.State,
-		Nonce:                loginSess.Nonce,
-		PKCEChallenge:        loginSess.PKCEChallenge,
-		PKCEMethod:           loginSess.PKCEMethod,
-		AuthTime:             loginSess.AuthTime,
-		AuthorizationDetails: loginSess.AuthorizationDetails,
-		AcrValues:            loginSess.AcrValues,
-		ClaimsParam:          loginSess.ClaimsParam,
-		ExtraClaims:          loginSess.ExtraClaims,
-		DpopJKT:              loginSess.DpopJKT,
+		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
+		OrgSlug:                  loginSess.OrgSlug,
+		OrgID:                    loginSess.OrgID,
+		ClientID:                 loginSess.ClientID,
+		RedirectURI:              loginSess.RedirectURI,
+		Scope:                    loginSess.Scope,
+		State:                    loginSess.State,
+		Nonce:                    loginSess.Nonce,
+		PKCEChallenge:            loginSess.PKCEChallenge,
+		PKCEMethod:               loginSess.PKCEMethod,
+		AuthTime:                 loginSess.AuthTime,
+		AuthorizationDetails:     loginSess.AuthorizationDetails,
+		AcrValues:                loginSess.AcrValues,
+		ClaimsParam:              loginSess.ClaimsParam,
+		ExtraClaims:              loginSess.ExtraClaims,
+		DpopJKT:                  loginSess.DpopJKT,
 	}, loginSess.UserID, h.store, h.codes)
 	if err != nil {
 		return echo.ErrInternalServerError

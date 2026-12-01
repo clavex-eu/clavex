@@ -100,9 +100,12 @@ type entityStatementClaims struct {
 
 // Resolver validates OpenID Federation 1.0 trust chains for explicit registration.
 type Resolver struct {
-	hc           *http.Client
-	trustAnchors map[string]struct{}
-	anchorPins   map[string][]string
+	authorityVersion string
+	disableAuto      bool
+	disableExplicit  bool
+	hc               *http.Client
+	trustAnchors     map[string]struct{}
+	anchorPins       map[string][]string
 }
 
 // NewResolver constructs a Resolver. trustAnchors must be non-empty for

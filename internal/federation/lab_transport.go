@@ -27,7 +27,11 @@ func (t labTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func NewTenantResolver(fc config.FederationConfig, slug string, conformance bool) *Resolver {
-	selected := fc.ForTenant(slug, conformance)
+	return resolverForAuthority(fc.ForTenant(slug, conformance), slug, conformance)
+}
+
+func resolverForAuthority(selected config.FederationConfig, slug string, conformance bool) *Resolver {
+	fc := selected
 	r := NewResolver(selected.TrustAnchors)
 	r.anchorPins = selected.TrustAnchorKeyPins
 	if fc.ConformanceTrustAnchor != "" && slug == "conformance" && conformance {

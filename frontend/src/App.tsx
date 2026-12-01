@@ -62,6 +62,7 @@ import TenantScimPushPage from '@/pages/tenant/ScimPush'
 import TenantSettingsPage from '@/pages/tenant/Settings'
 import EuroID from '@/pages/tenant/EuroID'
 import TenantIdentityProvidersPage from '@/pages/tenant/IdentityProviders'
+import TenantOpenIDFederation, { OpenIDFederation } from '@/components/federation/OpenIDFederation'
 import CredentialStatusPage from '@/pages/tenant/CredentialStatus'
 import RiskDashboardPage from '@/pages/tenant/RiskDashboard'
 import ShieldDashboardPage from '@/pages/tenant/ShieldDashboard'
@@ -182,7 +183,7 @@ export default function App() {
           <Route path="signing-keys" element={<SuperadminSigningKeysPage />} />
           <Route path="license" element={<LicensePage />} />
           <Route path="spid-instance" element={<Navigate to="/admin/federation-infrastructure" replace />} />
-          <Route path="federation-infrastructure" element={<SPIDInstanceConfigPage />} />
+          <Route path="federation-infrastructure" element={<div className="space-y-6"><OpenIDFederation /><SPIDInstanceConfigPage /></div>} />
         </Route>
 
         {/* Tenant admin section */}
@@ -209,6 +210,7 @@ export default function App() {
           <Route path="webhooks" element={<TenantWebhooksPage />} />
           <Route path="scim-push" element={<TenantScimPushPage />} />
           <Route path="identity-providers" element={<TenantIdentityProvidersPage />} />
+          <Route path="openid-federation" element={<TenantOpenIDFederation />} />
           <Route path="euroid/:scheme?/:section?" element={<EuroID />} />
           <Route path="sweden-connect" element={<Navigate to="../euroid/sweden-connect/configuration" replace />} />
           <Route path="spid" element={<Navigate to="../euroid/spid/configuration" replace />} />

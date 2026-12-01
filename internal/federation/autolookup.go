@@ -65,7 +65,7 @@ func (a *AutoRegisterLookup) GetByClientID(ctx context.Context, clientID string)
 		if _, federated := client.Metadata["federation_entity_id"]; !federated {
 			return client, nil
 		}
-		if FederationClientUsable(client, a.resolver.TrustAnchorIDs()) {
+		if a.resolver.ClientUsable(client) && (client.Metadata["federation_registration_type"] != "automatic" || !a.resolver.disableAuto) && (client.Metadata["federation_registration_type"] != "explicit" || !a.resolver.disableExplicit) {
 			return client, nil
 		}
 		if client.Metadata["federation_registration_type"] != "automatic" || !client.IsActive {
@@ -81,7 +81,7 @@ func (a *AutoRegisterLookup) GetByClientID(ctx context.Context, clientID string)
 	if !strings.HasPrefix(clientID, "https://") {
 		return nil, err
 	}
-	if a.resolver == nil || len(a.resolver.trustAnchors) == 0 {
+	if a.resolver == nil || a.resolver.disableAuto || len(a.resolver.trustAnchors) == 0 {
 		slog.Warn("federation auto-register skipped: no resolver/trust anchors configured",
 			"client_id", clientID,
 			"resolver_nil", a.resolver == nil)
@@ -106,6 +106,7 @@ func (a *AutoRegisterLookup) GetByClientID(ctx context.Context, clientID string)
 	// Upsert the client. For automatic registration the entity ID is the client_id.
 	params := repository.FederationRegisterParams{
 		OrgID:                   a.orgID,
+		AuthorityVersion:        a.resolver.authorityVersion,
 		ClientID:                clientID, // entity ID IS the client_id
 		EntityID:                rpData.EntityID,
 		TrustAnchor:             rpData.TrustAnchor,
@@ -160,4 +161,24 @@ func (r *Resolver) TrustAnchorIDs() []string {
 		return nil
 	}
 	return r.trustAnchorList()
+}
+
+func (r *Resolver) ClientUsable(client *models.OIDCClient) bool {
+	if !FederationClientUsable(client, r.TrustAnchorIDs()) {
+		return false
+	}
+	version, _ := client.Metadata["federation_authority_version"].(string)
+	return r != nil && version == r.authorityVersion
+}
+
+func (v AuthorityView) ClientUsable(client *models.OIDCClient) bool {
+	if _, ok := client.Metadata["federation_entity_id"]; !ok {
+		return true
+	}
+	automatic := client.Metadata["federation_registration_type"] == "automatic"
+	if !v.Config.Enabled || (automatic && !v.Automatic) || (!automatic && !v.Explicit) {
+		return false
+	}
+	version, _ := client.Metadata["federation_authority_version"].(string)
+	return version == v.Version && FederationClientUsable(client, v.Config.TrustAnchors)
 }

@@ -14,8 +14,13 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/federation"
+	"github.com/clavex-eu/clavex/internal/repository"
+	"github.com/google/uuid"
 	"os"
 	"strconv"
 
@@ -70,6 +75,37 @@ func main() {
 	case "up":
 		if err := db.Migrate(mgr.Pool); err != nil {
 			log.Fatal().Err(err).Msg("migrate up failed")
+		}
+
+	case "openid-federation-import":
+		if len(cmdArgs) != 1 || (cmdArgs[0] != "--check" && cmdArgs[0] != "--activate") {
+			log.Fatal().Msg("use openid-federation-import --check or --activate")
+		}
+		raw, err := json.Marshal(federation.LegacyAuthority(cfg.Federation))
+		if err != nil {
+			log.Fatal().Err(err).Msg("cannot encode bootstrap settings")
+		}
+		if _, err = federation.ParseAuthoritySettings(raw, true); err != nil {
+			log.Fatal().Err(err).Msg("cannot import invalid bootstrap settings")
+		}
+		repo := repository.NewFederationRepository(mgr.Pool)
+		ctx := context.Background()
+		current, err := repo.ReadOpenIDAuthority(ctx, uuid.Nil)
+		if err != nil {
+			log.Fatal().Err(err).Msg("cannot read federation authority")
+		}
+		if current.PlatformRevision != 0 {
+			fmt.Printf("PostgreSQL authority already active at platform revision %d\n", current.PlatformRevision)
+			return
+		}
+		if cmdArgs[0] == "--activate" {
+			saved, err := repo.UpdateOpenIDAuthority(ctx, uuid.Nil, current, raw, "installation:openid-federation-import")
+			if err != nil {
+				log.Fatal().Err(err).Msg("federation import failed")
+			}
+			fmt.Printf("PostgreSQL authority active at platform revision %d\n", saved.PlatformRevision)
+		} else {
+			fmt.Println("Bootstrap settings validated. No authority changes applied.")
 		}
 
 	case "down":
@@ -132,6 +168,7 @@ func usage() {
 
 Commands:
   up              Apply all pending migrations
+  openid-federation-import --check|--activate  Validate or activate mounted federation settings
   down [N]        Roll back N steps (default 1; use -1 for all)
   to <version>    Migrate to the specified version
   version         Print current schema version

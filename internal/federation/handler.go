@@ -2,9 +2,11 @@ package federation
 
 import (
 	"context"
+	"crypto"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
-	"github.com/lestrrat-go/jwx/v2/jws"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -20,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/lestrrat-go/jwx/v2/jwa"
+	"github.com/lestrrat-go/jwx/v2/jws"
 )
 
 // EncKeyProvider supplies the OP's request-object encryption public key as a
@@ -30,6 +33,7 @@ type EncKeyProvider interface {
 
 // Handler serves OpenID Federation 1.0 endpoints for a tenant.
 type Handler struct {
+	keyRepo  *repository.SigningKeyRepository
 	cfg      *config.Config
 	keys     oidc.Signer
 	clients  *repository.ClientRepository
@@ -38,6 +42,31 @@ type Handler struct {
 	auditor  *audit.Emitter
 	auditLog *repository.AuditRepository
 	encKeys  EncKeyProvider // nil when request-object encryption is not enabled
+}
+
+func (h *Handler) signingKey(c echo.Context, view AuthorityView) (oidc.Signer, error) {
+	if view.SigningCredentialID != nil {
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
+		defer cancel()
+		credential, err := h.keyRepo.ResolveOpenIDFederationSigner(ctx, view.SigningOwner, *view.SigningCredentialID)
+		if err != nil {
+			return nil, echo.ErrServiceUnavailable
+		}
+		enc, err := CredentialEncryptor(h.cfg.Auth.KeyEncryptionKey)
+		if err != nil {
+			return nil, echo.ErrServiceUnavailable
+		}
+		key, _, err := OpenCredential(enc, credential)
+		if err != nil {
+			return nil, echo.ErrServiceUnavailable
+		}
+		return &managedOpenIDSigner{key: key, kid: "federation:" + credential.ID.String()}, nil
+	}
+	signer := h.keys
+	if signer == nil {
+		return nil, echo.ErrServiceUnavailable
+	}
+	return oidc.SigningSnapshot(signer), nil
 }
 
 // WithEncKeys attaches the request-object encryption key so the leaf-OP entity
@@ -60,6 +89,7 @@ func (h *Handler) encJWK() []byte {
 func NewHandler(cfg *config.Config, pool *pgxpool.Pool, keys oidc.Signer) *Handler {
 	return &Handler{
 		cfg:      cfg,
+		keyRepo:  repository.NewSigningKeyRepository(pool),
 		keys:     keys,
 		clients:  repository.NewClientRepository(pool),
 		orgs:     repository.NewOrgRepository(pool),
@@ -97,9 +127,6 @@ func (h *Handler) fedAudit(c echo.Context, orgID uuid.UUID, action, resourceID, 
 // the JWT includes TA-specific federation endpoint URIs and no authority_hints.
 // Otherwise Clavex acts as a Leaf OP pointing to external trust anchors.
 func (h *Handler) EntityConfiguration(c echo.Context) error {
-	if !h.cfg.Federation.Enabled {
-		return echo.NewHTTPError(http.StatusNotFound, "openid federation is not enabled")
-	}
 
 	orgSlug := c.Param("org_slug")
 	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
@@ -107,11 +134,21 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 	if lookupErr != nil || !org.IsActive {
 		return echo.NewHTTPError(http.StatusNotFound, "organisation not found")
 	}
-	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
+	view, err := ResolveAuthority(c.Request().Context(), h.fed, h.cfg.Federation, org.ID, orgSlug, org.ConformanceMode)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	fc := view.Config
+	if !fc.Enabled {
+		return echo.ErrNotFound
+	}
 
-	signer := h.keys
+	signer, resolveErr := h.signingKey(c, view)
+	if resolveErr != nil {
+		return resolveErr
+	}
+
 	var token []byte
-	var err error
 
 	if fc.TrustAnchorMode {
 		// ── Trust Anchor mode ─────────────────────────────────────────────────
@@ -148,12 +185,13 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 			taCfg.Lifetime = fc.JWTLifetime
 		}
 
-		token, err = BuildTAEntityConfig(taCfg, h.keys.CryptoSigner(), jwa.PS256, h.keys.KID())
+		token, err = BuildTAEntityConfig(taCfg, signer.CryptoSigner(), jwa.PS256, signer.KID())
 	} else {
 		// ── Leaf OP mode ──────────────────────────────────────────────────────
 		fedCfg := Config{
 			SigningKeys:               signer.JWKS(),
 			DisableClientRegistration: len(fc.TrustAnchors) == 0,
+			RegistrationTypes:         view.RegistrationTypes(),
 			OrganizationName:          fc.OrganizationName,
 			AuthorityHints:            fc.AuthorityHints,
 			Contacts:                  fc.Contacts,
@@ -177,16 +215,23 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 
 // Register serves OpenID Federation Connect explicit client registration.
 func (h *Handler) Register(c echo.Context) error {
-	if !h.cfg.Federation.Enabled {
-		return echo.NewHTTPError(http.StatusNotFound, "openid federation is not enabled")
-	}
 	ctx := c.Request().Context()
 	orgSlug := c.Param("org_slug")
 	org, err := h.orgs.GetBySlug(ctx, orgSlug)
 	if err != nil || !org.IsActive {
 		return echo.NewHTTPError(http.StatusNotFound, "organisation not found")
 	}
-	fc := h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode)
+	view, err := ResolveAuthority(c.Request().Context(), h.fed, h.cfg.Federation, org.ID, orgSlug, org.ConformanceMode)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	fc := view.Config
+	if !fc.Enabled {
+		return echo.ErrNotFound
+	}
+	if fc.TrustAnchorMode || !view.Explicit {
+		return echo.ErrNotFound
+	}
 	if len(fc.TrustAnchors) == 0 {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{
 			"error":             "trust_anchors_not_configured",
@@ -215,13 +260,16 @@ func (h *Handler) Register(c echo.Context) error {
 	if fc.TrustAnchorMode && fc.TrustAnchorEntityID != "" {
 		issuer = fc.TrustAnchorEntityID
 	}
-	resolver := NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
+	resolver := view.Resolver(orgSlug, org.ConformanceMode)
 	rpData, err := resolver.Validate(ctx, body, issuer, chain)
 	if err != nil {
 		c.Logger().Warnf("federation: registration validation failed: %v", err)
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": invalid})
 	}
-	signer := h.keys
+	signer, err := h.signingKey(c, view)
+	if err != nil {
+		return err
+	}
 
 	// ── Build the federation registration params ──────────────────────────────
 	var jwksURI *string
@@ -243,6 +291,7 @@ func (h *Handler) Register(c echo.Context) error {
 		OrgID:                   org.ID,
 		EntityID:                rpData.EntityID,
 		TrustAnchor:             rpData.TrustAnchor,
+		AuthorityVersion:        view.Version,
 		ExpiresAt:               rpData.ExpiresAt,
 		Name:                    rpData.Name,
 		RedirectURIs:            rpData.RedirectURIs,
@@ -344,9 +393,6 @@ func joinScopes(scopes []string) string {
 // taGuard returns a 404 when called without trust_anchor_mode enabled.
 // Returns (issuerURL, org, nil) on success.
 func (h *Handler) taGuard(c echo.Context) (string, *orgRow, error) {
-	if !h.cfg.Federation.Enabled || !h.cfg.Federation.TrustAnchorMode {
-		return "", nil, echo.NewHTTPError(http.StatusNotFound, "trust anchor mode not enabled")
-	}
 	orgSlug := c.Param("org_slug")
 	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
 	ctx := c.Request().Context()
@@ -354,15 +400,20 @@ func (h *Handler) taGuard(c echo.Context) (string, *orgRow, error) {
 	if err != nil || !org.IsActive {
 		return "", nil, echo.NewHTTPError(http.StatusNotFound, "organisation not found")
 	}
-	if !h.cfg.Federation.ForTenant(orgSlug, org.ConformanceMode).TrustAnchorMode {
+	view, err := ResolveAuthority(ctx, h.fed, h.cfg.Federation, org.ID, orgSlug, org.ConformanceMode)
+	if err != nil {
+		return "", nil, echo.ErrServiceUnavailable
+	}
+	if !view.Config.Enabled || !view.Config.TrustAnchorMode {
 		return "", nil, echo.NewHTTPError(http.StatusNotFound, "trust anchor mode not enabled")
 	}
-	return issuer, &orgRow{id: org.ID, name: org.Name}, nil
+	return issuer, &orgRow{id: org.ID, name: org.Name, authority: view}, nil
 }
 
 type orgRow struct {
-	id   uuid.UUID
-	name string
+	authority AuthorityView
+	id        uuid.UUID
+	name      string
 }
 
 // FetchSubordinateStatement handles GET /:org_slug/federation/fetch
@@ -377,8 +428,12 @@ func (h *Handler) FetchSubordinateStatement(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	signer, resolveErr := h.signingKey(c, org.authority)
+	if resolveErr != nil {
+		return resolveErr
+	}
 
-	taEntityID := h.cfg.Federation.TrustAnchorEntityID
+	taEntityID := org.authority.Config.TrustAnchorEntityID
 	if taEntityID == "" {
 		taEntityID = issuer
 	}
@@ -436,8 +491,8 @@ func (h *Handler) FetchSubordinateStatement(c echo.Context) error {
 		sub.JWKS, sub.MetadataOverride, sub.MetadataPolicy,
 		sub.TrustMarkIDs, trustMarks,
 		lifetime,
-		issuer+"/federation/fetch",
-		h.keys.CryptoSigner(), jwa.PS256, h.keys.KID(),
+		issuer+"/federation/fetch", sub.Constraints,
+		signer.CryptoSigner(), jwa.PS256, signer.KID(),
 	)
 	if signErr != nil {
 		c.Logger().Errorf("federation/fetch: sign subordinate statement: %v", signErr)
@@ -493,6 +548,10 @@ func (h *Handler) SubordinatesDiscovery(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	signer, resolveErr := h.signingKey(c, org.authority)
+	if resolveErr != nil {
+		return resolveErr
+	}
 
 	statusFilter := c.QueryParam("status")
 	if statusFilter == "" || statusFilter == "all" {
@@ -509,7 +568,7 @@ func (h *Handler) SubordinatesDiscovery(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusInternalServerError, "federation: internal error")
 	}
 
-	taEntityID := h.cfg.Federation.TrustAnchorEntityID
+	taEntityID := org.authority.Config.TrustAnchorEntityID
 	if taEntityID == "" {
 		taEntityID = issuer
 	}
@@ -552,8 +611,8 @@ func (h *Handler) SubordinatesDiscovery(c echo.Context) error {
 			sub.JWKS, sub.MetadataOverride, sub.MetadataPolicy,
 			sub.TrustMarkIDs, trustMarks,
 			lifetime,
-			fetchEndpoint,
-			h.keys.CryptoSigner(), jwa.PS256, h.keys.KID(),
+			fetchEndpoint, sub.Constraints,
+			signer.CryptoSigner(), jwa.PS256, signer.KID(),
 		)
 		if signErr != nil {
 			c.Logger().Errorf("federation/subordinates: sign %s: %v", sub.EntityID, signErr)
@@ -624,18 +683,22 @@ func (h *Handler) IssueTrustMarkAdmin(c echo.Context, orgID, actor uuid.UUID) er
 		})
 	}
 
-	taEntityID := h.cfg.Federation.TrustAnchorEntityID
+	taEntityID := org.authority.Config.TrustAnchorEntityID
 	if taEntityID == "" {
 		taEntityID = issuer
 	}
+	signer, err := h.signingKey(c, org.authority)
+	if err != nil {
+		return err
+	}
 	var issued string
-	err = h.fed.WithTrustMarkIssuance(c.Request().Context(), org.id, req.TrustMarkID, req.Subject, func(ctx context.Context, tmType *repository.FederationTrustMarkType) error {
+	err = h.fed.WithTrustMarkIssuance(c.Request().Context(), org.id, org.authority.Version, req.TrustMarkID, req.Subject, func(ctx context.Context, tmType *repository.FederationTrustMarkType) error {
 		lifetime := time.Duration(tmType.LifetimeSecs) * time.Second
 		if lifetime == 0 {
 			lifetime = 365 * 24 * time.Hour
 		}
 		raw, expires, err := IssueTrustMark(taEntityID, req.Subject, req.TrustMarkID, tmType.LogoURI, tmType.RefURI,
-			lifetime, h.keys.CryptoSigner(), jwa.PS256, h.keys.KID())
+			lifetime, signer.CryptoSigner(), jwa.PS256, signer.KID())
 		if err != nil {
 			return err
 		}
@@ -754,9 +817,12 @@ func (h *Handler) SignedTrustMarkStatus(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	signer := h.keys
-	if h.cfg.Federation.TrustAnchorEntityID != "" {
-		issuer = h.cfg.Federation.TrustAnchorEntityID
+	signer, err := h.signingKey(c, org.authority)
+	if err != nil {
+		return err
+	}
+	if org.authority.Config.TrustAnchorEntityID != "" {
+		issuer = org.authority.Config.TrustAnchorEntityID
 	}
 	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, maxStatementSize)
 	compact := c.FormValue("trust_mark")
@@ -798,4 +864,19 @@ func (h *Handler) SignedTrustMarkStatus(c echo.Context) error {
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
 	return c.Blob(http.StatusOK, "application/"+trustMarkStatusType, jwt)
+}
+
+type managedOpenIDSigner struct {
+	key *rsa.PrivateKey
+	kid string
+}
+
+func (s *managedOpenIDSigner) CryptoSigner() crypto.Signer       { return s.key }
+func (s *managedOpenIDSigner) PrivateKey() *rsa.PrivateKey       { return nil }
+func (s *managedOpenIDSigner) PublicKey() *rsa.PublicKey         { return &s.key.PublicKey }
+func (s *managedOpenIDSigner) KID() string                       { return s.kid }
+func (s *managedOpenIDSigner) Algorithm() jwa.SignatureAlgorithm { return jwa.PS256 }
+func (s *managedOpenIDSigner) JWKS() []byte                      { return nil }
+func (s *managedOpenIDSigner) Rotate() error {
+	return fmt.Errorf("replace the managed federation credential reference")
 }

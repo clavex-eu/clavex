@@ -14,10 +14,11 @@ import (
 type FederationKeyPurpose string
 
 const (
-	SAMLRequestSigning   FederationKeyPurpose = "saml-request-signing"
-	SAMLAssertionSigning FederationKeyPurpose = "saml-assertion-signing"
-	SAMLDecryption       FederationKeyPurpose = "saml-decryption"
-	SAMLMetadataSigning  FederationKeyPurpose = "saml-metadata-signing"
+	OpenIDFederationSigning FederationKeyPurpose = "openid-federation-signing"
+	SAMLRequestSigning      FederationKeyPurpose = "saml-request-signing"
+	SAMLAssertionSigning    FederationKeyPurpose = "saml-assertion-signing"
+	SAMLDecryption          FederationKeyPurpose = "saml-decryption"
+	SAMLMetadataSigning     FederationKeyPurpose = "saml-metadata-signing"
 	// BundIDLegacyPair is only imported from the existing BundID SAML
 	// registration, which uses the same registered certificate for both operations.
 	BundIDLegacyPair       FederationKeyPurpose = "saml-bundid-legacy-pair"
@@ -26,7 +27,7 @@ const (
 
 func (p FederationKeyPurpose) Valid() bool {
 	switch p {
-	case SAMLRequestSigning, SAMLAssertionSigning, SAMLDecryption, SAMLMetadataSigning, BundIDLegacyPair, SPIDPlatformCredential:
+	case OpenIDFederationSigning, SAMLRequestSigning, SAMLAssertionSigning, SAMLDecryption, SAMLMetadataSigning, BundIDLegacyPair, SPIDPlatformCredential:
 		return true
 	}
 	return false
@@ -247,4 +248,14 @@ func LockFederationIssuanceKeys(ctx context.Context, tx pgx.Tx, org, provider uu
 		}
 	}
 	return nil
+}
+
+func (r *SigningKeyRepository) ResolveOpenIDFederationSigner(ctx context.Context, owner *uuid.UUID, id uuid.UUID) (FederationCredential, error) {
+	var key FederationCredential
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT `+federationCredentialCols+`,k.key_enc
+		FROM signing_keys k WHERE k.id=$1 AND k.key_use=$2 AND k.org_id IS NOT DISTINCT FROM $3
+		AND k.federation_state='ready' AND NOT pg_is_in_recovery()
+		AND k.certificate_not_before<=statement_timestamp() AND k.certificate_not_after>statement_timestamp()`,
+		id, OpenIDFederationSigning, owner).Scan(append(key.fields(), &key.EncryptedKey)...)
+	return key, err
 }

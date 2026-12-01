@@ -20,6 +20,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lestrrat-go/jwx/v2/jwa"
@@ -42,6 +43,7 @@ type Config struct {
 	// SigningKeys carries the existing public rollover set for this entity.
 	SigningKeys               []byte
 	DisableClientRegistration bool
+	RegistrationTypes         []string
 	// EntityID is the canonical identifier for this entity — the URI that
 	// appears as both "iss" and "sub" in the Entity Configuration JWT.
 	// Defaults to the OIDC issuer URL when empty.
@@ -224,6 +226,12 @@ func buildOPConfig(cfg Config, issuer string, signer crypto.Signer, alg jwa.Sign
 		AuthorityHints: cfg.AuthorityHints,
 	}
 
+	if cfg.RegistrationTypes != nil {
+		ec.Metadata.OpenIDProvider.ClientRegistrationTypesSupported = cfg.RegistrationTypes
+		if !slices.Contains(cfg.RegistrationTypes, "explicit") {
+			ec.Metadata.OpenIDProvider.FederationRegistrationEndpoint = ""
+		}
+	}
 	if cfg.DisableClientRegistration {
 		ec.Metadata.OpenIDProvider.ClientRegistrationTypesSupported = nil
 		ec.Metadata.OpenIDProvider.FederationRegistrationEndpoint = ""

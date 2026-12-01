@@ -92,6 +92,7 @@ type SubordinateStatement struct {
 	ExpiresAt      int64             `json:"exp"`
 	JWKS           json.RawMessage   `json:"jwks,omitempty"`
 	Metadata       json.RawMessage   `json:"metadata,omitempty"`
+	Constraints    json.RawMessage   `json:"constraints,omitempty"`
 	MetadataPolicy json.RawMessage   `json:"metadata_policy,omitempty"`
 	TrustMarkIDs   []string          `json:"trust_mark_ids,omitempty"`
 	TrustMarks     []json.RawMessage `json:"trust_marks,omitempty"`
@@ -186,6 +187,7 @@ func BuildSubordinateStatement(
 	trustMarks []json.RawMessage,
 	lifetime time.Duration,
 	fetchEndpoint string,
+	constraints json.RawMessage,
 	signer crypto.Signer,
 	alg jwa.SignatureAlgorithm,
 	kid string,
@@ -206,6 +208,7 @@ func BuildSubordinateStatement(
 		JWKS:           subJWKS,
 		Metadata:       metadata,
 		MetadataPolicy: metaPolicy,
+		Constraints:    constraints,
 		TrustMarkIDs:   trustMarkIDs,
 		TrustMarks:     trustMarks,
 		SourceEndpoint: fetchEndpoint,

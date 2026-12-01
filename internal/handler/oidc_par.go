@@ -18,6 +18,8 @@ import (
 	otelcodes "go.opentelemetry.io/otel/codes"
 )
 
+const openIDPARRevision = "__openid_federation_revision"
+
 const parTTL = 90 * time.Second
 const parKeyPrefix = "par:"
 
@@ -41,12 +43,14 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 	span.SetAttributes(attribute.String("org_slug", orgSlug))
 
 	jarOptions := h.jarDecryptOpts()
-	if c.FormValue("client_assertion") != "" && h.cfg.Federation.Enabled {
+	if c.FormValue("client_assertion") != "" {
 		if org, err := h.orgs.GetBySlug(ctx, orgSlug); err == nil && org.IsActive {
-			resolver := federation.NewTenantResolver(h.cfg.Federation, orgSlug, org.ConformanceMode)
-			jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
-			lookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
-			c.SetRequest(c.Request().WithContext(context.WithValue(ctx, parFederationLookupKey{}, lookup)))
+			view, _ := h.openIDFederationAuthority(ctx, org)
+			if resolver := view.Resolver(orgSlug, org.ConformanceMode); resolver != nil {
+				jarOptions = append(jarOptions, oidc.WithFederationHTTP(resolver.ProtocolHTTPClient()))
+				lookup := federation.NewAutoRegisterLookup(h.clients, resolver, h.clients, org.ID)
+				c.SetRequest(c.Request().WithContext(context.WithValue(ctx, parFederationLookupKey{}, lookup)))
+			}
 		}
 	}
 
@@ -216,6 +220,14 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 				// dpop_jkt parameter.
 				params["dpop_jkt"] = dpopKey.JKT
 			}
+		}
+	}
+
+	delete(params, openIDPARRevision)
+	if client, err := h.clients.GetByClientID(ctx, clientID); err == nil {
+		if _, fed := client.Metadata["federation_entity_id"]; fed {
+			revision, _ := client.Metadata["federation_authority_version"].(string)
+			params[openIDPARRevision] = revision
 		}
 	}
 
