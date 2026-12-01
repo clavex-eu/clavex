@@ -85,7 +85,13 @@ func (h *OIDCHandler) linkProvider(c echo.Context) (*repository.FederationProvid
 	default:
 		scheme, registration, ok := strings.Cut(c.Param("scheme"), ":")
 		id, parseErr := uuid.Parse(registration)
-		if !ok || !brokerScheme(scheme) || parseErr != nil {
+		if ok && scheme == enterpriseSAML && parseErr == nil {
+			p, err = h.federationDB().EnterpriseSAMLProvider(c.Request().Context(), org, id)
+			launch = enterpriseSAMLPath(local.OrgSlug, id) + "/start"
+			break
+		}
+
+		if !ok || !brokerIdentityScheme(scheme) || parseErr != nil {
 			return nil, "", echo.ErrNotFound
 		}
 		p, _, err = h.federationDB().BrokerProvider(c.Request().Context(), org, id, scheme)

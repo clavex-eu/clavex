@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,10 +24,10 @@ func TestNationalBrokerSharedAuthority(t *testing.T) {
 	ctx := t.Context()
 	a, b := NewFederatedIdentityRepository(first), NewFederatedIdentityRepository(second)
 	org, other := twoOrgs(t, ctx, first)
-	user, err := NewUserRepository(first).Create(ctx, org, "broker-fixture@example.test", nil, nil)
-	require.NoError(t, err)
-	for _, scheme := range []string{"cie", "bundid"} {
+	for _, scheme := range []string{"cie", "bundid", "oidc", "github"} {
 		t.Run(scheme, func(t *testing.T) {
+			user, err := NewUserRepository(first).Create(ctx, org, "broker-fixture-"+scheme+"@example.test", nil, nil)
+			require.NoError(t, err)
 			const issuer = "https://oidc.example.test/issuer"
 			reg, err := NewIDPRepository(first).Create(ctx, &models.IdentityProvider{OrgID: org, Name: scheme,
 				ProviderType: scheme, ClientID: "upstream-rp", IsActive: true}, "fixture")
@@ -35,10 +36,29 @@ func TestNationalBrokerSharedAuthority(t *testing.T) {
 			require.NoError(t, err)
 			require.Nil(t, p)
 			require.Equal(t, FederationCompatibility, initial.Policy)
+
+			var outstandingLegacyCode *AuthCode
+			if scheme == "oidc" {
+				redirect := "https://legacy-rp.example.test/callback"
+				client, _, err := NewClientRepository(first).Create(ctx, org, "", "legacy RP", []string{redirect}, nil, []string{"authorization_code"}, []string{"code"}, nil, true)
+				require.NoError(t, err)
+				legacy := FederatedCodeProvenance{Broker: &models.BrokerCodeAuthority{Legacy: true, RegistrationID: reg.ID,
+					Scheme: scheme, SettingsAt: reg.UpdatedAt, Audience: reg.ClientID}}
+				codes := NewAuthCodeRepository(first)
+				code := CreateAuthCodeParams{OrgID: org, ClientID: client.ClientID, UserID: user.ID, CodeHash: uuid.NewString(),
+					RedirectURI: redirect, Scope: "openid", ExpiresAt: time.Now().Add(time.Minute)}
+				require.NoError(t, codes.Create(WithFederatedCode(ctx, legacy), code))
+				outstandingLegacyCode, err = codes.Consume(ctx, code.CodeHash)
+				require.NoError(t, err)
+			}
 			key := sha256.Sum256([]byte("owned subject fixture"))
-			policy := NationalBrokerPolicy{Policy: FederationBindingOnly, SelfService: true, Issuer: issuer, VerifiedAttributeMatching: scheme == "cie"}
+			policy := NationalBrokerPolicy{Policy: FederationBindingOnly, SelfService: true, Issuer: issuer, VerifiedAttributeMatching: scheme == "cie", MapRoles: scheme == "oidc"}
 			require.ErrorIs(t, a.ConfigureBrokerProvider(ctx, other, reg.ID, user.ID, scheme, 0, policy, key[:]), pgx.ErrNoRows)
 			require.NoError(t, a.ConfigureBrokerProvider(ctx, org, reg.ID, user.ID, scheme, 0, policy, key[:]))
+			if outstandingLegacyCode != nil {
+				require.ErrorIs(t, NewAuthCodeRepository(second).FinalizeFederatedCode(ctx, outstandingLegacyCode, "legacy-denied", uuid.New(),
+					func(context.Context) error { t.Error("legacy code redeemed after managed activation"); return nil }), ErrFederationAuthority)
+			}
 			p, current, err := b.BrokerProvider(ctx, org, reg.ID, scheme)
 			require.NoError(t, err)
 			require.Equal(t, policy, current)
@@ -70,7 +90,12 @@ func TestNationalBrokerSharedAuthority(t *testing.T) {
 			}
 			require.Equal(t, 1, success)
 			proof := &models.BrokerCodeAuthority{Scheme: scheme, RegistrationID: reg.ID, SettingsAt: reg.UpdatedAt, Issuer: issuer, Audience: reg.ClientID}
-			id := VerifiedFederatedIdentity{Issuer: issuer, Protocol: "oidc", Format: "sub", Scope: reg.ClientID, BrokerTrust: proof}
+			format := "sub"
+			if scheme == "github" {
+				proof.Protocol = "oauth2"
+				format = "account_id"
+			}
+			id := VerifiedFederatedIdentity{Issuer: issuer, Protocol: proof.IdentityProtocol(), Format: format, Scope: reg.ClientID, BrokerTrust: proof}
 			require.NoError(t, id.DigestSubject(key[:], org, p.ID, "fixture-subject"))
 			if scheme == "cie" {
 				digest := sha256.Sum256([]byte("synthetic signed fiscal claim"))
@@ -120,6 +145,21 @@ func TestNationalBrokerSharedAuthority(t *testing.T) {
 				RedirectURI: callback, Scope: "openid", ExpiresAt: time.Now().Add(time.Minute)}
 			provenance := FederatedCodeProvenance{ProviderID: p.ID, BindingID: binding.ID, ClientCreatedAt: client.CreatedAt, SecurityEpoch: p.SecurityEpoch, Broker: proof}
 			codes := NewAuthCodeRepository(first)
+			if scheme == "oidc" {
+				appRole, err := NewUserRepository(first).CreateRole(ctx, org, "managed-application-role", nil)
+				require.NoError(t, err)
+				var builtIn uuid.UUID
+				require.NoError(t, first.QueryRow(ctx, `INSERT INTO roles(org_id,name,is_system) VALUES($1,'reserved-fixture',true) RETURNING id`, org).Scan(&builtIn))
+				proof.RoleNames = []string{appRole.Name, "reserved-fixture"}
+				require.NoError(t, codes.Create(WithFederatedCode(ctx, provenance), code))
+				var appAssigned, systemAssigned bool
+				require.NoError(t, first.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role_id=$2),
+					EXISTS(SELECT 1 FROM user_roles WHERE user_id=$1 AND role_id=$3)`, user.ID, appRole.ID, builtIn).Scan(&appAssigned, &systemAssigned))
+				require.True(t, appAssigned)
+				require.False(t, systemAssigned)
+				code.CodeHash = uuid.NewString()
+			}
+
 			require.NoError(t, codes.Create(WithFederatedCode(ctx, provenance), code))
 			redeemer := NewAuthCodeRepository(second)
 			consumed, err := redeemer.Consume(ctx, code.CodeHash)
@@ -139,7 +179,7 @@ func TestNationalBrokerSharedAuthority(t *testing.T) {
 			require.NoError(t, err)
 			id.VerifiedAttributeDigest = nil
 			require.NoError(t, id.DigestSubject(key[:], org, p.ID, "first-seen-jit"))
-			_, err = a.ProvisionBrokerBinding(ctx, p, id, "BROKER-FIXTURE@example.test")
+			_, err = a.ProvisionBrokerBinding(ctx, p, id, strings.ToUpper(user.Email))
 			require.ErrorIs(t, err, ErrFederationAuthority)
 			type result struct {
 				binding FederatedBinding

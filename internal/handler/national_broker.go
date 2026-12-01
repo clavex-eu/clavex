@@ -57,15 +57,19 @@ func (h *OIDCHandler) fenceLegacyBrokerCallback(ctx context.Context, registratio
 
 func (h *OIDCHandler) brokerCallbackURL(slug string, p *models.IdentityProvider) (string, error) {
 	base, ok := brokerHTTPS(h.accountIssuerBase())
-	if !ok || base.RawQuery != "" || base.Path != "" || !brokerScheme(p.ProviderType) {
+	if !ok || base.RawQuery != "" || base.Path != "" || !brokerIdentityScheme(p.ProviderType) {
 		return "", errNationalBrokerProof
 	}
-	return base.String() + "/" + url.PathEscape(slug) + "/" + p.ProviderType + "/" + p.ID.String() + "/callback", nil
+	route := p.ProviderType
+	if enterpriseBrokerScheme(route) {
+		route = "idp"
+	}
+	return base.String() + "/" + url.PathEscape(slug) + "/" + route + "/" + p.ID.String() + "/callback", nil
 }
 
 func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.IdentityProvider, slug, login, challenge string,
 	p *repository.FederationProvider, policy repository.NationalBrokerPolicy) error {
-	if !p.Enabled || p.Tombstoned || !registration.IsActive || !h.validDigestKey(p) || !brokerAssuranceCompatible(registration, policy) {
+	if !p.Enabled || p.Tombstoned || !registration.IsActive || !h.validDigestKey(p) || !brokerAssuranceCompatible(registration, policy) || !brokerTrustCompatible(registration, policy) {
 		return echo.ErrForbidden
 	}
 	redirect, err := h.brokerCallbackURL(slug, registration)
@@ -80,17 +84,30 @@ func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.
 	if !ok || dest.RawQuery != "" {
 		return echo.ErrServiceUnavailable
 	}
-	if _, err := brokerSigningKey(policy); err != nil {
-		return echo.ErrServiceUnavailable
-	}
+	_, oauthOnly := oauthAccounts[registration.ProviderType]
 	cs := strings.Fields(registration.Scopes)
-	if !slices.Contains(cs, "openid") {
-		return echo.ErrServiceUnavailable
+	if !oauthOnly {
+		if _, err := brokerSigningKey(policy); err != nil || registration.ProviderType != "apple" && !slices.Contains(cs, "openid") {
+			return echo.ErrServiceUnavailable
+		}
 	}
+
 	state, nonce, verifier, marker := rand.Text(), rand.Text(), rand.Text()+rand.Text(), rand.Text()
 	codeChallenge := sha256.Sum256([]byte(verifier))
 	query := url.Values{"response_type": {"code"}, "response_mode": {"query"}, "client_id": {registration.ClientID}, "redirect_uri": {redirect},
 		"state": {state}, "nonce": {nonce}, "scope": {strings.Join(cs, " ")}, "code_challenge": {base64.RawURLEncoding.EncodeToString(codeChallenge[:])}, "code_challenge_method": {"S256"}}
+	if oauthOnly {
+		query.Del("nonce")
+		query.Del("response_mode")
+	}
+
+	if registration.ProviderType == "apple" {
+		query.Set("response_mode", "form_post")
+	}
+	if registration.ProviderType == "notion" {
+		query.Set("owner", "user")
+	}
+
 	if policy.RequiredACR != "" {
 		query.Set("acr_values", policy.RequiredACR)
 	}
@@ -100,8 +117,10 @@ func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.
 		StartedAt: time.Now(), BrowserDigest: hash[:], RedirectURI: redirect}
 	ctx := c.Request().Context()
 	if challenge != "" {
-		query.Set("max_age", "0")
-		query.Set("prompt", "login")
+		if !oauthOnly && registration.ProviderType != "apple" {
+			query.Set("max_age", "0")
+			query.Set("prompt", "login")
+		}
 		stored.EnrollmentID, err = h.federationDB().StartEnrollment(ctx, p, state, challenge, h.browserLinkProof(c, p.OrgID))
 		if err != nil {
 			return swedenDBErr(err)
@@ -110,7 +129,7 @@ func (h *OIDCHandler) launchNationalBroker(c echo.Context, registration *models.
 	if err := h.store.SaveIDPState(ctx, state, stored); err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	setSPIDSessionCookie(c, "__Host-clavex-national-broker-"+state, marker, 600, http.SameSiteLaxMode)
+	setSPIDSessionCookie(c, "__Host-clavex-national-broker-"+state, marker, 600, brokerCookieMode(registration.ProviderType))
 	c.Response().Header().Set("Cache-Control", "no-store")
 	c.Response().Header().Set("Referrer-Policy", "no-referrer")
 	dest.RawQuery = query.Encode()
@@ -124,11 +143,16 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	if p == nil || !p.Enabled || !brokerAssuranceCompatible(registration, policy) || p.ID != data.ManagedProviderID || p.SecurityEpoch != data.Epoch || !h.validDigestKey(p) ||
+	if p == nil || !p.Enabled || !brokerAssuranceCompatible(registration, policy) || !brokerTrustCompatible(registration, policy) || p.ID != data.ManagedProviderID || p.SecurityEpoch != data.Epoch || !h.validDigestKey(p) ||
 		registration.OrgID != data.OrgID || !registration.UpdatedAt.Equal(data.RegistrationAt) {
 		return echo.ErrForbidden
 	}
 	query := c.QueryParams()
+	if scheme == "apple" && c.Request().Method == http.MethodPost {
+		query = c.Request().PostForm
+	} else if c.Request().Method != http.MethodGet {
+		return echo.ErrBadRequest
+	}
 	if len(query["state"]) != 1 || len(query["code"]) != 1 {
 		return echo.ErrBadRequest
 	}
@@ -140,7 +164,7 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	if err != nil {
 		return echo.ErrForbidden
 	}
-	setSPIDSessionCookie(c, "__Host-clavex-national-broker-"+state, "", -1, http.SameSiteLaxMode)
+	setSPIDSessionCookie(c, "__Host-clavex-national-broker-"+state, "", -1, brokerCookieMode(scheme))
 	hash := sha256.Sum256([]byte(cookie.Value))
 	if subtle.ConstantTimeCompare(hash[:], data.BrowserDigest) != 1 {
 		return echo.ErrForbidden
@@ -160,14 +184,36 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	claims, profile, err := verifiedNationalBrokerResponse(ctx, upstreamHTTPClient, registration, policy, code, secret,
-		redirect, data.CodeVerifier, data.Nonce, data.StartedAt, data.EnrollmentID != uuid.Nil)
-	if err != nil {
+	if scheme == "apple" {
+		team, keyID, key, err := registrations.AppleBrokerMaterial(ctx, registration)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		secret, err = generateAppleClientSecret(registration.ClientID, team, keyID, key)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+	}
+
+	protocol, format := "oidc", "sub"
+	var claims nationalBrokerClaims
+	var profile map[string]any
+	if account, ok := oauthAccounts[scheme]; ok {
+		protocol, format = "oauth2", "account_id"
+		claims, profile, err = authenticateOAuthAccount(ctx, upstreamHTTPClient, registration, account, code, secret, redirect, data.CodeVerifier)
+	} else {
+		claims, profile, err = verifiedNationalBrokerResponse(ctx, upstreamHTTPClient, registration, policy, code, secret,
+			redirect, data.CodeVerifier, data.Nonce, data.StartedAt, data.EnrollmentID != uuid.Nil && scheme != "apple")
+	}
+	if err != nil || !brokerTenantClaimMatches(scheme, policy.Issuer, claims.TenantID) {
 		return echo.ErrUnauthorized
 	}
 	proof := &models.BrokerCodeAuthority{RegistrationID: registration.ID, Scheme: scheme, SettingsAt: registration.UpdatedAt,
 		Issuer: claims.Issuer, Audience: registration.ClientID}
-	identity := repository.VerifiedFederatedIdentity{Issuer: claims.Issuer, Protocol: "oidc", Format: "sub", Scope: registration.ClientID,
+	if protocol != "oidc" {
+		proof.Protocol = protocol
+	}
+	identity := repository.VerifiedFederatedIdentity{Issuer: claims.Issuer, Protocol: protocol, Format: format, Scope: registration.ClientID,
 		Assurance: claims.ACR, BrokerTrust: proof}
 	if claims.AuthenticatedAt != nil {
 		identity.AuthenticatedAt = claims.AuthenticatedAt.Time
@@ -227,17 +273,37 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	switch {
 	case provision:
 		legacyAlias, _, _ := brokerLegacyProfile(scheme, profile)
+		if enterpriseBrokerScheme(scheme) {
+			legacyAlias = brokerProfileEmail(registration, profile)
+			if legacyAlias == "" && registration.ProviderType == "apple" {
+				legacyAlias = brokerProfileEmail(registration, claims.Signed)
+			}
+		}
 		binding, err = h.federationDB().ProvisionBrokerBinding(ctx, p, identity, legacyAlias)
 		if err != nil {
 			return swedenDBErr(err)
 		}
 		user, auth.BindingID = binding.UserID, binding.ID
 	case binding.ID == uuid.Nil:
-		user, err = h.brokerCompatibilityUser(ctx, p, registration, profile)
+		if enterpriseBrokerScheme(scheme) {
+			user, err = h.enterpriseCompatibilityUser(ctx, p, registration, profile, claims)
+			if err != nil {
+				if errors.Is(err, repository.ErrFederationAuthority) {
+					return echo.ErrForbidden
+				}
+				return echo.ErrServiceUnavailable
+			}
+		} else {
+			user, err = h.brokerCompatibilityUser(ctx, p, registration, profile)
+		}
 		if err != nil {
 			return err
 		}
 	}
+	if enterpriseBrokerScheme(scheme) && policy.MapRoles && protocol == "oidc" && binding.ID != uuid.Nil && !provision {
+		auth.Broker.RoleNames = brokerMappedRoles(registration, claims.Signed)
+	}
+
 	if scheme == "cie" {
 		login.LastCIEProviderID = registration.ID.String()
 	}
@@ -291,4 +357,11 @@ func (h *OIDCHandler) brokerCompatibilityUser(ctx context.Context, p *repository
 		return uuid.Nil, echo.ErrServiceUnavailable
 	}
 	return user.ID, nil
+}
+
+func brokerCookieMode(scheme string) http.SameSite {
+	if scheme == "apple" {
+		return http.SameSiteNoneMode
+	}
+	return http.SameSiteLaxMode
 }

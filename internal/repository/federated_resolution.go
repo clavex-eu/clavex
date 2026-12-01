@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
@@ -28,6 +29,7 @@ func (p FederatedIdentityPolicy) Valid() bool {
 // Durable resolution uses the scoped, keyed digest. The raw subject is never
 // carried into enrollment evidence or persisted by this repository.
 type VerifiedFederatedIdentity struct {
+	EnterpriseSAMLTrust     *models.EnterpriseSAMLTrust `json:",omitempty"`
 	Issuer                  string
 	Protocol                string
 	Format                  string
@@ -123,7 +125,7 @@ func (r *FederatedIdentityRepository) ProvisionBinding(ctx context.Context, p *F
 }
 
 func (r *FederatedIdentityRepository) ProvisionBrokerBinding(ctx context.Context, p *FederationProvider, identity VerifiedFederatedIdentity, legacyAlias string) (FederatedBinding, error) {
-	if identity.BrokerTrust == nil || identity.Protocol != "oidc" || legacyAlias == "" {
+	if identity.BrokerTrust == nil || identity.Protocol != identity.BrokerTrust.IdentityProtocol() || legacyAlias == "" {
 		return FederatedBinding{}, ErrFederationAuthority
 	}
 	return r.provisionBinding(ctx, p, identity, legacyAlias)
@@ -160,6 +162,12 @@ func (r *FederatedIdentityRepository) provisionBinding(ctx context.Context, p *F
 		if !allowed {
 			return ErrFederationAuthority
 		}
+		if strings.HasPrefix(p.Selector, EnterpriseSAMLPrefix) {
+			if err := lockEnterpriseSAMLEvidence(ctx, tx, p, identity); err != nil {
+				return err
+			}
+		}
+
 		var err error
 		bind, err = r.binding(ctx, p, identity)
 		if !errors.Is(err, pgx.ErrNoRows) {

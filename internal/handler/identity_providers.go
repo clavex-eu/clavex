@@ -12,11 +12,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/audit"
 	"github.com/clavex-eu/clavex/internal/connectorregistry"
+	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/safehttp"
@@ -51,8 +53,8 @@ func (h *IDPHandler) WithFederatedIdentity(identities *OIDCHandler) {
 	h.identities = identities
 }
 
-func (h *IDPHandler) checkNationalBroker(c echo.Context, p *models.IdentityProvider) error {
-	if h.identities == nil || !brokerScheme(p.ProviderType) {
+func (h *IDPHandler) checkBrokerAuthority(c echo.Context, p *models.IdentityProvider) error {
+	if h.identities == nil || !brokerIdentityScheme(p.ProviderType) {
 		return nil
 	}
 	return h.identities.fenceLegacyBrokerCallback(c.Request().Context(), p)
@@ -230,6 +232,9 @@ func (h *IDPHandler) List(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	for _, provider := range providers {
+		provider.LifecycleSupported = enterpriseBrokerScheme(provider.ProviderType)
+	}
 	return c.JSON(http.StatusOK, providers)
 }
 
@@ -274,6 +279,16 @@ func (h *IDPHandler) Update(c echo.Context) error {
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
 	}
+	if h.identities != nil && enterpriseBrokerScheme(req.ProviderType) {
+		_, policy, err := h.identities.federationDB().BrokerProvider(c.Request().Context(), orgID, id, req.ProviderType)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if policy.MapRoles && !slices.Contains(middleware.EffectivePermissions(middleware.GetClaims(c)), middleware.PermRolesWrite) {
+			return echo.ErrForbidden
+		}
+	}
+
 	if req.RoleClaimMappings == nil {
 		req.RoleClaimMappings = map[string]string{}
 	}
@@ -374,8 +389,16 @@ func (h *IDPHandler) StartSSO(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "identity provider not found or inactive")
 	}
 
-	if err := h.checkNationalBroker(c, provider); err != nil {
-		return err
+	if h.identities != nil && enterpriseBrokerScheme(provider.ProviderType) {
+		if handled, err := h.identities.managedBrokerStart(c, provider, loginSess); handled {
+			return err
+		}
+	}
+
+	if brokerScheme(provider.ProviderType) {
+		if err := h.checkBrokerAuthority(c, provider); err != nil {
+			return err
+		}
 	}
 
 	b := make([]byte, 24)
@@ -413,6 +436,14 @@ func (h *IDPHandler) CallbackSSO(c echo.Context) error {
 	idStr := c.Param("id")
 	state := c.QueryParam("state")
 	code := c.QueryParam("code")
+	if c.Request().Method == http.MethodPost {
+		request := c.Request()
+		request.Body = http.MaxBytesReader(c.Response().Writer, request.Body, 8192)
+		if request.URL.RawQuery != "" || request.ParseForm() != nil {
+			return echo.ErrBadRequest
+		}
+		state, code = request.PostForm.Get("state"), request.PostForm.Get("code")
+	}
 
 	if state == "" || code == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "missing state or code")
@@ -424,6 +455,21 @@ func (h *IDPHandler) CallbackSSO(c echo.Context) error {
 	}
 	if stateData.ProviderID != idStr {
 		return echo.NewHTTPError(http.StatusBadRequest, "state mismatch")
+	}
+
+	if c.Request().Method == http.MethodPost && stateData.ManagedProviderID == uuid.Nil {
+		return echo.ErrForbidden
+	}
+	if stateData.ManagedProviderID != uuid.Nil {
+		registrationID, err := uuid.Parse(idStr)
+		if err != nil || h.identities == nil || stateData.OrgSlug != c.Param("org_slug") {
+			return echo.ErrForbidden
+		}
+		registration, err := h.repo.GetForOrg(ctx, registrationID, stateData.OrgID)
+		if err != nil || !enterpriseBrokerScheme(registration.ProviderType) {
+			return echo.ErrForbidden
+		}
+		return h.identities.managedBrokerCallback(c, h.repo, registration.ProviderType, state, code, stateData, registration)
 	}
 
 	loginSess, err := h.store.GetLoginSession(ctx, stateData.LoginSessionID)
@@ -440,13 +486,10 @@ func (h *IDPHandler) CallbackSSO(c echo.Context) error {
 	// otherwise an attacker-controlled IdP from another tenant could assert an
 	// arbitrary identity into this org (account takeover).
 	provider, err := h.repo.GetForOrg(ctx, providerID, orgID)
-	if err != nil {
+	if err != nil || !provider.IsActive || stateData.OrgSlug != c.Param("org_slug") || loginSess.OrgSlug != stateData.OrgSlug {
 		return echo.ErrNotFound
 	}
-	if stateData.ManagedProviderID != uuid.Nil {
-		return echo.ErrForbidden
-	}
-	if err := h.checkNationalBroker(c, provider); err != nil {
+	if err := h.checkBrokerAuthority(c, provider); err != nil {
 		return err
 	}
 
@@ -516,6 +559,10 @@ func (h *IDPHandler) CallbackSSO(c echo.Context) error {
 		}
 	}
 
+	if enterpriseBrokerScheme(provider.ProviderType) && loginSess.ResponseType == "code" {
+		loginSess.LegacyUpstreamAuthority = &models.BrokerCodeAuthority{RegistrationID: provider.ID, Scheme: provider.ProviderType,
+			SettingsAt: provider.UpdatedAt, Audience: provider.ClientID, Legacy: true}
+	}
 	loginSess.UserID = user.ID.String()
 	loginSess.MFAPending = false
 	if err := h.store.SaveLoginSession(ctx, loginSess, 5*time.Minute); err != nil {
@@ -674,6 +721,10 @@ func fetchUpstreamUserInfo(ctx context.Context, p *models.IdentityProvider, acce
 // fetchGitHubPrimaryEmail calls the GitHub /user/emails API and returns the
 // primary verified email address, or empty string on any error.
 func fetchGitHubPrimaryEmail(ctx context.Context, accessToken string) string {
+	return fetchVerifiedGitHubEmail(ctx, upstreamHTTPClient, accessToken)
+}
+
+func fetchVerifiedGitHubEmail(ctx context.Context, client *http.Client, accessToken string) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/user/emails", nil)
 	if err != nil {
 		return ""
@@ -681,19 +732,12 @@ func fetchGitHubPrimaryEmail(ctx context.Context, accessToken string) string {
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return ""
-	}
-	defer resp.Body.Close()
-
 	var emails []struct {
 		Email    string `json:"email"`
 		Primary  bool   `json:"primary"`
 		Verified bool   `json:"verified"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&emails); err != nil {
+	if readNationalBrokerResponse(client, req, &emails) != nil {
 		return ""
 	}
 	for _, e := range emails {
@@ -739,7 +783,7 @@ func applyRoleClaimMappings(
 			continue
 		}
 		role, err := users.GetRoleByName(ctx, orgID, localRoleName)
-		if err != nil {
+		if err != nil || role == nil {
 			// Role doesn't exist in this org — skip.
 			continue
 		}

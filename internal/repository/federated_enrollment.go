@@ -161,8 +161,12 @@ func (r *FederatedIdentityRepository) DecideEnrollment(ctx context.Context, p *F
 					return ErrFederationAuthority
 				}
 			}
-			if p.UpstreamRegistrationID != uuid.Nil {
-				if identity.BrokerTrust == nil || identity.Protocol != "oidc" ||
+			if strings.HasPrefix(p.Selector, EnterpriseSAMLPrefix) {
+				if err := lockEnterpriseSAMLEvidence(ctx, tx, p, identity); err != nil {
+					return err
+				}
+			} else if p.UpstreamRegistrationID != uuid.Nil {
+				if identity.BrokerTrust == nil || identity.Protocol != identity.BrokerTrust.IdentityProtocol() ||
 					identity.BrokerTrust.RegistrationID != p.UpstreamRegistrationID || identity.BrokerTrust.Issuer != identity.Issuer ||
 					identity.BrokerTrust.Audience != identity.Scope {
 					return ErrFederationAuthority
@@ -251,8 +255,8 @@ type FederationLinkOption struct {
 func (r *FederatedIdentityRepository) SelfServiceSchemes(ctx context.Context, org uuid.UUID) ([]FederationLinkOption, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	rows, err := r.pool.Query(ctx, `SELECT CASE WHEN i.id IS NOT NULL THEN i.provider_type||':'||i.id::text ELSE split_part(p.selector,':',1) END,
-        COALESCE(i.name,CASE split_part(p.selector,':',1)
+	rows, err := r.pool.Query(ctx, `SELECT CASE WHEN p.selector LIKE 'enterprise-saml:%' THEN 'enterprise-saml:'||p.id::text WHEN i.id IS NOT NULL THEN i.provider_type||':'||i.id::text ELSE split_part(p.selector,':',1) END,
+        COALESCE(i.name,p.configuration->>'name',CASE split_part(p.selector,':',1)
             WHEN 'spid' THEN 'SPID' WHEN 'eidas' THEN 'eIDAS'
             WHEN 'bundid-saml' THEN 'BundID' ELSE 'Sweden Connect' END)
 		FROM federation_providers p LEFT JOIN identity_providers i ON i.org_id=p.org_id AND i.id=p.upstream_registration_id
@@ -263,7 +267,8 @@ func (r *FederatedIdentityRepository) SelfServiceSchemes(ctx context.Context, or
 		   OR (p.selector='spid:'||$1::uuid::text AND EXISTS(SELECT 1 FROM spid_configs WHERE org_id=$1 AND is_active))
 		   OR (p.selector='eidas:'||$1::uuid::text AND EXISTS(SELECT 1 FROM eidas_configs WHERE org_id=$1 AND is_active))
  OR (p.selector='bundid-saml:'||$1::uuid::text AND EXISTS(SELECT 1 FROM bundid_saml_configs WHERE org_id=$1 AND is_active))
-           OR (i.is_active AND i.provider_type IN ('cie','bundid') AND i.provider_type=split_part(p.selector,':',1)))
+           OR (i.is_active AND i.provider_type=p.upstream_scheme)
+           OR (p.selector LIKE 'enterprise-saml:%' AND p.metadata_valid_until>statement_timestamp()))
 		ORDER BY p.selector`, org)
 	if err != nil {
 		return nil, err

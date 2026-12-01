@@ -9,11 +9,13 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type NationalBrokerPolicy struct {
 	Policy                    FederatedIdentityPolicy `json:"policy"`
 	VerifiedAttributeMatching bool                    `json:"verified_attribute_matching"`
+	MapRoles                  bool                    `json:"map_roles,omitempty"`
 	SelfService               bool                    `json:"self_service_linking"`
 	Issuer                    string                  `json:"issuer"`
 	PublicKeyPEM              string                  `json:"public_key_pem"`
@@ -46,7 +48,7 @@ func (r *FederatedIdentityRepository) BrokerProvider(ctx context.Context, org, r
 }
 
 func (r *FederatedIdentityRepository) ConfigureBrokerProvider(ctx context.Context, org, registration, actor uuid.UUID, scheme string, revision int64, cfg NationalBrokerPolicy, keyCheck []byte) error {
-	if (scheme != "cie" && scheme != "bundid") || (cfg.Policy != FederationCompatibility && !cfg.Policy.Valid()) {
+	if cfg.Policy != FederationCompatibility && !cfg.Policy.Valid() {
 		return ErrFederationAuthority
 	}
 	raw, err := json.Marshal(cfg)
@@ -58,6 +60,11 @@ func (r *FederatedIdentityRepository) ConfigureBrokerProvider(ctx context.Contex
 		var id uuid.UUID
 		var err error
 		if revision == 0 {
+			// Serialize first adoption with issuance based on a legacy callback.
+			if err := tx.QueryRow(ctx, `SELECT id FROM identity_providers
+				WHERE org_id=$1 AND id=$2 AND provider_type=$3 FOR UPDATE`, org, registration, scheme).Scan(&id); err != nil {
+				return err
+			}
 			err = tx.QueryRow(ctx, `INSERT INTO federation_providers(org_id,selector,enabled,configuration,idp_signers,digest_key_check,upstream_registration_id)
 			SELECT $1,$4,true,$2,ARRAY['pinned_oidc_public_key'],$3,id FROM identity_providers
 			WHERE org_id=$1 AND id=$5 AND provider_type=$6
@@ -81,7 +88,7 @@ func lockBrokerProvider(ctx context.Context, tx pgx.Tx, org, provider, registrat
 		JOIN identity_providers i ON i.org_id=p.org_id AND i.id=p.upstream_registration_id
 		WHERE p.id=$1 AND p.org_id=$2 AND i.id=$3 AND p.security_epoch=$4
 		 AND p.enabled AND NOT p.tombstoned AND i.is_active
-		 AND i.provider_type IN ('cie','bundid') AND p.selector=i.provider_type||':'||p.org_id::text||':'||i.id::text
+		 AND p.selector=i.provider_type||':'||p.org_id::text||':'||i.id::text
 		FOR UPDATE OF p FOR SHARE OF i`, provider, org, registration, epoch).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrFederationAuthority
@@ -102,6 +109,9 @@ func lockBrokerTrust(ctx context.Context, tx pgx.Tx, org, provider uuid.UUID, pr
 }
 
 func lockBrokerIssuance(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, client string, p FederatedCodeProvenance) error {
+	if p.Broker.Legacy {
+		return lockLegacyBrokerIssuance(ctx, tx, org, user, p.Broker)
+	}
 	if err := lockBrokerProvider(ctx, tx, org, p.ProviderID, p.Broker.RegistrationID, p.SecurityEpoch); err != nil {
 		return err
 	}
@@ -115,7 +125,7 @@ func lockBrokerIssuance(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, cli
 		AND (cardinality(c.enabled_login_providers)=0 OR $5=ANY(c.enabled_login_providers))
 		FROM users u JOIN organizations o ON o.id=u.org_id
 		JOIN oidc_clients c ON c.org_id=u.org_id AND c.client_id=$3 AND c.created_at=$4
-		WHERE u.org_id=$1 AND u.id=$2`, org, user, client, p.ClientCreatedAt, p.Broker.Scheme).Scan(&allowed)
+		WHERE u.org_id=$1 AND u.id=$2 FOR SHARE OF u,o,c`, org, user, client, p.ClientCreatedAt, p.Broker.Scheme).Scan(&allowed)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !allowed {
 		return ErrFederationAuthority
 	}
@@ -127,12 +137,58 @@ func lockBrokerIssuance(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, cli
 			SELECT 1 FROM federated_identity_bindings WHERE org_id=$1 AND provider_id=$2 AND user_id=$3)
 			FROM federation_providers p WHERE p.org_id=$1 AND p.id=$2`, org, p.ProviderID, user).Scan(&allowed)
 	} else {
-		err = tx.QueryRow(ctx, `SELECT revoked_at IS NULL AND issuer=$5 AND sp_scope=$6 AND protocol='oidc'
+		err = tx.QueryRow(ctx, `SELECT revoked_at IS NULL AND issuer=$5 AND sp_scope=$6 AND protocol=$7
 			FROM federated_identity_bindings WHERE org_id=$1 AND provider_id=$2 AND id=$3 AND user_id=$4
-			FOR UPDATE`, org, p.ProviderID, p.BindingID, user, p.Broker.Issuer, p.Broker.Audience).Scan(&allowed)
+			FOR UPDATE`, org, p.ProviderID, p.BindingID, user, p.Broker.Issuer, p.Broker.Audience, p.Broker.IdentityProtocol()).Scan(&allowed)
 	}
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !allowed {
 		return ErrFederationAuthority
 	}
 	return err
+}
+
+func lockLegacyBrokerIssuance(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, proof *models.BrokerCodeAuthority) error {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT i.id FROM identity_providers i
+		JOIN users u ON u.org_id=i.org_id AND u.id=$3 JOIN organizations o ON o.id=i.org_id
+		WHERE i.org_id=$1 AND i.id=$2 AND i.is_active AND u.is_active AND o.is_active
+		AND i.updated_at=$4 AND i.provider_type=$5 AND i.client_id=$6
+		FOR SHARE OF i,u,o`, org, proof.RegistrationID, user, proof.SettingsAt, proof.Scheme, proof.Audience).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrFederationAuthority
+	}
+	if err != nil {
+		return err
+	}
+	var configured bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM federation_providers WHERE org_id=$1 AND upstream_registration_id=$2)`, org, id).Scan(&configured)
+	if err == nil && configured {
+		return ErrFederationAuthority
+	}
+	return err
+}
+
+func applyBrokerRoleGrants(ctx context.Context, pool *pgxpool.Pool, tx pgx.Tx, code CreateAuthCodeParams, proof FederatedCodeProvenance, names []string) error {
+	if proof.BindingID == uuid.Nil || proof.Broker.IdentityProtocol() != "oidc" || len(names) > 32 {
+		return ErrFederationAuthority
+	}
+	rows, err := tx.Query(ctx, `SELECT r.id FROM roles r JOIN federation_providers p ON p.org_id=r.org_id
+		WHERE r.org_id=$1 AND p.id=$2 AND p.configuration @> '{"map_roles":true}'
+		AND NOT r.is_system AND r.name=ANY($3)
+		AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=$4 AND ur.role_id=r.id)
+		ORDER BY r.id FOR SHARE OF r`, code.OrgID, proof.ProviderID, names, code.UserID)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	users := NewUserRepository(pool)
+	for _, role := range ids {
+		if err := users.assignRole(ctx, tx, code.UserID, role); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -163,6 +163,7 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
+	LegacyUpstreamAuthority *models.BrokerCodeAuthority     `json:"legacy_upstream_authority,omitempty"`
 	NationalSAMLAuthority   *models.FederatedCodeProvenance `json:"national_saml_authority,omitempty"`
 	NationalSAMLResumeProof []byte                          `json:"national_saml_resume_proof,omitempty"`
 	SPIDResumeProof         []byte                          `json:"spid_resume_proof,omitempty"`

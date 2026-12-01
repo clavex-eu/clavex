@@ -522,6 +522,7 @@ type IdentityProvider struct {
 	CreatedAt       time.Time `db:"created_at"          json:"created_at"`
 	UpdatedAt       time.Time `db:"updated_at"          json:"updated_at"`
 	ManagedMarker
+	LifecycleSupported bool `json:"lifecycle_supported,omitempty"`
 }
 
 // ClientScope is a reusable, org-level scope definition assignable to OIDC clients.

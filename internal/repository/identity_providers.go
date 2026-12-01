@@ -133,6 +133,16 @@ func (r *IDPRepository) NationalBrokerSecret(ctx context.Context, org, id uuid.U
 	return secret, err
 }
 
+func (r *IDPRepository) AppleBrokerMaterial(ctx context.Context, registration *models.IdentityProvider) (string, string, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var team, keyID, key string
+	err := r.pool.QueryRow(ctx, `SELECT apple_team_id,apple_key_id,apple_private_key FROM identity_providers
+		WHERE org_id=$1 AND id=$2 AND updated_at=$3 AND provider_type='apple' AND is_active`,
+		registration.OrgID, registration.ID, registration.UpdatedAt).Scan(&team, &keyID, &key)
+	return team, keyID, key, err
+}
+
 // UpdateParams holds all fields for an identity provider update.
 type UpdateIDPParams struct {
 	ID                uuid.UUID

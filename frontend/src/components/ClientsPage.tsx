@@ -606,6 +606,7 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
                   { value: 'franceconnect', label: '🇫🇷 FranceConnect' },
                   { value: 'itsme',         label: '🇧🇪 itsme' },
                   { value: 'bundid',        label: '🇩🇪 BundID' },
+                  { value: 'enterprise-saml', label: 'Enterprise SAML' },
                   { value: 'bundidsaml',    label: '🇩🇪 BundID SAML' },
                   { value: 'digid',         label: '🇳🇱 DigiD' },
                   { value: 'clave',         label: '🇪🇸 Cl@ve' },

@@ -29,8 +29,10 @@ const brokerDocumentLimit = 64 << 10
 
 type nationalBrokerClaims struct {
 	jwt.RegisteredClaims
+	Signed          map[string]any   `json:"-"`
 	Nonce           string           `json:"nonce"`
 	AuthorizedParty string           `json:"azp"`
+	TenantID        string           `json:"tid"`
 	FiscalNumber    string           `json:"fiscal_number"`
 	ACR             string           `json:"acr"`
 	AuthenticatedAt *jwt.NumericDate `json:"auth_time"`
@@ -74,38 +76,59 @@ func brokerJSON(raw []byte, out any) error {
 		return errNationalBrokerProof
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
-	begin, err := d.Token()
-	if err != nil || begin != json.Delim('{') {
+	open, err := d.Token()
+	if err != nil || (open != json.Delim('{') && open != json.Delim('[')) || !readBrokerJSONValue(d, open, 0) {
 		return errNationalBrokerProof
 	}
-	properties := make(map[string]struct{})
-	for d.More() {
-		token, err := d.Token()
-		if err != nil {
-			return errNationalBrokerProof
-		}
-		name, ok := token.(string)
-		if !ok {
-			return errNationalBrokerProof
-		}
-		// encoding/json matches names case-insensitively on structs.
-		name = strings.ToLower(name)
-		if _, exists := properties[name]; exists {
-			return errNationalBrokerProof
-		}
-		properties[name] = struct{}{}
-		var value json.RawMessage
-		if err := d.Decode(&value); err != nil {
-			return errNationalBrokerProof
-		}
-	}
-	if _, err := d.Token(); err != nil {
-		return errNationalBrokerProof
-	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(out); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return errNationalBrokerProof
 	}
 	return nil
+}
+
+// Reject ambiguous names in nested account and claim objects as well as at
+// the document root. encoding/json matches struct field names case-insensitively.
+func readBrokerJSONValue(d *json.Decoder, token json.Token, depth int) bool {
+	if depth > 32 {
+		return false
+	}
+	delimiter, ok := token.(json.Delim)
+	if !ok {
+		return true
+	}
+	switch delimiter {
+	case '{':
+		names := map[string]bool{}
+		for d.More() {
+			property, err := d.Token()
+			name, valid := property.(string)
+			if err != nil || !valid {
+				return false
+			}
+			name = strings.ToLower(name)
+			if names[name] {
+				return false
+			}
+			names[name] = true
+			value, err := d.Token()
+			if err != nil || !readBrokerJSONValue(d, value, depth+1) {
+				return false
+			}
+		}
+	case '[':
+		for d.More() {
+			value, err := d.Token()
+			if err != nil || !readBrokerJSONValue(d, value, depth+1) {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	_, err := d.Token()
+	return err == nil
 }
 
 func verifyNationalBrokerToken(raw, access, code, nonce, audience string, policy repository.NationalBrokerPolicy, now, started time.Time, enrollment bool) (nationalBrokerClaims, error) {
@@ -117,7 +140,7 @@ func verifyNationalBrokerToken(raw, access, code, nonce, audience string, policy
 	for _, segment := range compact[:2] {
 		part, err := base64.RawURLEncoding.Strict().DecodeString(segment)
 		var obj map[string]json.RawMessage
-		if err != nil || brokerJSON(part, &obj) != nil {
+		if err != nil || brokerJSON(part, &obj) != nil || obj == nil {
 			return claims, errNationalBrokerProof
 		}
 	}
@@ -145,6 +168,11 @@ func verifyNationalBrokerToken(raw, access, code, nonce, audience string, policy
 		!brokerTokenHash(claims.AccessTokenHash, access) || !brokerTokenHash(claims.CodeHash, code) {
 		return claims, errNationalBrokerProof
 	}
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(compact[1])
+	if err != nil || brokerJSON(payload, &claims.Signed) != nil {
+		return claims, errNationalBrokerProof
+	}
+
 	return claims, nil
 }
 
@@ -181,11 +209,13 @@ func verifiedNationalBrokerResponse(ctx context.Context, client *http.Client, re
 	code, secret, redirect, verifier, nonce string, started time.Time, enrollment bool) (nationalBrokerClaims, map[string]interface{}, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if _, ok := brokerHTTPS(registration.TokenURL); !ok || registration.UserinfoURL == nil {
+	if _, ok := brokerHTTPS(registration.TokenURL); !ok || registration.UserinfoURL == nil && registration.ProviderType != "apple" {
 		return nationalBrokerClaims{}, nil, errNationalBrokerProof
 	}
-	if _, ok := brokerHTTPS(*registration.UserinfoURL); !ok {
-		return nationalBrokerClaims{}, nil, errNationalBrokerProof
+	if registration.ProviderType != "apple" {
+		if _, ok := brokerHTTPS(*registration.UserinfoURL); !ok {
+			return nationalBrokerClaims{}, nil, errNationalBrokerProof
+		}
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {registration.ClientID},
 		"redirect_uri": {redirect}, "code_verifier": {verifier}}
@@ -210,6 +240,10 @@ func verifiedNationalBrokerResponse(ctx context.Context, client *http.Client, re
 	if err != nil {
 		return id, nil, err
 	}
+	if registration.ProviderType == "apple" {
+		return id, id.Signed, nil
+	}
+
 	req, err = http.NewRequestWithContext(ctx, http.MethodGet, *registration.UserinfoURL, nil)
 	if err != nil {
 		return id, nil, errNationalBrokerProof
@@ -217,8 +251,20 @@ func verifiedNationalBrokerResponse(ctx context.Context, client *http.Client, re
 	req.Header.Set("Authorization", "Bearer "+tokens.Access)
 	req.Header.Set("Accept", "application/json")
 	var profile map[string]interface{}
-	if err := readNationalBrokerResponse(client, req, &profile); err != nil || profile["sub"] != id.Subject {
+	if err := readNationalBrokerResponse(client, req, &profile); err != nil {
 		return id, nil, errNationalBrokerProof
+	}
+	subjectField := "sub"
+	if registration.ProviderType == "line" && *registration.UserinfoURL == "https://api.line.me/v2/profile" {
+		subjectField = "userId"
+	}
+	if profile[subjectField] != id.Subject {
+		return id, nil, errNationalBrokerProof
+	}
+	if _, exists := profile["email"]; !exists {
+		if email, ok := id.Signed["email"].(string); ok {
+			profile["email"] = email
+		}
 	}
 	return id, profile, nil
 }

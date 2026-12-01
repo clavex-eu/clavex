@@ -787,6 +787,12 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		tenant.GET("/eidas/sso", eidasH.StartSSO)
 		tenant.POST("/eidas/enrollment/start", eidasH.IdentityEnrollmentStart)
 		tenant.POST("/national-broker/:scheme/:id/enrollment/start", oidcH.BrokerIdentityEnrollmentStart)
+		tenant.GET("/enterprise-saml/:id/metadata", oidcH.EnterpriseSAMLMetadata)
+		tenant.GET("/enterprise-saml/:id/start", oidcH.EnterpriseSAMLStart)
+		tenant.POST("/enterprise-saml/:id/start", oidcH.EnterpriseSAMLStart)
+		tenant.POST("/enterprise-saml/:id/callback", oidcH.EnterpriseSAMLACS)
+
+		tenant.POST("/external-provider/:scheme/:id/enrollment/start", oidcH.BrokerIdentityEnrollmentStart)
 		tenant.POST("/eidas/callback", eidasH.CallbackSSO)
 
 		// ── Passkey (discoverable credential / conditional UI) ────────────────
@@ -1422,6 +1428,18 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		brokerLifecycle.POST("/enrollments/:id/decision", oidcH.BrokerIdentityDecide)
 		brokerLifecycle.POST("/bindings/:id/revoke", oidcH.BrokerIdentityRevoke)
 
+		enterpriseSAML := adminIDPs.Group("/enterprise-saml")
+		enterpriseSAML.GET("", oidcH.EnterpriseSAMLList)
+		enterpriseSAML.POST("", oidcH.EnterpriseSAMLChange)
+		enterpriseSAML.GET("/:provider_id", oidcH.EnterpriseSAMLConfig)
+		enterpriseSAML.PUT("/:provider_id", oidcH.EnterpriseSAMLChange)
+		enterpriseSAML.POST("/:provider_id/disable", oidcH.EnterpriseSAMLDisable)
+		enterpriseSAML.GET("/:provider_id/metadata", oidcH.EnterpriseSAMLAdminMetadata)
+		enterpriseSAML.GET("/:provider_id/enrollments", oidcH.EnterpriseSAMLEnrollmentStatus)
+		enterpriseSAML.POST("/:provider_id/enrollments", oidcH.EnterpriseSAMLEnroll)
+		enterpriseSAML.POST("/:provider_id/enrollments/:id/decision", oidcH.EnterpriseSAMLDecide)
+		enterpriseSAML.POST("/:provider_id/bindings/:id/revoke", oidcH.EnterpriseSAMLRevoke)
+
 		swedenAdmin := adminIDPs.Group("/sweden-connect")
 		swedenAdmin.GET("/config", oidcH.SwedenProvider)
 		swedenAdmin.PUT("/config", oidcH.SwedenChangeProvider)
@@ -2042,6 +2060,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	// Identity provider OAuth2 SSO flow (tenant-scoped, no admin JWT)
 	tenant.GET("/idp/:id", idpH.StartSSO)
 	tenant.GET("/idp/:id/callback", idpH.CallbackSSO)
+	tenant.POST("/idp/:id/callback", idpH.CallbackSSO)
 
 	// ── WS-Federation passive requestor endpoints (public, per-tenant) ────────
 	// Used by SharePoint, legacy Windows applications and other WS-Fed consumers.

@@ -37367,7 +37367,7 @@
     },
     "/api/v1/organizations/{org_id}/identity-providers/{registration_id}/lifecycle/config": {
       "get": {
-        "summary": "Read CIE or BundID OIDC lifecycle policy",
+        "summary": "Read the identity provider lifecycle and verification mode",
         "tags": [
           "Identity Providers"
         ],
@@ -37404,6 +37404,13 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "verification_mode": {
+                      "type": "string",
+                      "enum": [
+                        "oidc",
+                        "oauth2"
+                      ]
+                    },
                     "settings": {
                       "type": "object",
                       "properties": {
@@ -37436,6 +37443,9 @@
                           "type": "string",
                           "maxLength": 512
                         },
+                        "map_roles": {
+                          "type": "boolean"
+                        },
                         "self_service_linking": {
                           "type": "boolean"
                         },
@@ -37446,9 +37456,7 @@
                       },
                       "required": [
                         "policy",
-                        "issuer",
-                        "public_key_pem",
-                        "algorithm"
+                        "issuer"
                       ]
                     }
                   }
@@ -37471,7 +37479,7 @@
         }
       },
       "put": {
-        "summary": "Configure CIE or BundID OIDC lifecycle policy",
+        "summary": "Configure a registration-scoped OAuth or OIDC identity lifecycle",
         "tags": [
           "Identity Providers"
         ],
@@ -37508,6 +37516,13 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "verification_mode": {
+                      "type": "string",
+                      "enum": [
+                        "oidc",
+                        "oauth2"
+                      ]
+                    },
                     "settings": {
                       "type": "object",
                       "properties": {
@@ -37540,6 +37555,9 @@
                           "type": "string",
                           "maxLength": 512
                         },
+                        "map_roles": {
+                          "type": "boolean"
+                        },
                         "self_service_linking": {
                           "type": "boolean"
                         },
@@ -37550,9 +37568,7 @@
                       },
                       "required": [
                         "policy",
-                        "issuer",
-                        "public_key_pem",
-                        "algorithm"
+                        "issuer"
                       ]
                     }
                   }
@@ -37616,6 +37632,9 @@
                         "type": "string",
                         "maxLength": 512
                       },
+                      "map_roles": {
+                        "type": "boolean"
+                      },
                       "self_service_linking": {
                         "type": "boolean"
                       },
@@ -37626,9 +37645,7 @@
                     },
                     "required": [
                       "policy",
-                      "issuer",
-                      "public_key_pem",
-                      "algorithm"
+                      "issuer"
                     ]
                   }
                 },
@@ -37679,6 +37696,584 @@
           },
           "422": {
             "description": "Registered key and certificate cannot be imported"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml/{provider_id}/enrollments/{id}/decision": {
+      "post": {
+        "summary": "Approve or reject a SAML enrollment",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml/{provider_id}": {
+      "get": {
+        "summary": "Read enterprise SAML configuration",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update or refresh enterprise SAML configuration",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "settings": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "issuer": {
+                        "type": "string"
+                      },
+                      "metadata_url": {
+                        "type": "string"
+                      },
+                      "metadata_sha256": {
+                        "type": "string"
+                      },
+                      "signing_ref": {
+                        "type": "string"
+                      },
+                      "encryption_ref": {
+                        "type": "string"
+                      },
+                      "authn_context": {
+                        "type": "string"
+                      },
+                      "identity_policy": {
+                        "type": "string",
+                        "enum": [
+                          "binding-only",
+                          "jit"
+                        ]
+                      },
+                      "self_service_linking": {
+                        "type": "boolean"
+                      },
+                      "attribute_mappings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "issuer",
+                      "metadata_sha256",
+                      "signing_ref",
+                      "encryption_ref",
+                      "authn_context"
+                    ]
+                  },
+                  "metadata_xml": {
+                    "type": "string"
+                  },
+                  "require_encryption": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "client_id",
+                  "expected_revision",
+                  "settings"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml/{provider_id}/disable": {
+      "post": {
+        "summary": "Disable an enterprise SAML provider",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "expected_revision"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml/{provider_id}/enrollments": {
+      "get": {
+        "summary": "List SAML enrollment, bindings and audit",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an enterprise SAML enrollment",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml": {
+      "get": {
+        "summary": "List enterprise SAML providers",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a pinned enterprise SAML provider",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "settings": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "issuer": {
+                        "type": "string"
+                      },
+                      "metadata_url": {
+                        "type": "string"
+                      },
+                      "metadata_sha256": {
+                        "type": "string"
+                      },
+                      "signing_ref": {
+                        "type": "string"
+                      },
+                      "encryption_ref": {
+                        "type": "string"
+                      },
+                      "authn_context": {
+                        "type": "string"
+                      },
+                      "identity_policy": {
+                        "type": "string",
+                        "enum": [
+                          "binding-only",
+                          "jit"
+                        ]
+                      },
+                      "self_service_linking": {
+                        "type": "boolean"
+                      },
+                      "attribute_mappings": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "issuer",
+                      "metadata_sha256",
+                      "signing_ref",
+                      "encryption_ref",
+                      "authn_context"
+                    ]
+                  },
+                  "metadata_xml": {
+                    "type": "string"
+                  },
+                  "require_encryption": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "client_id",
+                  "expected_revision",
+                  "settings"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml/{provider_id}/metadata": {
+      "get": {
+        "summary": "Download enterprise SAML SP metadata",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/identity-providers/enterprise-saml/{provider_id}/bindings/{id}/revoke": {
+      "post": {
+        "summary": "Revoke a SAML binding",
+        "tags": [
+          "Identity Providers"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgID"
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation completed"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Provider or binding unavailable"
+          },
+          "409": {
+            "description": "Configuration revision or identity lifecycle conflict"
           }
         }
       }

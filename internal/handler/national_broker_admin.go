@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"github.com/clavex-eu/clavex/internal/middleware"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -15,7 +17,7 @@ import (
 
 func (h *OIDCHandler) brokerRegistration(ctx context.Context, org, id uuid.UUID, scheme string) (*models.IdentityProvider, error) {
 	registration, err := repository.NewIDPRepository(h.pool).GetForOrg(ctx, id, org)
-	if err != nil || registration == nil || !brokerScheme(registration.ProviderType) || (scheme != "" && registration.ProviderType != scheme) {
+	if err != nil || registration == nil || !brokerIdentityScheme(registration.ProviderType) || (scheme != "" && registration.ProviderType != scheme) {
 		return nil, echo.ErrNotFound
 	}
 	return registration, nil
@@ -42,10 +44,17 @@ func (h *OIDCHandler) BrokerIdentityPolicy(c echo.Context) error {
 	if err != nil {
 		return swedenDBErr(err)
 	}
-	if p == nil {
-		return c.JSON(http.StatusOK, map[string]any{"revision": 0, "settings": policy, "enabled": false})
+	mode := "oidc"
+	if account, ok := oauthAccounts[r.ProviderType]; ok {
+		mode = "oauth2"
+		if p == nil {
+			policy.Issuer = account.issuer
+		}
 	}
-	return c.JSON(http.StatusOK, map[string]any{"id": p.ID, "revision": p.Revision, "settings": policy, "enabled": p.Enabled})
+	if p == nil {
+		return c.JSON(http.StatusOK, map[string]any{"revision": 0, "settings": policy, "enabled": false, "verification_mode": mode})
+	}
+	return c.JSON(http.StatusOK, map[string]any{"id": p.ID, "revision": p.Revision, "settings": policy, "enabled": p.Enabled, "verification_mode": mode})
 }
 
 func (h *OIDCHandler) ChangeBrokerIdentityPolicy(c echo.Context) error {
@@ -65,25 +74,35 @@ func (h *OIDCHandler) ChangeBrokerIdentityPolicy(c echo.Context) error {
 		return err
 	}
 	policy := req.Settings
+	account, oauthOnly := oauthAccounts[r.ProviderType]
+	if policy.MapRoles && (oauthOnly || !enterpriseBrokerScheme(r.ProviderType) || !slices.Contains(middleware.EffectivePermissions(middleware.GetClaims(c)), middleware.PermRolesWrite)) {
+		return echo.ErrForbidden
+	}
+
+	if oauthOnly && policy.Issuer == "" {
+		policy.Issuer = account.issuer
+	}
 	if _, ok := brokerHTTPS(policy.Issuer); !ok || len(policy.Issuer) > 1024 ||
 		(policy.Policy != repository.FederationCompatibility && !policy.Policy.Valid()) ||
 		(policy.VerifiedAttributeMatching && r.ProviderType != "cie") ||
 		len(policy.RequiredACR) > 512 || strings.ContainsFunc(policy.RequiredACR, unicode.IsSpace) ||
-		len(policy.PublicKeyPEM) > 8192 || !brokerAssuranceCompatible(r, policy) {
+		len(policy.PublicKeyPEM) > 8192 || !brokerAssuranceCompatible(r, policy) || !brokerTrustCompatible(r, policy) {
 		return echo.ErrBadRequest
 	}
-	if _, err := brokerSigningKey(policy); err != nil {
+	if _, err := brokerSigningKey(policy); !oauthOnly && (err != nil || r.ProviderType != "apple" && !slices.Contains(strings.Fields(r.Scopes), "openid")) {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "a supported public signing key and algorithm are required")
 	}
 	auth, valid := brokerHTTPS(r.AuthorizationURL)
-	if !valid || auth.RawQuery != "" || r.UserinfoURL == nil {
+	if !valid || auth.RawQuery != "" || (r.UserinfoURL == nil && r.ProviderType != "apple" && r.ProviderType != "notion") {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "register HTTPS authorization, token and UserInfo endpoints")
 	}
 	if _, ok := brokerHTTPS(r.TokenURL); !ok {
 		return echo.ErrUnprocessableEntity
 	}
-	if _, ok := brokerHTTPS(*r.UserinfoURL); !ok {
-		return echo.ErrUnprocessableEntity
+	if r.UserinfoURL != nil {
+		if _, ok := brokerHTTPS(*r.UserinfoURL); !ok {
+			return echo.ErrUnprocessableEntity
+		}
 	}
 	key := h.federationDigestKey()
 	if len(key) == 0 {
@@ -153,7 +172,11 @@ func (h *OIDCHandler) BrokerIdentityRevoke(c echo.Context) error {
 }
 
 func brokerEnrollmentPath(slug, scheme string, id uuid.UUID) string {
-	return "/" + url.PathEscape(slug) + "/national-broker/" + scheme + "/" + id.String() + "/enrollment/start"
+	route := "/national-broker/"
+	if enterpriseBrokerScheme(scheme) {
+		route = "/external-provider/"
+	}
+	return "/" + url.PathEscape(slug) + route + scheme + "/" + id.String() + "/enrollment/start"
 }
 
 func (h *OIDCHandler) BrokerIdentityEnrollmentStart(c echo.Context) error {
@@ -164,7 +187,7 @@ func (h *OIDCHandler) BrokerIdentityEnrollmentStart(c echo.Context) error {
 	}
 	scheme := c.Param("scheme")
 	id, err := uuidParam(c, "id")
-	if err != nil || !brokerScheme(scheme) {
+	if err != nil || !brokerIdentityScheme(scheme) {
 		return echo.ErrNotFound
 	}
 	ctx := req.Context()

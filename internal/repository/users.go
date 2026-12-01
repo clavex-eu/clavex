@@ -492,7 +492,14 @@ func (r *UserRepository) AssignRole(ctx context.Context, userID, roleID uuid.UUI
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx, `
+	if err := r.assignRole(ctx, tx, userID, roleID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *UserRepository) assignRole(ctx context.Context, tx pgx.Tx, userID, roleID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `
 		INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)
 		ON CONFLICT DO NOTHING
 	`, userID, roleID)
@@ -519,7 +526,7 @@ func (r *UserRepository) AssignRole(ctx context.Context, userID, roleID uuid.UUI
 		return err
 	}
 
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.UUID) error {

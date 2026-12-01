@@ -7,11 +7,13 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/clavex-eu/clavex/internal/connectorregistry"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,10 +74,17 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 	previous := upstreamHTTPClient
 	t.Cleanup(func() { SetUpstreamHTTPClient(previous) })
 
-	for _, scheme := range []string{"cie", "bundid"} {
+	for _, scheme := range []string{"cie", "bundid", "oidc", "github"} {
 		t.Run(scheme, func(t *testing.T) {
-			const subject = "fixture-subject"
+			subject := "fixture-subject"
+			protocol, format := "oidc", "sub"
+			var emailChanged atomic.Bool
 			fixtureIssuer := "https://upstream.example.test/" + scheme
+			if scheme == "github" {
+				subject = "9007199254740993"
+				protocol, format = "oauth2", "account_id"
+				fixtureIssuer = oauthAccounts[scheme].issuer
+			}
 			started := time.Now().Truncate(time.Second)
 			fixture := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
@@ -94,7 +103,19 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 					}
 					_ = json.NewEncoder(w).Encode(map[string]string{"id_token": signed, "access_token": "fixture", "token_type": "Bearer"})
 				case "/userinfo":
-					_ = json.NewEncoder(w).Encode(map[string]string{"sub": subject, "email": user.Email})
+					email := user.Email
+					if emailChanged.Load() {
+						email = "changed@example.test"
+					}
+					if r.Header.Get("Authorization") != "Bearer fixture" {
+						w.WriteHeader(401)
+						return
+					}
+					if scheme == "github" {
+						_ = json.NewEncoder(w).Encode(map[string]any{"id": json.Number(subject), "login": "mutable", "email": email})
+					} else {
+						_ = json.NewEncoder(w).Encode(map[string]string{"sub": subject, "email": email})
+					}
 				default:
 					w.WriteHeader(404)
 				}
@@ -102,20 +123,49 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 			defer fixture.Close()
 			SetUpstreamHTTPClient(fixture.Client())
 			endpoint := fixture.URL + "/userinfo"
-			p, err := repository.NewIDPRepository(pool).Create(ctx, &models.IdentityProvider{OrgID: org.ID, Name: scheme, ProviderType: scheme,
-				ClientID: "upstream-rp", AuthorizationURL: fixture.URL + "/authorize", TokenURL: fixture.URL + "/token", UserinfoURL: &endpoint,
-				Scopes: "openid", IsActive: true}, "fixture-client-secret")
-			require.NoError(t, err)
+			registration := &models.IdentityProvider{OrgID: org.ID, Name: scheme, ProviderType: scheme, ClientID: "upstream-rp",
+				AuthorizationURL: fixture.URL + "/authorize", TokenURL: fixture.URL + "/token", UserinfoURL: &endpoint, Scopes: "openid", IsActive: true, EmailClaim: "email"}
 			policy := repository.NationalBrokerPolicy{Policy: repository.FederationBindingOnly, Issuer: fixtureIssuer, Algorithm: "ES256", RequiredACR: "verified",
 				PublicKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))}
+			if scheme == "github" {
+				def := connectorregistry.GetSocial(scheme)
+				registration.AuthorizationURL, registration.TokenURL, registration.UserinfoURL, registration.Scopes = def.AuthorizationURL, def.TokenURL, def.UserinfoURL, def.Scopes
+				policy.Algorithm, policy.PublicKeyPEM, policy.RequiredACR = "", "", ""
+				SetUpstreamHTTPClient(&http.Client{Transport: brokerFixtureTransport(func(req *http.Request) (*http.Response, error) {
+					path := "/userinfo"
+					if req.URL.String() == def.TokenURL {
+						path = "/token"
+					} else if req.URL.String() != *def.UserinfoURL {
+						return nil, errNationalBrokerProof
+					}
+					cloned := req.Clone(req.Context())
+					cloned.URL, _ = url.Parse(fixture.URL + path)
+					return fixture.Client().Transport.RoundTrip(cloned)
+				})})
+			}
+			p, err := repository.NewIDPRepository(pool).Create(ctx, registration, "fixture-client-secret")
+			require.NoError(t, err)
+
 			require.NoError(t, a.federationDB().ConfigureBrokerProvider(ctx, org.ID, p.ID, user.ID, scheme, 0, policy,
 				federationMAC(a.federationDigestKey(), []byte("clavex/federated-subject/key-check/v1"))))
 			login := &session.LoginSession{ID: uuid.NewString(), OrgID: org.ID.String(), OrgSlug: org.Slug, ClientID: rp.ClientID, RedirectURI: rp.RedirectURIs[0],
 				ResponseType: "code", Scope: "openid", AcrValues: "verified"}
+			if scheme == "github" {
+				login.AcrValues = ""
+			}
 			require.NoError(t, first.SaveLoginSession(ctx, login, time.Minute))
 			startServer, callbackServer := echo.New(), echo.New()
 			root := "/:org_slug/" + scheme + "/:idp_id"
-			if scheme == "cie" {
+			route := scheme
+			if enterpriseBrokerScheme(scheme) {
+				route = "idp"
+				root = "/:org_slug/idp/:id"
+				start, callback := NewIDPHandler(pool, first), NewIDPHandler(poolB, second)
+				start.WithFederatedIdentity(a)
+				callback.WithFederatedIdentity(b)
+				startServer.GET(root, start.StartSSO)
+				callbackServer.GET(root+"/callback", callback.CallbackSSO)
+			} else if scheme == "cie" {
 				start, callback := NewCIEHandler(pool, first, cfg.Auth.IssuerBase), NewCIEHandler(poolB, second, cfg.Auth.IssuerBase)
 				start.WithFederatedIdentity(a)
 				callback.WithFederatedIdentity(b)
@@ -129,7 +179,7 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 				callbackServer.GET(root+"/callback", callback.CallbackSSO)
 			}
 			roundTrip := func(requireBinding bool) {
-				path := cfg.Auth.IssuerBase + "/" + org.Slug + "/" + scheme + "/" + p.ID.String()
+				path := cfg.Auth.IssuerBase + "/" + org.Slug + "/" + route + "/" + p.ID.String()
 				req := httptest.NewRequest("GET", path+"?login_session_id="+login.ID, nil)
 				resp := httptest.NewRecorder()
 				startServer.ServeHTTP(resp, req)
@@ -138,7 +188,11 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, "S256", loc.Query().Get("code_challenge_method"))
 				require.Equal(t, path+"/callback", loc.Query().Get("redirect_uri"))
-				q := url.Values{"state": {loc.Query().Get("state")}, "code": {loc.Query().Get("nonce")}, "iss": {fixtureIssuer}}
+				upstreamCode := loc.Query().Get("nonce")
+				if scheme == "github" {
+					upstreamCode = "opaque-oauth-code"
+				}
+				q := url.Values{"state": {loc.Query().Get("state")}, "code": {upstreamCode}, "iss": {fixtureIssuer}}
 				cb := httptest.NewRequest("GET", path+"/callback?"+q.Encode(), nil)
 				for _, cookie := range resp.Result().Cookies() {
 					cb.AddCookie(cookie)
@@ -161,8 +215,8 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 			roundTrip(false)
 			active, _, err := a.federationDB().BrokerProvider(ctx, org.ID, p.ID, scheme)
 			require.NoError(t, err)
-			identity := repository.VerifiedFederatedIdentity{Issuer: fixtureIssuer, Protocol: "oidc", Format: "sub", Scope: p.ClientID,
-				BrokerTrust: &models.BrokerCodeAuthority{RegistrationID: p.ID, SettingsAt: p.UpdatedAt, Issuer: fixtureIssuer, Scheme: scheme, Audience: p.ClientID}}
+			identity := repository.VerifiedFederatedIdentity{Issuer: fixtureIssuer, Protocol: protocol, Format: format, Scope: p.ClientID,
+				BrokerTrust: &models.BrokerCodeAuthority{RegistrationID: p.ID, SettingsAt: p.UpdatedAt, Issuer: fixtureIssuer, Scheme: scheme, Audience: p.ClientID, Protocol: protocol}}
 			require.NoError(t, identity.DigestSubject(a.federationDigestKey(), org.ID, active.ID, subject))
 			enroll, err := a.federationDB().NewEnrollment(ctx, active, user.ID, user.ID, nil)
 			require.NoError(t, err)
@@ -171,7 +225,14 @@ func TestNationalBrokerMountedCallback(t *testing.T) {
 			_, err = b.federationDB().CompleteEnrollment(ctx, active, enroll.ID, "fixture-request", identity)
 			require.NoError(t, err)
 			require.NoError(t, a.federationDB().DecideEnrollment(ctx, active, enroll.ID, user.ID, nil, true, false))
+			emailChanged.Store(true)
 			roundTrip(true)
 		})
 	}
+}
+
+type brokerFixtureTransport func(*http.Request) (*http.Response, error)
+
+func (transport brokerFixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
 }

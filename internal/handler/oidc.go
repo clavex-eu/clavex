@@ -3661,6 +3661,9 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session.LoginSession, userID *uuid.UUID, event, detail string) error {
 	ctx := c.Request().Context()
 	sessID := loginSess.ID
+	if loginSess.LegacyUpstreamAuthority != nil {
+		ctx = repository.WithFederatedCode(ctx, models.FederatedCodeProvenance{Broker: loginSess.LegacyUpstreamAuthority})
+	}
 	if loginSess.NationalSAMLAuthority != nil {
 		ctx = repository.WithFederatedCode(ctx, *loginSess.NationalSAMLAuthority)
 	}
@@ -4782,6 +4785,14 @@ func (h *OIDCHandler) loadIDPButtons(ctx context.Context, orgID uuid.UUID, orgSl
 					IsPromoted: p.IsPromoted,
 					StartURL:   "/" + orgSlug + path + p.ID.String() + "?login_session_id=",
 				})
+			}
+		}
+	}
+
+	if want(enterpriseSAML) && clientID != "" && h.pool != nil {
+		if items, err := h.federationDB().EnterpriseSAMLProviders(ctx, orgID, clientID); err == nil {
+			for _, item := range items {
+				out = append(out, &idpButton{ID: item.ID.String(), Name: item.Name, StartURL: enterpriseSAMLPath(orgSlug, item.ID) + "/start?login_session_id="})
 			}
 		}
 	}

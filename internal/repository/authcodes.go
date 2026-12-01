@@ -101,6 +101,12 @@ func (r *AuthCodeRepository) Create(ctx context.Context, p CreateAuthCodeParams)
 			return NewAuthCodeRepository(tx).create(ctx, p, nil)
 		})
 	}
+	var roles []string
+	if pve.Broker != nil {
+		broker := *pve.Broker
+		roles, broker.RoleNames = broker.RoleNames, nil
+		pve.Broker = &broker
+	}
 	b, err := json.Marshal(pve)
 	if err != nil {
 		return err
@@ -108,6 +114,11 @@ func (r *AuthCodeRepository) Create(ctx context.Context, p CreateAuthCodeParams)
 	return r.federationTransaction(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if err := lockFederatedBinding(ctx, tx, p.OrgID, p.UserID, p.ClientID, pve); err != nil {
 			return err
+		}
+		if len(roles) > 0 {
+			if err := applyBrokerRoleGrants(ctx, r.pool.(*pgxpool.Pool), tx, p, pve, roles); err != nil {
+				return err
+			}
 		}
 		return NewAuthCodeRepository(tx).create(ctx, p, b)
 	})

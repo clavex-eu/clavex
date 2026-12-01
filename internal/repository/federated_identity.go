@@ -100,7 +100,7 @@ func LockFederationProvider(ctx context.Context, tx pgx.Tx, org, provider uuid.U
 	var ok bool
 	err := tx.QueryRow(ctx, `
 	SELECT enabled AND NOT tombstoned AND security_epoch=$4 AND metadata_valid_until>clock_timestamp()
-	    AND EXISTS (SELECT 1 FROM federation_authority)
+	    AND (selector LIKE 'enterprise-saml:%' OR EXISTS (SELECT 1 FROM federation_authority))
 	FROM federation_providers WHERE id=$1 AND org_id=$2 AND client_id=$3 FOR UPDATE
 	`, provider, org, client, epoch).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !ok {
@@ -129,12 +129,16 @@ func lockFederatedBinding(ctx context.Context, tx pgx.Tx, org, user uuid.UUID, c
 	err := tx.QueryRow(ctx, `
 	SELECT COALESCE(b.revoked_at IS NULL
 	AND $5=ANY(p.idp_signers) AND ($6='' OR $6=ANY(p.idp_signers))
+	AND (p.selector NOT LIKE 'enterprise-saml:%' OR
+		(b.protocol='enterprise-saml2' AND b.issuer=p.configuration->>'issuer' AND $6<>''))
 	AND EXISTS (SELECT 1 FROM users u JOIN organizations o ON o.id=u.org_id
 		WHERE u.id=b.user_id AND u.org_id=b.org_id AND u.is_active AND o.is_active
 		AND NOT u.mfa_required AND NOT o.mfa_required AND COALESCE(cardinality(u.required_actions),0)=0
 		AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id))
 	AND EXISTS (SELECT 1 FROM oidc_clients c WHERE c.client_id=p.client_id AND c.org_id=p.org_id
-		AND c.created_at=$7 AND c.is_active AND c.require_pkce AND NOT c.mfa_required),false)
+		AND c.created_at=$7 AND c.is_active AND c.require_pkce AND NOT c.mfa_required
+		AND (p.selector NOT LIKE 'enterprise-saml:%' OR cardinality(c.enabled_login_providers)=0
+		    OR 'enterprise-saml'=ANY(c.enabled_login_providers)) FOR SHARE OF c),false)
 	FROM federated_identity_bindings b JOIN federation_providers p ON p.id=b.provider_id AND p.org_id=b.org_id
 	WHERE b.id=$1 AND b.org_id=$2 AND b.provider_id=$3 AND b.user_id=$4 FOR UPDATE OF b
 	`, p.BindingID, org, p.ProviderID, user, p.IdPSigningFingerprint, p.IdPAssertionFingerprint, p.ClientCreatedAt).Scan(&ok)

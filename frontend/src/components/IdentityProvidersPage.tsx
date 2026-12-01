@@ -1,5 +1,7 @@
+import { EnterpriseSAMLProvider, enterpriseSAMLRoot, type EnterpriseSAMLItem } from '@/components/EnterpriseSAMLProvider'
+import NationalIdentity from '@/components/NationalIdentity'
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, Globe, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Link, useParams } from 'react-router'
@@ -443,8 +445,10 @@ const categories = [
   { title: 'Social', types: ['google', 'github', 'apple', 'linkedin'] },
 ]
 
-export function ProviderDirectory({ orgId, providers }: { orgId: string; providers: IDP[] }) {
+export function ProviderDirectory({ orgId, providers, manageLifecycle = false }: { orgId: string; providers: IDP[]; manageLifecycle?: boolean }) {
   const qc = useQueryClient()
+  const [lifecycle, setLifecycle] = useState<IDP | null>(null)
+  const [section, setSection] = useState<'configuration' | 'identities' | 'audit'>('configuration')
   const [editing, setEditing] = useState<IDP | null>(null)
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`/organizations/${orgId}/identity-providers/${id}`),
@@ -479,6 +483,11 @@ export function ProviderDirectory({ orgId, providers }: { orgId: string; provide
                 <td className="px-4 py-3"><span className={idp.is_active ? 'text-emerald-700' : 'text-gray-600'}>{idp.is_active ? 'Enabled' : 'Disabled'}</span></td>
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-3">
+                    {manageLifecycle && idp.lifecycle_supported &&
+                      <button className="font-medium text-emerald-800 underline" type="button" onClick={() => {
+                        setSection('configuration')
+                        setLifecycle(idp)
+                      }}>Identity lifecycle</button>}
                     <button type="button" onClick={() => setEditing(idp)} aria-label={`Edit ${idp.name}`}><Pencil className="h-4 w-4" /></button>
                     <button type="button" onClick={() => {
                       if (confirm(`Remove "${idp.name}"?`)) remove.mutate(idp.id)
@@ -490,6 +499,13 @@ export function ProviderDirectory({ orgId, providers }: { orgId: string; provide
           </tbody>
         </table>
       </Card>}
+      {lifecycle && <Modal open size="xl" title={lifecycle.name + ' identity lifecycle'} onClose={() => setLifecycle(null)}>
+        <div className="mb-4 flex gap-2" aria-label="Identity lifecycle sections">
+          {([['configuration', 'Policy'], ['identities', 'External identities'], ['audit', 'Audit']] as const).map(([id, label]) =>
+            <Button key={id} variant={id === section ? 'primary' : 'secondary'} aria-pressed={id === section} onClick={() => setSection(id)}>{label}</Button>)}
+        </div>
+        <NationalIdentity key={lifecycle.id} orgId={orgId} scheme="enterprise" providerName={lifecycle.name} registrationId={lifecycle.id} section={section} />
+      </Modal>}
       {editing && <IDPFormModal key={editing.id} orgId={orgId} editing={editing} initialType={editing.provider_type} onClose={() => setEditing(null)} />}
     </>
   )
@@ -500,6 +516,10 @@ export default function IdentityProvidersPage({ orgId }: Props) {
   const euroId = `/admin/${orgSlug}/euroid`
   const inventory = useNationalInventory(orgId)
   const generic = (inventory.directory.data ?? []).filter(idp => !isNationalBroker(idp))
+  const [saml, setSaml] = useState<string | 'new'>()
+  const samlDirectory = useQuery({ queryKey: [enterpriseSAMLRoot(orgId)], queryFn: async () =>
+    (await api.get<EnterpriseSAMLItem[]>(enterpriseSAMLRoot(orgId))).data ?? [] })
+
   const [adding, setAdding] = useState(false)
   const [type, setType] = useState<string>()
 
@@ -509,9 +529,18 @@ export default function IdentityProvidersPage({ orgId }: Props) {
         action={<Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add provider</Button>} />
       {inventory.failed.length > 0 && <p role="status" className="text-sm text-amber-800">Configuration unavailable for {inventory.failed.join(', ')}.</p>}
       {inventory.loading && <Spinner />}
-      {!inventory.loading && !inventory.failed.length && generic.length === 0 && inventory.rows.length === 0 &&
+      {!inventory.loading && !inventory.failed.length && generic.length === 0 && inventory.rows.length === 0 && samlDirectory.isSuccess && samlDirectory.data.length === 0 &&
         <Card className="p-6 text-sm text-gray-600">This organization has no configured identity providers.</Card>}
-      <ProviderDirectory orgId={orgId} providers={generic} />
+      <ProviderDirectory orgId={orgId} providers={generic} manageLifecycle />
+      {samlDirectory.isError && <p role="alert">Enterprise SAML configuration could not be loaded.</p>}
+      {samlDirectory.data && samlDirectory.data.length > 0 && <Card className="divide-y divide-gray-100">
+        {samlDirectory.data.map(item => <button key={item.id} className="flex w-full items-center justify-between gap-2 p-4 text-left text-sm hover:bg-gray-50"
+          onClick={() => setSaml(item.id)}><strong>{item.name}</strong><span>Enterprise · SAML 2.0 · {item.enabled ? 'Enabled' : 'Disabled'}</span></button>)}
+      </Card>}
+      {saml && <Modal open size="xl" title="Enterprise SAML 2.0" onClose={() => setSaml(undefined)}>
+        <EnterpriseSAMLProvider orgId={orgId} providerId={saml === 'new' ? undefined : saml} onSaved={setSaml} />
+      </Modal>}
+
       {inventory.rows.length > 0 && <Card className="divide-y divide-gray-100">
         <h2 className="px-4 py-3 text-sm font-semibold">National and European identity</h2>
         {inventory.rows.map(row => <Link key={row.id} to={`${euroId}/${row.scheme}/${row.tab}`}
@@ -527,7 +556,7 @@ export default function IdentityProvidersPage({ orgId }: Props) {
             <div className="flex flex-wrap gap-2">{category.types.map(value =>
               <Button key={value} variant="secondary" onClick={() => { setAdding(false); setType(value) }}>
                 <ProviderIcon type={value} />{value === 'oidc' ? 'OpenID Connect' : PROVIDER_LABELS[value]}
-              </Button>)}</div>
+              </Button>)}{category.title === 'Enterprise' && <Button variant="secondary" onClick={() => { setAdding(false); setSaml('new') }}>Generic SAML 2.0</Button>}</div>
           </section>)}
           <section>
             <h3 className="mb-2 text-sm font-semibold">National and European identity</h3>

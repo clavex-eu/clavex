@@ -6,6 +6,7 @@ export interface DirectoryProvider {
   id: string
   name: string
   provider_type: string
+  lifecycle_supported?: boolean
   client_id: string
   authorization_url: string
   token_url: string

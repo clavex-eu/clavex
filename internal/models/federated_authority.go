@@ -53,4 +53,19 @@ type BrokerCodeAuthority struct {
 	SettingsAt     time.Time
 	Issuer         string
 	Audience       string
+	Protocol       string   `json:",omitempty"`
+	Legacy         bool     `json:",omitempty"`
+	RoleNames      []string `json:",omitempty"`
+}
+
+func (p BrokerCodeAuthority) IdentityProtocol() string {
+	if p.Protocol == "" {
+		return "oidc"
+	}
+	return p.Protocol
+}
+
+// EnterpriseSAMLTrust records only verified public trust evidence for enrollment.
+type EnterpriseSAMLTrust struct {
+	Issuer, ResponseSigner, AssertionSigner, SigningFingerprint, EncryptionFingerprint string
 }

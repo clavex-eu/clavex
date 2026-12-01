@@ -18,20 +18,23 @@ interface Policy {
   public_key_pem?: string
   algorithm?: string
   required_acr?: string
+  verification_mode?: 'oidc' | 'oauth2'
+  map_roles?: boolean
 }
-interface NestedPolicy { id?: string; revision: number; enabled?: boolean; settings: Omit<Policy, 'id' | 'revision' | 'enabled'> }
+interface NestedPolicy { verification_mode?: Policy['verification_mode']; id?: string; revision: number; enabled?: boolean; settings: Omit<Policy, 'id' | 'revision' | 'enabled'> }
 interface IdentityStatus { enrollments: Enrollment[]; bindings: Binding[]; audit: IdentityAuditEntry[] }
 interface Launch { challenge: string; start_url: string }
 interface IdP { id: string; display_name: string; is_test: boolean }
 
-export default function NationalIdentity({ orgId, scheme, section, registrationId, registrationAssurance }: {
-  orgId: string; scheme: 'spid' | 'eidas' | 'bundid-saml' | 'cie' | 'bundid'; registrationId?: string; registrationAssurance?: string; section: 'configuration' | 'identities' | 'audit'
+export default function NationalIdentity({ orgId, scheme, section, registrationId, registrationAssurance, providerName }: {
+  orgId: string; scheme: 'spid' | 'eidas' | 'bundid-saml' | 'cie' | 'bundid' | 'enterprise'; providerName?: string; registrationId?: string; registrationAssurance?: string; section: 'configuration' | 'identities' | 'audit'
 }) {
   const isSPID = scheme === 'spid'
   const isBundID = scheme === 'bundid-saml'
-  const isBroker = scheme === 'cie' || scheme === 'bundid'
+  const isEnterprise = scheme === 'enterprise'
+  const isBroker = scheme === 'cie' || scheme === 'bundid' || isEnterprise
   const attributeSupported = isSPID || scheme === 'cie'
-  const label = { spid: 'SPID', eidas: 'eIDAS', 'bundid-saml': 'BundID SAML', cie: 'CIE', bundid: 'BundID OIDC' }[scheme]
+  const label = providerName ?? { enterprise: 'External provider', spid: 'SPID', eidas: 'eIDAS', 'bundid-saml': 'BundID SAML', cie: 'CIE', bundid: 'BundID OIDC' }[scheme]
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<Policy>()
   const [launch, setLaunch] = useState<Launch>()
@@ -42,7 +45,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
   const policyKey = ['national-identity-policy', orgId, scheme, registrationId]
   const statusKey = ['national-identity-enrollment', orgId, scheme, registrationId]
   const decodePolicy = (data: Policy | NestedPolicy): Policy => 'settings' in data
-    ? { ...data.settings, id: data.id, revision: data.revision, enabled: data.enabled }
+    ? { ...data.settings, id: data.id, revision: data.revision, enabled: data.enabled, verification_mode: data.verification_mode }
     : data
   const policy = useQuery({ queryKey: policyKey,
     queryFn: async () => decodePolicy((await api.get<Policy | NestedPolicy>(policyPath)).data), retry: false })
@@ -56,7 +59,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
       self_service_linking: !!value.self_service_linking, verified_attribute_matching: !!value.verified_attribute_matching,
     } : { expected_revision: value.revision, settings: {
       policy: value.policy, self_service_linking: !!value.self_service_linking, issuer: value.issuer,
-      ...(isBroker ? { verified_attribute_matching: attributeSupported && !!value.verified_attribute_matching, public_key_pem: value.public_key_pem, algorithm: value.algorithm || 'RS256', required_acr: registrationAssurance || value.required_acr } : {}),
+      ...(isBroker ? { verified_attribute_matching: attributeSupported && !!value.verified_attribute_matching, public_key_pem: value.public_key_pem, algorithm: value.verification_mode === 'oauth2' ? undefined : value.algorithm || 'RS256', required_acr: registrationAssurance || value.required_acr, map_roles: isEnterprise && !!value.map_roles } : {}),
       ...(isBundID ? { idp_signing_sha256: value.idp_signing_sha256 } : {}),
     } }),
     onSuccess: res => { queryClient.setQueryData(policyKey, decodePolicy(res.data)); setDraft(undefined); toast.success('Identity policy saved') },
@@ -76,6 +79,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
 
   if (section === 'configuration') {
     const value = draft ?? policy.data
+    const isOAuth = value.verification_mode === 'oauth2'
     const update = (patch: Partial<Policy>) => setDraft({ ...value, ...patch })
     return <Card className="space-y-4 p-5">
       <h2 className="font-semibold">Identity resolution</h2>
@@ -86,9 +90,10 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
         <option value="binding-only">Existing bindings only</option>
         {isBroker && <option value="jit">Provision new external identities</option>}
       </Select>
-      {!isSPID && <Input aria-label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} value={value.issuer ?? ''}
+      {!isSPID && !isOAuth && <Input aria-label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} label={isBroker ? 'Trusted ID token issuer' : 'Trusted assertion issuer'} value={value.issuer ?? ''}
         onChange={event => update({ issuer: event.target.value })} />}
-      {isBroker && <>
+      {isOAuth && <p className="text-sm text-gray-600">Accounts are verified through the provider’s authenticated API.</p>}
+      {isBroker && !isOAuth && <>
         <Select aria-label="ID token signing algorithm" label="ID token signing algorithm" value={value.algorithm || 'RS256'} onChange={event => update({ algorithm: event.target.value })}>
           <option value="RS256">RS256</option><option value="PS256">PS256</option><option value="ES256">ES256</option>
         </Select>
@@ -101,6 +106,10 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
       </>}
       {isBundID && <Input aria-label="IdP signing certificate SHA-256" label="IdP signing certificate SHA-256" value={value.idp_signing_sha256 ?? ''}
         onChange={event => update({ idp_signing_sha256: event.target.value.trim().toLowerCase() })} />}
+      {isEnterprise && !isOAuth && <label className="block text-sm"><input type="checkbox" className="mr-2" checked={!!value.map_roles}
+        onChange={event => update({ map_roles: event.target.checked })} />
+        Apply configured application role mappings to verified ID token claims
+      </label>}
       <FederationSelfServiceControl enabled={!!value.self_service_linking}
         onChange={self_service_linking => update({ self_service_linking })} />
       {attributeSupported && <label className="block text-sm"><input type="checkbox" className="mr-2" checked={!!value.verified_attribute_matching}
@@ -108,7 +117,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
         Allow verified fiscal-number matching
         <span className="ml-6 mt-1 block text-gray-600">An administrator must authorize matching for each verified enrollment.</span>
       </label>}
-      <Button disabled={save.isPending || (!!policy.data.id && !draft) || (!isSPID && !value.issuer?.trim()) || (isBroker && !value.public_key_pem?.trim()) || (isBundID && !/^[0-9a-f]{64}$/.test(value.idp_signing_sha256 ?? ''))} onClick={() => {
+      <Button disabled={save.isPending || (!!policy.data.id && !draft) || (!isSPID && !value.issuer?.trim()) || (isBroker && !isOAuth && !value.public_key_pem?.trim()) || (isBundID && !/^[0-9a-f]{64}$/.test(value.idp_signing_sha256 ?? ''))} onClick={() => {
         if (value.policy === 'jit' && policy.data.policy !== 'jit' &&
           !window.confirm('Enable new user provisioning? Enroll existing users before changing policy.')) return
         if (value.policy === 'binding-only' && policy.data.policy !== 'binding-only' &&
