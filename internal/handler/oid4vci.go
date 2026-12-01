@@ -824,9 +824,13 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
+	org, err := h.resolveOrg(c)
+	if err != nil {
+		return err
+	}
 	tokenHash := hashToken(rawToken)
 	offer, err := h.repo.GetOfferByAccessToken(ctx, tokenHash)
-	if err != nil {
+	if err != nil || offer.OrgID != org.ID {
 		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 	}
 	if err := h.validateWalletResource(c, rawToken); err != nil {
@@ -856,10 +860,6 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 		})
 	}
 
-	org, err := h.resolveOrg(c)
-	if err != nil {
-		return err
-	}
 	cfg, err := h.repo.GetCredentialConfigByVCT(ctx, org.ID, offer.VCT)
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{
@@ -887,9 +887,6 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 		user = &models.User{ID: uuid.Nil, OrgID: org.ID}
 	}
 
-	if offer.OrgID != org.ID {
-		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
-	}
 	batchProofs := make([]verifiedCredentialProof, 0, len(req.CredentialRequests))
 	for _, cr := range req.CredentialRequests {
 		if cr.CredentialConfigurationID != "" && cr.CredentialConfigurationID != offer.VCT && cr.CredentialConfigurationID != oid4w.CredentialConfigID(offer.VCT) {
