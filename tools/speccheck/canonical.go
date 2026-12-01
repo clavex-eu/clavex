@@ -7,7 +7,7 @@ import (
 	"strconv"
 )
 
-// parseRoutes resolves Echo group prefixes from the Go syntax tree. Nested
+// parseCanonicalRoutes resolves Echo group prefixes from the Go syntax tree. Nested
 // scopes get independent bindings; route receivers are never guessed by spelling.
 func parseCanonicalRoutes(serverPath string) ([]route, error) {
 	file, err := parser.ParseFile(token.NewFileSet(), serverPath, nil, 0)
@@ -71,9 +71,7 @@ func parseCanonicalRoutes(serverPath string) ([]route, error) {
 			if !ok {
 				return true
 			}
-			switch method.Sel.Name {
-			case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
-			default:
+			if !isHTTPMethod(method.Sel.Name) {
 				return true
 			}
 			base, ok := prefix(method.X)
@@ -110,3 +108,12 @@ func parseCanonicalRoutes(serverPath string) ([]route, error) {
 }
 
 func coveragePath(path string) string { return pathParamRE.ReplaceAllString(path, "{}") }
+
+func isHTTPMethod(method string) bool {
+	switch method {
+	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE":
+		return true
+	default:
+		return false
+	}
+}

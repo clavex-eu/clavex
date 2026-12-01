@@ -1828,6 +1828,86 @@
           "sql_authority",
           "configuration"
         ]
+      },
+      "SDJWTVCTypeMetadata": {
+        "type": "object",
+        "required": [
+          "vct"
+        ],
+        "properties": {
+          "vct": {
+            "type": "string",
+            "format": "uri"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "display": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "locale"
+              ],
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "properties": {
+                "path": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "display": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "locale"
+                    ],
+                    "properties": {
+                      "locale": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "sd": {
+                  "type": "string",
+                  "enum": [
+                    "always",
+                    "allowed",
+                    "never"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -14322,19 +14402,6 @@
         "summary": "Get org usage",
         "tags": [
           "Usage"
-        ]
-      }
-    },
-    "/vct": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "summary": "Vct type metadata",
-        "tags": [
-          "OID4VCI"
         ]
       }
     },
@@ -34265,6 +34332,46 @@
           },
           "500": {
             "description": "Unable to generate metadata"
+          }
+        }
+      }
+    },
+    "/vct/{type_path}": {
+      "get": {
+        "operationId": "readSDJWTVCTypeMetadata",
+        "summary": "Resolve an SD-JWT VC type metadata URL",
+        "description": "The handler looks up the complete credential type URL using the configured public base URL and request path. It returns public metadata only.",
+        "tags": [
+          "OID4VCI"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "type_path",
+            "in": "path",
+            "required": true,
+            "description": "Catch-all suffix of the registered credential type URL. It can contain multiple path segments.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public credential type metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SDJWTVCTypeMetadata"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No credential type with this exact URL"
+          },
+          "500": {
+            "description": "Credential configuration lookup failed"
           }
         }
       }

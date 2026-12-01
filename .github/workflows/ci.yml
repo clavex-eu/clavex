@@ -96,33 +96,7 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: openapi-check
-        run: |
-          go run ./tools/speccheck \
-            -spec internal/handler/spec/openapi.json \
-            -server internal/server/server.go \
-            -update
-          if ! git diff --quiet internal/handler/spec/openapi.json; then
-            # Self-heal only makes sense on a push to a real branch: GITHUB_REF_NAME
-            # is a pushable ref there. On pull_request events GITHUB_REF_NAME is the
-            # synthetic "<pr>/merge" ref (detached HEAD, not a branch on origin), so
-            # `git pull --rebase origin "<pr>/merge"` fails with "couldn't find
-            # remote ref" — fail loudly instead and ask the author to commit the
-            # stub. On tag builds, the spec was already validated on the branch
-            # push that produced this commit, so just skip.
-            if [ "${GITHUB_EVENT_NAME}" != "push" ]; then
-              echo "::error::openapi spec drift detected. Run 'go run ./tools/speccheck -spec internal/handler/spec/openapi.json -server internal/server/server.go -update' locally and commit internal/handler/spec/openapi.json."
-              exit 1
-            elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-              echo "openapi spec drift on a tag build; not pushing (validated on branch)."
-            else
-              git config user.name  "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
-              git add internal/handler/spec/openapi.json
-              git commit -m "chore: scaffold missing OpenAPI stubs [skip ci]"
-              git pull --rebase origin "${GITHUB_REF_NAME}"
-              git push
-            fi
-          fi
+        run: make openapi-check
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

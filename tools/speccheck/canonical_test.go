@@ -21,6 +21,9 @@ func routes() {
  alias.GET("/:binding_id",h.Get)
  if enabled { alias:=e.Group("/shadow");alias.GET("/inside",h.Get) }
  alias.POST("/:binding_id/:action",h.Change)
+ alias.HEAD("",h.List)
+ tenant.GET("/vct/*",h.Get)
+ tenant.GET("/vct",h.List)
  unrelated.POST("/not-a-known-route",h.Get)
 }`
 	if err := os.WriteFile(file, []byte(source), 0600); err != nil {
@@ -30,7 +33,7 @@ func routes() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/{org_slug}/delegation/assertions", "/api/v1/organizations/{org_id}/delegation-bindings/{binding_id}", "/shadow/inside", "/api/v1/organizations/{org_id}/delegation-bindings/{binding_id}/{action}"}
+	want := []string{"/{org_slug}/delegation/assertions", "/api/v1/organizations/{org_id}/delegation-bindings/{binding_id}", "/shadow/inside", "/api/v1/organizations/{org_id}/delegation-bindings/{binding_id}/{action}", "/api/v1/organizations/{org_id}/delegation-bindings", "/{org_slug}/vct/{wildcard}", "/{org_slug}/vct"}
 	if len(routes) != len(want) {
 		t.Fatalf("routes: %#v", routes)
 	}

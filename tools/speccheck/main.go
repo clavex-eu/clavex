@@ -21,7 +21,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -31,19 +30,10 @@ import (
 	"strings"
 )
 
-// routeRE matches Echo route registrations of the form:
-//
-//	e.GET("/path", health.Liveness)
-//	tenant.POST("/path", oidcH.Token, middleware…)
-//	orgScoped.DELETE("/path/:id", usersH.Delete)
-//
-// Group: 1=method, 2=path, 3=handler reference (may be empty for func literals).
-var routeRE = regexp.MustCompile(`\b(?:e|tenant|admin|orgScoped|adminUsers|me|acct|loginGroup|scimGroup|[a-zA-Z]+)\.(GET|POST|PUT|PATCH|DELETE)\("(/[^"]*)"(?:\s*,\s*([a-zA-Z_][a-zA-Z0-9_.]*))?`)
-
 // paramRE normalises Echo :param placeholders to OpenAPI {param} style.
 var paramRE = regexp.MustCompile(`:([a-zA-Z_][a-zA-Z0-9_]*)`)
 
-// wildcardRE drops Echo wildcard suffixes (/*).
+// wildcardRE identifies Echo catch-all suffixes (/*).
 var wildcardRE = regexp.MustCompile(`/\*$`)
 
 func main() {
@@ -51,25 +41,15 @@ func main() {
 	serverPath := flag.String("server", "internal/server/server.go", "path to server.go")
 	update := flag.Bool("update", false, "scaffold stubs for missing routes into the spec (idempotent)")
 	enrich := flag.Bool("enrich", false, "replace placeholder (TODO) summaries/tags with derived values in-place")
-	canonical := flag.Bool("canonical", false, "resolve complete Echo group prefixes; read-only coverage, no scaffolding")
+	flag.Bool("canonical", true, "retained for compatibility; all checks resolve complete Echo group prefixes")
 	inventoryJSON := flag.String("inventory-json", "", "write the selected route inventory as JSON (no spec mutation)")
 	flag.Parse()
-	if *canonical && (*update || *enrich) {
-		fmt.Fprintln(os.Stderr, "canonical mode is read-only")
-		os.Exit(2)
-	}
 
-	// ── Parse routes from server.go ──────────────────────────────────────────
-	routes, err := parseRoutes(*serverPath)
-	if *canonical {
-		routes, err = parseCanonicalRoutes(*serverPath)
-	}
+	// Parse mounted routes with their Echo group prefixes.
+	routes, err := parseCanonicalRoutes(*serverPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "speccheck: read %s: %v\n", *serverPath, err)
 		os.Exit(2)
-	}
-	if *canonical {
-		fmt.Printf("speccheck: canonical inventory contains %d routes\n", len(routes))
 	}
 	if *inventoryJSON != "" {
 		items := make([]map[string]string, 0, len(routes))
@@ -120,11 +100,10 @@ func main() {
 	for path, v := range specPaths {
 		if methods, ok := v.(map[string]interface{}); ok {
 			for method := range methods {
-				keyPath := path
-				if *canonical {
-					keyPath = coveragePath(path)
+				method = strings.ToUpper(method)
+				if isHTTPMethod(method) {
+					inSpec[routeKey{method, coveragePath(path)}] = true
 				}
-				inSpec[routeKey{strings.ToUpper(method), keyPath}] = true
 			}
 		}
 	}
@@ -132,11 +111,7 @@ func main() {
 	type missingRoute struct{ method, path string }
 	var missing []missingRoute
 	for _, r := range routes {
-		keyPath := r.path
-		if *canonical {
-			keyPath = coveragePath(r.path)
-		}
-		if !inSpec[routeKey{r.method, keyPath}] {
+		if !inSpec[routeKey{r.method, coveragePath(r.path)}] {
 			missing = append(missing, missingRoute{r.method, r.path})
 		}
 	}
@@ -343,35 +318,10 @@ type route struct {
 	handler string // Echo handler reference, e.g. "smtpH.Get" (may be empty)
 }
 
-func parseRoutes(serverPath string) ([]route, error) {
-	f, err := os.Open(serverPath)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	seen := map[string]bool{}
-	var routes []route
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if m := routeRE.FindStringSubmatch(line); m != nil {
-			method := strings.ToUpper(m[1])
-			path := normalise(m[2])
-			key := method + " " + path
-			if !seen[key] {
-				seen[key] = true
-				routes = append(routes, route{method: method, path: path, handler: m[3]})
-			}
-		}
-	}
-	return routes, scanner.Err()
-}
-
 // normalise converts Echo path syntax to OpenAPI path syntax.
 func normalise(p string) string {
 	p = paramRE.ReplaceAllString(p, "{$1}")
-	p = wildcardRE.ReplaceAllString(p, "")
+	p = wildcardRE.ReplaceAllString(p, "/{wildcard}")
 	return p
 }
 
