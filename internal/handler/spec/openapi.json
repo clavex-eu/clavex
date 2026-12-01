@@ -1450,6 +1450,180 @@
             "type": "string"
           }
         }
+      },
+      "DeviceCAAdminResponse": {
+        "type": "object",
+        "required": [
+          "org_id",
+          "vault_addr",
+          "vault_mount",
+          "vault_role",
+          "cert_ttl_seconds",
+          "renewal_window_seconds",
+          "bootstrap_secret_ttl_seconds",
+          "rotation_policy",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "org_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vault_addr": {
+            "type": "string",
+            "format": "uri"
+          },
+          "vault_mount": {
+            "type": "string"
+          },
+          "vault_role": {
+            "type": "string"
+          },
+          "cert_ttl_seconds": {
+            "type": "integer"
+          },
+          "renewal_window_seconds": {
+            "type": "integer"
+          },
+          "bootstrap_secret_ttl_seconds": {
+            "type": "integer"
+          },
+          "ca_certificate_pem": {
+            "type": "string"
+          },
+          "rotation_policy": {
+            "type": "string"
+          },
+          "rotation_interval_days": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceCAAdminRequest": {
+        "type": "object",
+        "required": [
+          "vault_addr",
+          "vault_token",
+          "vault_role"
+        ],
+        "properties": {
+          "vault_addr": {
+            "type": "string",
+            "format": "uri"
+          },
+          "vault_mount": {
+            "type": "string"
+          },
+          "vault_role": {
+            "type": "string"
+          },
+          "cert_ttl_seconds": {
+            "type": "integer"
+          },
+          "renewal_window_seconds": {
+            "type": "integer"
+          },
+          "bootstrap_secret_ttl_seconds": {
+            "type": "integer"
+          },
+          "vault_token": {
+            "type": "string",
+            "writeOnly": true
+          }
+        }
+      },
+      "DeviceBootstrapReceipt": {
+        "type": "object",
+        "required": [
+          "enrollment_secret_id",
+          "device_id",
+          "bootstrap_secret",
+          "expires_at"
+        ],
+        "properties": {
+          "enrollment_secret_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "bootstrap_secret": {
+            "type": "string",
+            "readOnly": true
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceEnrollRequest": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "bootstrap_secret"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "bootstrap_secret": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "csr_pem": {
+            "type": "string"
+          },
+          "csr_base64": {
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "csr_pem"
+            ]
+          },
+          {
+            "required": [
+              "csr_base64"
+            ]
+          }
+        ]
+      },
+      "DeviceCertificateReceipt": {
+        "type": "object",
+        "required": [
+          "certificate_pem",
+          "issuing_ca_pem",
+          "serial_number",
+          "not_after"
+        ],
+        "properties": {
+          "certificate_pem": {
+            "type": "string"
+          },
+          "issuing_ca_pem": {
+            "type": "string"
+          },
+          "serial_number": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -31293,6 +31467,526 @@
           },
           "409": {
             "description": "Sink state conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/devices/ca": {
+      "get": {
+        "operationId": "getDeviceCA",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Get Device CA configuration",
+        "description": "Organization security read permission. The encrypted Vault token is excluded from the response.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCAAdminResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "404": {
+            "description": "No configuration or matching tenant resource"
+          },
+          "500": {
+            "description": "Storage operation failed"
+          }
+        }
+      },
+      "put": {
+        "operationId": "upsertDeviceCA",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Store Device CA configuration",
+        "description": "Organization security write permission. The Vault token is encrypted before storage. A failed Vault provisioning attempt can leave the saved configuration in place.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "400": {
+            "description": "Malformed or incomplete configuration"
+          },
+          "500": {
+            "description": "Encryption or configuration write failed"
+          },
+          "502": {
+            "description": "Saved configuration could not be provisioned in Vault"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCAAdminRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDeviceCA",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Remove Device CA configuration",
+        "description": "Organization security write permission. Deletes the tenant configuration.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation accepted"
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "500": {
+            "description": "Storage operation failed"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/devices/{device_id}/enrollment-secrets": {
+      "post": {
+        "operationId": "createDeviceEnrollmentSecret",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Issue a one-time device enrollment secret",
+        "description": "Organization security write permission. The ID is the external device identifier. The plaintext bootstrap credential is returned once.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceBootstrapReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "404": {
+            "description": "No configuration or matching tenant resource"
+          },
+          "500": {
+            "description": "Storage operation failed"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "fleet_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/devices/enrollment-secrets/{secret_id}/revoke": {
+      "post": {
+        "operationId": "revokeDeviceEnrollmentSecret",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Revoke a pending enrollment secret",
+        "description": "Organization security write permission. Previously consumed enrollment credentials are outside this operation.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "secret_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation accepted"
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "404": {
+            "description": "No configuration or matching tenant resource"
+          },
+          "500": {
+            "description": "Storage operation failed"
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/devices/{device_id}/certificates/{serial}/revoke": {
+      "post": {
+        "operationId": "revokeDeviceCertificate",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Revoke a device certificate",
+        "description": "Organization security write permission. The server selects the certificate by serial within the organization.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "serial",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation accepted"
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "400": {
+            "description": "Certificate serial is required"
+          },
+          "404": {
+            "description": "Certificate or CA unavailable"
+          },
+          "422": {
+            "description": "Vault mount does not support the operation"
+          },
+          "502": {
+            "description": "Vault operation failed"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/devices/{device_id}/revoke": {
+      "post": {
+        "operationId": "revokeDevice",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Revoke a device and its active certificates",
+        "description": "Organization security write permission. The server resolves the external device ID within the organization.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Operation accepted"
+          },
+          "401": {
+            "description": "Admin authentication required"
+          },
+          "403": {
+            "description": "Organization or security permission required"
+          },
+          "404": {
+            "description": "No configuration or matching tenant resource"
+          },
+          "500": {
+            "description": "Storage operation failed"
+          },
+          "400": {
+            "description": "Device ID is required"
+          },
+          "422": {
+            "description": "Vault mount does not support the operation"
+          },
+          "502": {
+            "description": "Vault operation failed"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{org_id}/devices/enroll": {
+      "post": {
+        "operationId": "enrollDeviceWithBootstrapSecret",
+        "tags": [
+          "Device PKI"
+        ],
+        "summary": "Enroll a pre-registered device",
+        "description": "The one-time credential in the JSON body is the authentication mechanism and is scoped to the organization and device.",
+        "parameters": [
+          {
+            "name": "org_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "Operation accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCertificateReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or invalid CSR"
+          },
+          "403": {
+            "description": "Device or enrollment credential rejected"
+          },
+          "404": {
+            "description": "Device or CA unavailable"
+          },
+          "422": {
+            "description": "Vault mount does not support the operation"
+          },
+          "502": {
+            "description": "Vault operation failed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceEnrollRequest"
+              }
+            }
           }
         }
       }
