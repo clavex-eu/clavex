@@ -13457,87 +13457,6 @@
         ]
       }
     },
-    "/spid/instance-config": {
-      "get": {
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "summary": "Get instance config",
-        "tags": [
-          "SPID"
-        ]
-      },
-      "put": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "contact_email": {
-                    "format": "email",
-                    "type": "string"
-                  },
-                  "contact_phone": {
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "entity_id": {
-                    "format": "uri",
-                    "type": "string"
-                  },
-                  "entity_type": {
-                    "type": "string"
-                  },
-                  "ipa_code": {
-                    "nullable": true,
-                    "type": "string"
-                  },
-                  "org_display_name": {
-                    "type": "string"
-                  },
-                  "org_locality": {
-                    "type": "string"
-                  },
-                  "org_name": {
-                    "type": "string"
-                  },
-                  "org_url": {
-                    "format": "uri",
-                    "type": "string"
-                  },
-                  "vat_number": {
-                    "nullable": true,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "contact_email",
-                  "entity_id",
-                  "entity_type",
-                  "org_display_name",
-                  "org_locality",
-                  "org_name",
-                  "org_url"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK"
-          }
-        },
-        "summary": "Upsert instance config",
-        "tags": [
-          "SPID"
-        ]
-      }
-    },
     "/spid/metadata": {
       "get": {
         "responses": {
@@ -19535,7 +19454,7 @@
       "get": {
         "operationId": "oidcLogoutGet",
         "summary": "End browser SSO session",
-        "description": "Query values take precedence over form values. Clears the presented SSO session and SSO/browser-state cookies; id_token_hint is processed best-effort. Redirect only if post_logout_redirect_uri is registered to a client in this tenant; otherwise returns JSON logged-out acknowledgement. This endpoint does not terminate the management session. No client-secret or management JWT is required.",
+        "description": "For a registered client, validate the tenant, client and exact registered end-session redirect. A matching local browser session receives an HTML confirmation form. Legacy requests without a client retain local logout behavior.",
         "tags": [
           "OIDC"
         ],
@@ -19566,12 +19485,20 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "security": [],
         "responses": {
           "200": {
-            "description": "Logged-out acknowledgement",
+            "description": "HTML confirmation for a registered client with a browser session, otherwise a JSON acknowledgement",
             "content": {
               "application/json": {
                 "schema": {
@@ -19582,6 +19509,11 @@
                     }
                   }
                 }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -19590,6 +19522,15 @@
           },
           "500": {
             "description": "Verification context unavailable"
+          },
+          "400": {
+            "description": "Invalid logout request or redirect"
+          },
+          "403": {
+            "description": "Invalid client, tenant, origin or confirmation"
+          },
+          "503": {
+            "description": "Required session or signing authority unavailable"
           }
         },
         "x-clavex-authorization": {
@@ -19597,7 +19538,7 @@
           "group_middleware": [
             "middleware.HTMLPageCSP()"
           ],
-          "handler_checks": "Query values take precedence over form values. Clears the presented SSO session and SSO/browser-state cookies; id_token_hint is processed best-effort. Redirect only if post_logout_redirect_uri is registered to a client in this tenant; otherwise returns JSON logged-out acknowledgement. This endpoint does not terminate the management session. No client-secret or management JWT is required.",
+          "handler_checks": "For a registered client, validate the tenant, client and exact registered end-session redirect. A matching local browser session receives an HTML confirmation form. Legacy requests without a client retain local logout behavior.",
           "management_authority": false
         },
         "x-clavex-route-registration": {
@@ -19620,7 +19561,7 @@
       "post": {
         "operationId": "oidcLogoutPost",
         "summary": "End browser SSO session",
-        "description": "Query values take precedence over form values. Clears the presented SSO session and SSO/browser-state cookies; id_token_hint is processed best-effort. Redirect only if post_logout_redirect_uri is registered to a client in this tenant; otherwise returns JSON logged-out acknowledgement. This endpoint does not terminate the management session. No client-secret or management JWT is required.",
+        "description": "For a registered client, send the form without a query string. A matching browser session, same-origin request and the single-use confirmation value are required to end the session. A cross-origin initiation without a confirmation is redirected to the GET confirmation flow.",
         "tags": [
           "OIDC"
         ],
@@ -19675,6 +19616,18 @@
           },
           "500": {
             "description": "Verification context unavailable"
+          },
+          "400": {
+            "description": "Invalid logout request or redirect"
+          },
+          "403": {
+            "description": "Invalid client, tenant, origin or confirmation"
+          },
+          "503": {
+            "description": "Required session or signing authority unavailable"
+          },
+          "303": {
+            "description": "Redirect to the registered-client confirmation page"
           }
         },
         "requestBody": {
@@ -19692,19 +19645,25 @@
                   },
                   "state": {
                     "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "type": "string"
                   }
                 }
               }
             }
           },
-          "description": "Form fields when supplied. A body is not universally required: existing cookies, Authorization header or accepted query/session parameters may supply the relevant request context; handler validation still applies."
+          "description": "Requires client_id and confirmation for a registered client confirmation. Legacy parameters remain optional."
         },
         "x-clavex-authorization": {
           "group": "tenant",
           "group_middleware": [
             "middleware.HTMLPageCSP()"
           ],
-          "handler_checks": "Query values take precedence over form values. Clears the presented SSO session and SSO/browser-state cookies; id_token_hint is processed best-effort. Redirect only if post_logout_redirect_uri is registered to a client in this tenant; otherwise returns JSON logged-out acknowledgement. This endpoint does not terminate the management session. No client-secret or management JWT is required.",
+          "handler_checks": "For a registered client, send the form without a query string. A matching browser session, same-origin request and the single-use confirmation value are required to end the session. A cross-origin initiation without a confirmation is redirected to the GET confirmation flow.",
           "management_authority": false
         },
         "x-clavex-route-registration": {
@@ -33975,6 +33934,320 @@
             "adminAPIKey": []
           }
         ]
+      }
+    },
+    "/api/v1/spid/instance-config": {
+      "get": {
+        "summary": "Read the shared SPID registration",
+        "operationId": "getPlatformSPIDRegistration",
+        "tags": [
+          "SPID"
+        ],
+        "description": "Installation scope. Requires a superadmin.",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Superadmin required"
+          },
+          "200": {
+            "description": "Current public registration fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "entity_id",
+                    "org_name",
+                    "org_display_name",
+                    "org_locality",
+                    "org_url",
+                    "contact_email",
+                    "entity_type",
+                    "id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "properties": {
+                    "entity_id": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "org_name": {
+                      "type": "string"
+                    },
+                    "org_display_name": {
+                      "type": "string"
+                    },
+                    "org_locality": {
+                      "type": "string"
+                    },
+                    "org_url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "contact_email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "contact_phone": {
+                      "type": "string"
+                    },
+                    "vat_number": {
+                      "type": "string"
+                    },
+                    "ipa_code": {
+                      "type": "string"
+                    },
+                    "entity_type": {
+                      "type": "string",
+                      "enum": [
+                        "private",
+                        "public"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Registration unavailable"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save the shared SPID registration",
+        "operationId": "putPlatformSPIDRegistration",
+        "tags": [
+          "SPID"
+        ],
+        "description": "Installation scope. Requires a superadmin.",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Superadmin required"
+          },
+          "200": {
+            "description": "Saved public registration fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "entity_id",
+                    "org_name",
+                    "org_display_name",
+                    "org_locality",
+                    "org_url",
+                    "contact_email",
+                    "entity_type",
+                    "id",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "properties": {
+                    "entity_id": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "org_name": {
+                      "type": "string"
+                    },
+                    "org_display_name": {
+                      "type": "string"
+                    },
+                    "org_locality": {
+                      "type": "string"
+                    },
+                    "org_url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "contact_email": {
+                      "type": "string",
+                      "format": "email"
+                    },
+                    "contact_phone": {
+                      "type": "string"
+                    },
+                    "vat_number": {
+                      "type": "string"
+                    },
+                    "ipa_code": {
+                      "type": "string"
+                    },
+                    "entity_type": {
+                      "type": "string",
+                      "enum": [
+                        "private",
+                        "public"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid registration"
+          },
+          "500": {
+            "description": "Unable to save registration"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "entity_id",
+                  "org_name",
+                  "org_display_name",
+                  "org_locality",
+                  "org_url",
+                  "contact_email",
+                  "entity_type"
+                ],
+                "properties": {
+                  "entity_id": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "org_name": {
+                    "type": "string"
+                  },
+                  "org_display_name": {
+                    "type": "string"
+                  },
+                  "org_locality": {
+                    "type": "string"
+                  },
+                  "org_url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "contact_email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "contact_phone": {
+                    "type": "string"
+                  },
+                  "vat_number": {
+                    "type": "string"
+                  },
+                  "ipa_code": {
+                    "type": "string"
+                  },
+                  "entity_type": {
+                    "type": "string",
+                    "enum": [
+                      "private",
+                      "public"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/spid/metadata": {
+      "get": {
+        "summary": "Preview the signed shared SPID metadata",
+        "operationId": "getPlatformSPIDMetadata",
+        "tags": [
+          "SPID"
+        ],
+        "description": "Installation scope. Requires a superadmin.",
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Superadmin required"
+          },
+          "200": {
+            "description": "Signed metadata",
+            "content": {
+              "application/samlmetadata+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Registration unavailable"
+          },
+          "500": {
+            "description": "Unable to generate metadata"
+          }
+        }
       }
     }
   },

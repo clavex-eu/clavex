@@ -84,11 +84,11 @@ export default function SuperAdminLayout() {
             License
           </NavLink>
           <NavLink
-            to="/admin/spid-instance"
+            to="/admin/federation-infrastructure"
             className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
           >
             <Fingerprint className="h-4 w-4" />
-            SPID SP
+            Federation Infrastructure
           </NavLink>
         </nav>
 

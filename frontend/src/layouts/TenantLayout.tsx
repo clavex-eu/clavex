@@ -51,21 +51,28 @@ export default function TenantLayout() {
         { to: `${base}/access-reviews`,   icon: ClipboardCheck, label: 'Access Reviews'   },
         { to: `${base}/admin-delegation`, icon: Shield,         label: 'Delegated Admins' },
         { to: `${base}/cross-org-trust`,  icon: ArrowRightLeft, label: 'Cross-Org Trust'  },
-        { to: `${base}/ai-assistant`,     icon: Sparkles,       label: 'AI Assistant'     },
       ],
     },
     {
       label: 'EU Identity',
       items: [
-        { to: `${base}/sweden-connect`, icon: Globe, label: 'Sweden Connect' },
-        { to: `${base}/spid`,                 icon: ShieldCheck, label: 'SPID SP'           },
-        { to: `${base}/eidas`,                icon: Globe,       label: 'eIDAS Node'        },
-        { to: `${base}/eidas-rp-metadata`,    icon: Shield,      label: 'eIDAS RP Metadata' },
-        { to: `${base}/credential-offers`,    icon: QrCode,      label: 'Wallet'            },
-        { to: `${base}/verified-credentials`, icon: Award,       label: 'Clavex Verified'   },
-        { to: `${base}/marketplace`,          icon: Store,       label: 'Marketplace'       },
-        { to: `${base}/wallet-verifier`,      icon: ScanLine,    label: 'Wallet Verifier'   },
-        { to: `${base}/qtsp-assessment`,      icon: Award,       label: 'QTSP Readiness'    },
+        { to: `${base}/euroid`, icon: Globe, label: 'EuroID' },
+      ],
+    },
+    {
+      label: 'Digital Credentials',
+      items: [
+        { to: `${base}/credential-offers`,    icon: QrCode,   label: 'Wallet'                 },
+        { to: `${base}/verified-credentials`, icon: Award,    label: 'Clavex Verified'        },
+        { to: `${base}/marketplace`,          icon: Store,    label: 'Credential Marketplace' },
+        { to: `${base}/wallet-verifier`,      icon: ScanLine, label: 'Wallet Verifier'        },
+        { to: `${base}/qtsp-assessment`,      icon: Award,    label: 'QTSP Readiness'          },
+      ],
+    },
+    {
+      label: 'Tools',
+      items: [
+        { to: `${base}/ai-assistant`, icon: Sparkles, label: 'AI Assistant' },
       ],
     },
     {
@@ -233,7 +240,7 @@ export default function TenantLayout() {
           <select
             id="tenant-mobile-navigation"
             className="w-full min-w-0 rounded-lg p-2 text-sm bg-white text-slate-900"
-            value={navGroups.some(group => group.items.some(item => item.to === pathname)) ? pathname : ''}
+            value={navGroups.flatMap(group => group.items).find(item => item.to === pathname || (item.to.endsWith('/euroid') && pathname.startsWith(item.to + '/')))?.to ?? ''}
             onChange={event => { if (event.target.value) navigate(event.target.value) }}
           >
             <option value="" disabled>Choose a page</option>

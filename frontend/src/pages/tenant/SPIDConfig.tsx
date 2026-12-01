@@ -1,6 +1,6 @@
-import { isAxiosError } from 'axios'
+import { nationalConfigKey, getOptionalConfig } from '@/lib/federationProviders'
 import { useState, useEffect } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
 import { Button, Select, Card, PageHeader, Spinner, Badge } from '@/components/ui'
@@ -41,27 +41,18 @@ const DEFAULT_FORM: FormState = {
   is_active: true,
 }
 
-export default function SPIDConfigPage() {
+export default function SPIDConfigPage({ embedded = false }: { embedded?: boolean }) {
+  const queries = useQueryClient()
   const orgId = useAuthStore((s) => s.orgId)!
   const [form, setForm] = useState<FormState>(DEFAULT_FORM)
-  const [isNew, setIsNew] = useState(false)
 
-  const { data, isLoading } = useQuery<SPIDConfig>({
-    queryKey: ['spid-config', orgId],
-    queryFn: async () => {
-      try {
-        const r = await api.get(`/organizations/${orgId}/spid/config`)
-        return r.data
-      } catch (err) {
-        if (isAxiosError(err) && err.response?.status === 404) {
-          setIsNew(true)
-          return null
-        }
-        throw err
-      }
-    },
+
+  const { data, isLoading, isError } = useQuery({
+    queryKey: nationalConfigKey(orgId, 'spid'),
+    queryFn: () => getOptionalConfig<SPIDConfig>(`/organizations/${orgId}/spid/config`),
     retry: false,
   })
+  const isNew = data === null
 
   useEffect(() => {
     if (data) {
@@ -70,7 +61,6 @@ export default function SPIDConfigPage() {
         attribute_set: data.attribute_set,
         is_active: data.is_active,
       })
-      setIsNew(false)
     }
   }, [data])
 
@@ -78,12 +68,12 @@ export default function SPIDConfigPage() {
     mutationFn: (body: FormState) => api.put(`/organizations/${orgId}/spid/config`, body),
     onSuccess: (res) => {
       const saved: SPIDConfig = res.data
+      queries.setQueryData(nationalConfigKey(orgId, 'spid'), saved)
       setForm({
         authn_level: saved.authn_level,
         attribute_set: saved.attribute_set,
         is_active: saved.is_active,
       })
-      setIsNew(false)
       toast.success(isNew ? 'SPID configuration created' : 'SPID configuration saved')
     },
     onError: () => toast.error('Failed to save SPID configuration'),
@@ -93,13 +83,14 @@ export default function SPIDConfigPage() {
     setForm((prev) => ({ ...prev, [key]: value }))
 
   if (isLoading) return <Spinner />
+  if (isError) return <p role="alert">SPID policy could not be loaded.</p>
 
   const preset = detectPreset(form.attribute_set)
 
   return (
     <div>
       <PageHeader
-        title="SPID"
+        title={embedded ? 'Organization policy' : 'SPID'}
         subtitle="Authentication preferences for this organization"
         action={
           <Button onClick={() => save.mutate(form)} disabled={save.isPending}>

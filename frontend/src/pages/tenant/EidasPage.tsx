@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { nationalConfigKey } from '@/lib/federationProviders'
 import { useState, useEffect } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -69,6 +71,7 @@ const textarea: React.CSSProperties = {
 }
 
 export default function EidasPage() {
+  const queries = useQueryClient()
   const orgId = useAuthStore((s) => s.orgId)
   const [cfg, setCfg] = useState<EidasConfig>({
     entity_id: '',
@@ -84,6 +87,7 @@ export default function EidasPage() {
   })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [configured, setConfigured] = useState(false)
 
   useEffect(() => {
@@ -95,7 +99,7 @@ export default function EidasPage() {
       })
       .catch(err => {
         if (err.response?.status !== 404) {
-          toast.error('Failed to load eIDAS config')
+          setLoadFailed(true)
         }
       })
       .finally(() => setLoading(false))
@@ -108,6 +112,7 @@ export default function EidasPage() {
     try {
       const r = await api.put(`/organizations/${orgId}/eidas`, cfg)
       setCfg(r.data)
+      queries.setQueryData(nationalConfigKey(orgId, 'eidas'), r.data)
       setConfigured(true)
       toast.success('eIDAS configuration saved')
     } catch {
@@ -149,6 +154,8 @@ export default function EidasPage() {
       <RefreshCw size={22} style={{ animation: 'spin 1s linear infinite', opacity: 0.4 }} />
     </div>
   )
+
+  if (loadFailed) return <p role="alert">eIDAS configuration could not be loaded.</p>
 
   return (
     <div>

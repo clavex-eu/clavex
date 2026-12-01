@@ -60,7 +60,8 @@ import TenantSessionsPage from '@/pages/tenant/Sessions'
 import TenantWebhooksPage from '@/pages/tenant/Webhooks'
 import TenantScimPushPage from '@/pages/tenant/ScimPush'
 import TenantSettingsPage from '@/pages/tenant/Settings'
-import TenantIdentityProvidersPage, { TenantSwedenConnectPage } from '@/pages/tenant/IdentityProviders'
+import EuroID from '@/pages/tenant/EuroID'
+import TenantIdentityProvidersPage from '@/pages/tenant/IdentityProviders'
 import CredentialStatusPage from '@/pages/tenant/CredentialStatus'
 import RiskDashboardPage from '@/pages/tenant/RiskDashboard'
 import ShieldDashboardPage from '@/pages/tenant/ShieldDashboard'
@@ -69,7 +70,6 @@ import CredentialSchemaGeneratorPage from '@/pages/tenant/CredentialSchemaGenera
 import CredentialAnalyticsPage from '@/pages/tenant/CredentialAnalytics'
 import PolicySimulatePage from '@/pages/tenant/PolicySimulate'
 import PolicyBatchSimulatePage from '@/pages/tenant/PolicyBatchSimulate'
-import EidasPage from '@/pages/tenant/EidasPage'
 import TenantGrantsPage from '@/pages/tenant/Grants'
 import PolicyEditorPage from '@/pages/tenant/PolicyEditor'
 import LoginIntelligencePage from '@/pages/tenant/LoginIntelligence'
@@ -83,7 +83,6 @@ import MDSCatalogPage from '@/pages/tenant/MDSCatalog'
 import CredentialOffersPage from '@/pages/tenant/CredentialOffers'
 import OnboardingWizardPage from '@/pages/tenant/OnboardingWizard'
 import WalletVerifierPage from '@/pages/tenant/WalletVerifier'
-import EidasRPMetadataPage from '@/pages/tenant/EidasRPMetadata'
 import SCIMCompliancePage from '@/pages/tenant/SCIMCompliance'
 import LifecycleRulesPage from '@/pages/tenant/LifecycleRules'
 import AccessReviewsPage from '@/pages/tenant/AccessReviews'
@@ -106,7 +105,6 @@ import EntityReviewPage from '@/pages/tenant/EntityReview'
 import CrossOrgTrustPage from '@/pages/tenant/CrossOrgTrust'
 import CompliancePage from '@/pages/tenant/Compliance'
 import SecurityCenterPage from '@/pages/tenant/SecurityCenter'
-import SPIDConfigPage from '@/pages/tenant/SPIDConfig'
 import EnrichmentHookPage from '@/pages/tenant/EnrichmentHook'
 import RateLimitsPage from '@/pages/tenant/RateLimits'
 import EmailPolicyPage from '@/pages/tenant/EmailPolicy'
@@ -183,7 +181,8 @@ export default function App() {
           <Route path="api-keys" element={<SuperadminAPIKeysPage />} />
           <Route path="signing-keys" element={<SuperadminSigningKeysPage />} />
           <Route path="license" element={<LicensePage />} />
-          <Route path="spid-instance" element={<SPIDInstanceConfigPage />} />
+          <Route path="spid-instance" element={<Navigate to="/admin/federation-infrastructure" replace />} />
+          <Route path="federation-infrastructure" element={<SPIDInstanceConfigPage />} />
         </Route>
 
         {/* Tenant admin section */}
@@ -210,8 +209,9 @@ export default function App() {
           <Route path="webhooks" element={<TenantWebhooksPage />} />
           <Route path="scim-push" element={<TenantScimPushPage />} />
           <Route path="identity-providers" element={<TenantIdentityProvidersPage />} />
-          <Route path="sweden-connect" element={<TenantSwedenConnectPage />} />
-          <Route path="spid" element={<SPIDConfigPage />} />
+          <Route path="euroid/:scheme?/:section?" element={<EuroID />} />
+          <Route path="sweden-connect" element={<Navigate to="../euroid/sweden-connect/configuration" replace />} />
+          <Route path="spid" element={<Navigate to="../euroid/spid/configuration" replace />} />
           <Route path="credentials" element={<CredentialStatusPage />} />
           <Route path="risk-dashboard" element={<RiskDashboardPage />} />
           <Route path="security/breached-passwords" element={<BreachedPasswordsPage />} />
@@ -223,7 +223,7 @@ export default function App() {
           <Route path="policy-simulate" element={<PolicySimulatePage />} />
           <Route path="policy-batch-simulate" element={<PolicyBatchSimulatePage />} />
           <Route path="grants" element={<TenantGrantsPage />} />
-          <Route path="eidas" element={<EidasPage />} />
+          <Route path="eidas" element={<Navigate to="../euroid/eidas/configuration" replace />} />
           <Route path="policy-editor" element={<PolicyEditorPage />} />
           <Route path="login-intelligence" element={<LoginIntelligencePage />} />
           <Route path="lockout-admin" element={<LockoutAdminPage />} />
@@ -236,7 +236,7 @@ export default function App() {
           <Route path="credential-offers" element={<CredentialOffersPage />} />
           <Route path="onboarding" element={<OnboardingWizardPage />} />
           <Route path="wallet-verifier" element={<WalletVerifierPage />} />
-          <Route path="eidas-rp-metadata" element={<EidasRPMetadataPage />} />
+          <Route path="eidas-rp-metadata" element={<Navigate to="../euroid/eidas/metadata" replace />} />
           <Route path="scim-compliance" element={<SCIMCompliancePage />} />
           <Route path="lifecycle-rules" element={<LifecycleRulesPage />} />
           <Route path="access-reviews" element={<AccessReviewsPage />} />

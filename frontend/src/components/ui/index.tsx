@@ -169,6 +169,8 @@ export function Modal({ open, title, description, onClose, children, size = 'md'
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" style={{ animation: 'fadeIn 0.15s ease-out' }} onClick={onClose} />
       <div
+        role="dialog"
+        aria-label={title}
         className={cn('relative z-10 w-full bg-white overflow-hidden', modalSizes[size])}
         style={{
           borderRadius: 'var(--clavex-radius-xl)',

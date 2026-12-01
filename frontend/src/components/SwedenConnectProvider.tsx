@@ -1,9 +1,11 @@
 import { downloadFederationCertificate, type FederationCredential } from '@/components/FederationCredentials'
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FederatedIdentityAudit, FederatedIdentityLifecycle, type Enrollment, type Binding, type IdentityAuditEntry } from '@/components/FederatedIdentityLifecycle'
+import { getOptionalConfig, swedenKey } from '@/lib/federationProviders'
 import toast from 'react-hot-toast'
-import api, { toArr } from '@/lib/api'
+import api from '@/lib/api'
 import { Button, Card, Input, Select } from '@/components/ui'
 
 interface Configuration {
@@ -43,29 +45,10 @@ interface Provider {
   custody?: Record<string, { purpose: string; sha256: string }>
 }
 
-interface Enrollment {
-  id: string
-  user_id: string
-  state: string
-  expires_at: string
-  evidence_reference?: string
-  issuer?: string
-  subject_format?: string
-  assurance?: string
-  authenticated_at?: string
-}
-
-interface Binding {
-  id: string
-  user_id: string
-  issuer: string
-  revoked_at?: string
-}
-
 interface Status {
   enrollments: Enrollment[]
   bindings: Binding[]
-  audit: { action: string; resource_id: string; created_at: string }[]
+  audit: IdentityAuditEntry[]
 }
 
 interface Launch {
@@ -79,40 +62,21 @@ const loa = 'http://id.elegnamnden.se/loa/1.0/'
 const sector = 'http://id.elegnamnden.se/st/1.0/'
 const input = 'w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm'
 
-export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
+export default function SwedenConnectProvider({ orgId, section }: { orgId: string; section: 'configuration' | 'identities' | 'audit' | 'metadata' }) {
   const root = `/organizations/${orgId}/identity-providers/sweden-connect`
   const queries = useQueryClient()
   const providerQuery = useQuery({
-    queryKey: ['sweden-provider', orgId],
-    queryFn: async (): Promise<Provider | null> => {
-      try {
-        return (await api.get<Provider>(root + '/config')).data
-      } catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) return null
-        throw error
-      }
-    },
+    queryKey: swedenKey(orgId),
+    queryFn: () => getOptionalConfig<Provider>(root + '/config'),
+    retry: false,
   })
   const provider = providerQuery.data
   const status = useQuery({
     queryKey: ['sweden-enrollment', orgId],
     queryFn: () => api.get<Status>(root + '/enrollments').then((result) => result.data),
-    enabled: provider?.sql_authority === true,
+    enabled: provider?.sql_authority === true && (section === 'identities' || section === 'audit'),
   })
   const [draft, setDraft] = useState<{ revision?: number; configuration: Configuration; enabled: boolean }>()
-  const [user, setUser] = useState('')
-  const [search, setSearch] = useState('')
-  const users = useQuery({
-    queryKey: ['sweden-enrollment-users', orgId, search],
-    queryFn: async () => {
-      const result = await api.get(`/organizations/${orgId}/users`, {
-        params: { q: search.trim(), limit: 25 },
-      })
-      return toArr<{ id: string; email: string; is_active: boolean }>(result.data)
-        .filter((account) => account.is_active)
-    },
-    enabled: provider?.sql_authority === true && search.trim().length >= 2,
-  })
   const [launch, setLaunch] = useState<Launch>()
   const configuration = draft?.configuration ?? provider?.configuration
   const enabled = draft?.enabled ?? provider?.enabled ?? false
@@ -142,7 +106,7 @@ export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
 
   if (providerQuery.isError) return <p role="status" className="mb-4 text-sm text-red-700">Sweden Connect configuration is unavailable.</p>
   if (providerQuery.isPending) return <p role="status">Loading Sweden Connect configuration…</p>
-  if (!provider || !configuration) return <p role="status">Sweden Connect is not configured for this organization.</p>
+  if (!provider || !configuration) return <Card className="p-5 text-sm text-gray-700">Sweden Connect requires a platform-provisioned registration and custody references for this organization.</Card>
   const managed = configuration.signing_ref.startsWith('managed:') || configuration.encryption_ref.startsWith('managed:')
   const candidates = (provider.managed_credentials ?? []).filter(item => item.state === 'ready' &&
     Date.parse(item.not_after) > Date.now() && ['saml-request-signing', 'saml-decryption'].includes(item.purpose) &&
@@ -164,6 +128,40 @@ export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
     }
   }
 
+  if (section === 'metadata') {
+    const metadataURL = new URL('/swedenconnect/metadata', configuration.acs)
+    return <Card className="space-y-3 p-5">
+      <h2 className="font-semibold">Service provider metadata</h2>
+      <dl className="grid gap-3 text-sm md:grid-cols-2">
+        <div><dt className="font-medium">SP EntityID</dt><dd className="break-all">{configuration.entity_id}</dd></div>
+        <div><dt className="font-medium">Assertion consumer service</dt><dd className="break-all">{configuration.acs}</dd></div>
+        <div><dt className="font-medium">Signing certificate SHA-256</dt><dd className="break-all">{configuration.signing_sha256}</dd></div>
+        <div><dt className="font-medium">Encryption certificate SHA-256</dt><dd className="break-all">{configuration.encryption_sha256}</dd></div>
+      </dl>
+      {metadataURL.protocol === 'https:' && <a className="text-sm font-medium text-emerald-800 underline"
+        href={metadataURL.toString()} target="_blank" rel="noreferrer">Open runtime metadata</a>}
+    </Card>
+  }
+  if (section !== 'configuration') {
+    if (!provider.sql_authority) return <Card className="p-5 text-sm text-gray-700">Identity administration becomes available after SQL authority is active.</Card>
+    if (status.isPending) return <p role="status">Loading identity records…</p>
+    if (status.isError) return <p role="alert">Identity records could not be loaded.</p>
+    return <Card className="p-5">
+      {section === 'audit' ? <FederatedIdentityAudit orgId={orgId} entries={status.data.audit} /> :
+        <FederatedIdentityLifecycle orgId={orgId} provider="Sweden Connect" enrollments={status.data.enrollments}
+          bindings={status.data.bindings} busy={operation.isPending} canEnroll={!!provider.enabled}
+          refreshing={status.isFetching} onRefresh={() => void status.refetch()}
+          onCreate={userId => operation.mutate({ path: '/enrollments', body: { user_id: userId } })}
+          onDecision={(id, approve) => operation.mutate({ path: `/enrollments/${id}/decision`, body: { approve } })}
+          onRevoke={id => operation.mutate({ path: `/bindings/${id}/revoke` })}
+          launch={launch && new URL(launch.start_url).origin === new URL(configuration.acs).origin && (
+            <form method="post" action={launch.start_url} target="_blank" rel="noopener noreferrer" onSubmit={() => window.setTimeout(() => setLaunch(undefined), 0)}>
+              <input type="hidden" name="challenge" value={launch.challenge} />
+              <Button type="submit">Authenticate upstream</Button>
+            </form>
+          )} />}
+    </Card>
+  }
 
 
   const update = (value: Partial<Configuration>, nextEnabled = enabled) =>
@@ -322,78 +320,6 @@ export default function SwedenConnectProvider({ orgId }: { orgId: string }) {
           </section>
 
 
-          <section className="mt-5 border-t border-gray-200 pt-4">
-            <h3 className="mb-2 font-medium">Identity enrollment</h3>
-            <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
-              event.preventDefault()
-              operation.mutate({ path: '/enrollments', body: { user_id: user.trim() } })
-            }}>
-              <label className="min-w-60 text-sm">
-                Find a local user
-                <input className={input} type="search" value={search} onChange={(event) => {
-                  setSearch(event.target.value)
-                  setUser('')
-                }} />
-              </label>
-              <label className="min-w-60 text-sm">
-                Local user
-                <select className={input} value={user} onChange={(event) => setUser(event.target.value)} required>
-                  <option value="">Select a user</option>
-                  {users.data?.map((account) => <option key={account.id} value={account.id}>{account.email}</option>)}
-                </select>
-              </label>
-              {users.isError && <p role="status" className="text-sm text-red-700">User search is unavailable. Check your tenant user permissions.</p>}
-              <Button type="submit" disabled={busy || !provider.enabled || !user}>Create enrollment</Button>
-              <Button type="button" disabled={status.isFetching} onClick={() => void status.refetch()}>Reload identities</Button>
-            </form>
-            {launch && new URL(launch.start_url).origin === new URL(configuration.acs).origin && (
-              <form className="mt-3" method="post" action={launch.start_url} target="_blank" rel="noopener noreferrer" onSubmit={() => window.setTimeout(() => setLaunch(undefined), 0)}>
-                <input type="hidden" name="challenge" value={launch.challenge} />
-                <Button type="submit">Authenticate upstream</Button>
-              </form>
-            )}
-            {status.isError && <p role="status" className="mt-2 text-sm text-red-700">Enrollment status is unavailable.</p>}
-            <ul className="mt-3 divide-y divide-gray-100 text-sm">
-              {status.data?.enrollments.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div><p>{item.user_id} · {item.state}</p>
-                    {item.evidence_reference && <p className="break-all text-gray-600">{item.issuer} · Verified persistent identity {item.evidence_reference}{item.assurance ? ` · ${item.assurance}` : ''}</p>}
-                  </div>
-                  {item.state === 'verified' && Date.parse(item.expires_at) > Date.now() && (
-                    <div className="flex gap-2">
-                      <Button disabled={busy} onClick={() => {
-                        if (window.confirm(`Approve the verified identity for local user ${item.user_id}?`)) {
-                          operation.mutate({ path: `/enrollments/${item.id}/decision`, body: { approve: true } })
-                        }
-                      }}>Approve</Button>
-                      <Button disabled={busy} onClick={() => operation.mutate({ path: `/enrollments/${item.id}/decision`, body: { approve: false } })}>Reject</Button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <h3 className="mt-4 font-medium">External bindings</h3>
-            <ul className="divide-y divide-gray-100 text-sm">
-              {status.data?.bindings.map((binding) => (
-                <li key={binding.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <span>{binding.user_id} · {binding.revoked_at ? 'Revoked' : 'Active'} · {binding.issuer}</span>
-                  {!binding.revoked_at && <Button disabled={busy} onClick={() => {
-                    if (window.confirm('Revoke this external identity binding for future login?')) {
-                      operation.mutate({ path: `/bindings/${binding.id}/revoke` })
-                    }
-                  }}>Revoke</Button>}
-                </li>
-              ))}
-            </ul>
-          </section>
-          <details className="mt-4 border-t border-gray-200 pt-4">
-            <summary className="cursor-pointer text-sm font-medium">Audit history</summary>
-            <ul className="mt-2 text-sm text-gray-600">
-              {status.data?.audit.map((event) => (
-                <li key={`${event.resource_id}-${event.created_at}`}>{new Date(event.created_at).toLocaleString()} · {event.action} · {event.resource_id}</li>
-              ))}
-            </ul>
-          </details>
         </>
       )}
     </Card>

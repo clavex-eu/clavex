@@ -41,11 +41,11 @@ export default function SPIDInstanceConfigPage() {
   const [form, setForm] = useState<FormState>(DEFAULT_FORM)
   const [isNew, setIsNew] = useState(false)
 
-  const { data, isLoading } = useQuery<SPIDInstanceConfig>({
+  const { data, isLoading, isError } = useQuery<SPIDInstanceConfig>({
     queryKey: ['spid-instance-config'],
     queryFn: async () => {
       try {
-        const r = await api.get('/admin/spid/instance-config')
+        const r = await api.get('/spid/instance-config')
         return r.data
       } catch (err) {
         if (isAxiosError(err) && err.response?.status === 404) {
@@ -84,7 +84,7 @@ export default function SPIDInstanceConfigPage() {
         vat_number: body.vat_number || undefined,
         ipa_code: body.ipa_code || undefined,
       }
-      return api.put('/admin/spid/instance-config', payload)
+      return api.put('/spid/instance-config', payload)
     },
     onSuccess: (res) => {
       const saved: SPIDInstanceConfig = res.data
@@ -108,7 +108,7 @@ export default function SPIDInstanceConfigPage() {
 
   const downloadMetadata = async () => {
     try {
-      const res = await api.get('/admin/spid/metadata', { responseType: 'blob' })
+      const res = await api.get('/spid/metadata', { responseType: 'blob' })
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/xml' }))
       const a = document.createElement('a')
       a.href = url
@@ -126,12 +126,13 @@ export default function SPIDInstanceConfigPage() {
     setForm((prev) => ({ ...prev, [key]: value }))
 
   if (isLoading) return <Spinner />
+  if (isError) return <p role="alert">Platform federation configuration could not be loaded.</p>
 
   return (
     <div>
       <PageHeader
-        title="SPID Service Provider"
-        subtitle="Instance-level SP identity and signing certificate — submitted to AgID for accreditation"
+        title="Federation Infrastructure"
+        subtitle="Shared SPID registration, service provider identity and signing certificate"
         action={
           <div className="flex gap-2">
             {!isNew && (

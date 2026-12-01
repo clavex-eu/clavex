@@ -1,34 +1,13 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, Globe, X } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { Link, useParams } from 'react-router'
+import { type DirectoryProvider as IDP, isNationalBroker, schemes, useNationalInventory, brokerEnvironment } from '@/lib/federationProviders'
 import api from '@/lib/api'
 import { Button, Card, PageHeader, Spinner, Modal, ManagedBadge } from '@/components/ui'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
-
-interface IDP {
-  id: string
-  org_id: string
-  name: string
-  provider_type: string
-  client_id: string
-  authorization_url: string
-  token_url: string
-  userinfo_url: string | null
-  scopes: string
-  email_claim: string
-  first_name_claim: string
-  last_name_claim: string
-  is_active: boolean
-  allow_jit: boolean
-  roles_claim: string | null
-  role_claim_mappings: Record<string, string>
-  apple_team_id?: string | null
-  apple_key_id?: string | null
-  managed_by?: string | null
-  managed_ref?: string | null
-}
 
 interface IDPForm {
   name: string
@@ -203,10 +182,12 @@ const BLANK_FORM: IDPForm = {
 function IDPFormModal({
   orgId,
   editing,
+  initialType,
   onClose,
 }: {
   orgId: string
   editing: IDP | null
+  initialType: string
   onClose: () => void
 }) {
   const qc = useQueryClient()
@@ -232,22 +213,11 @@ function IDPFormModal({
           apple_key_id:      editing.apple_key_id ?? '',
           apple_private_key: '',
         }
-      : { ...BLANK_FORM },
+      : { ...BLANK_FORM, ...PRESETS[initialType], provider_type: initialType },
   )
 
   const set = <K extends keyof IDPForm>(key: K, val: IDPForm[K]) =>
     setForm((prev) => ({ ...prev, [key]: val }))
-
-  const applyPreset = (type: string) => {
-    const preset = PRESETS[type] ?? {}
-    setForm((prev) => ({
-      ...prev,
-      provider_type: type,
-      ...preset,
-      // Reset Apple fields when switching away
-      ...(type !== 'apple' ? { apple_team_id: '', apple_key_id: '', apple_private_key: '' } : {}),
-    }))
-  }
 
   const save = useMutation({
     mutationFn: (body: IDPForm) =>
@@ -290,27 +260,9 @@ function IDPFormModal({
       size="lg"
     >
       <div className="space-y-4">
-        {/* Preset picker */}
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-2">Provider type</label>
-          <div className="flex flex-wrap gap-2">
-            {(['oidc', 'google', 'github', 'microsoft', 'gitlab', 'apple', 'linkedin'] as const).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => applyPreset(t)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                  form.provider_type === t
-                    ? 'bg-[var(--clavex-primary)] text-white border-[var(--clavex-primary)]'
-                    : 'border-gray-300 text-gray-600 hover:border-[var(--clavex-primary)]'
-                }`}
-              >
-                <ProviderIcon type={t} className="h-3.5 w-3.5" />
-                {PROVIDER_LABELS[t]}
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="flex items-center gap-2 text-sm font-medium text-gray-700">
+          <ProviderIcon type={form.provider_type} /> {PROVIDER_LABELS[form.provider_type] ?? form.provider_type.toUpperCase()}
+        </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {textField('Display name', 'name', { required: true, placeholder: 'e.g. Company SSO' })}
@@ -486,129 +438,106 @@ function IDPFormModal({
 
 // ── Main export ────────────────────────────────────────────────────────────────
 
-export default function IdentityProvidersPage({ orgId }: Props) {
+const categories = [
+  { title: 'Enterprise', types: ['oidc', 'microsoft', 'gitlab'] },
+  { title: 'Social', types: ['google', 'github', 'apple', 'linkedin'] },
+]
+
+export function ProviderDirectory({ orgId, providers }: { orgId: string; providers: IDP[] }) {
   const qc = useQueryClient()
-  const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<IDP | null>(null)
-
-  const { data: providers, isLoading } = useQuery<IDP[]>({
-    queryKey: ['idps', orgId],
-    queryFn: () => api.get(`/organizations/${orgId}/identity-providers`).then((r) => r.data),
-  })
-
   const remove = useMutation({
-    mutationFn: (id: string) =>
-      api.delete(`/organizations/${orgId}/identity-providers/${id}`),
+    mutationFn: (id: string) => api.delete(`/organizations/${orgId}/identity-providers/${id}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['idps', orgId] })
+      void qc.invalidateQueries({ queryKey: ['idps', orgId] })
       toast.success('Provider removed')
     },
     onError: () => toast.error('Failed to remove provider'),
   })
 
-  const openCreate = () => { setEditing(null); setModalOpen(true) }
-  const openEdit = (idp: IDP) => { setEditing(idp); setModalOpen(true) }
-
   return (
-    <div>
-      <PageHeader
-        title="Identity Providers"
-        action={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            Add provider
-          </Button>
-        }
-      />
-
-      {isLoading ? (
-        <Spinner />
-      ) : !providers?.length ? (
-        <Card className="p-12 text-center">
-          <Globe className="h-10 w-10 mx-auto mb-3 text-gray-300" />
-          <p className="text-sm text-gray-500 font-medium">No identity providers configured</p>
-          <p className="text-xs text-gray-400 mt-1">
-            Connect Google, GitHub, Apple, LinkedIn or any OIDC-compatible provider.
-          </p>
-          <div className="mt-4">
-            <Button onClick={openCreate}>
-              <Plus className="h-4 w-4" />
-              Add your first provider
-            </Button>
-          </div>
-        </Card>
-      ) : (
-        <Card>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100">
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Name</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Type</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Client ID</th>
-                <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Status</th>
-                <th className="px-4 py-3" />
+    <>
+      {providers.length > 0 && <Card className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-gray-50 text-gray-600">
+            <tr>
+              {['Provider', 'Protocol', 'Ownership / environment', 'Status', ''].map(title => <th key={title} className="px-4 py-3">{title}</th>)}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {providers.map(idp => {
+              const category = categories.find(group => group.types.includes(idp.provider_type))?.title
+              return <tr key={idp.id}>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2 font-medium"><ProviderIcon type={idp.provider_type} />{idp.name}
+                    <ManagedBadge managedBy={idp.managed_by} managedRef={idp.managed_ref} />
+                  </div>
+                  <span className="text-xs text-gray-600">{category ?? (isNationalBroker(idp) ? 'National identity' : 'Federated login')}{idp.allow_jit && ' · JIT provisioning'}</span>
+                </td>
+                <td className="px-4 py-3">{idp.provider_type === 'github' ? 'OAuth 2.0' : ['oidc', 'google', 'microsoft', 'gitlab', 'apple', 'linkedin', 'cie', 'bundid'].includes(idp.provider_type) ? 'OIDC' : 'OAuth / OIDC'}</td>
+                <td className="px-4 py-3">Organization{brokerEnvironment(idp) && ` · ${brokerEnvironment(idp)}`}</td>
+                <td className="px-4 py-3"><span className={idp.is_active ? 'text-emerald-700' : 'text-gray-600'}>{idp.is_active ? 'Enabled' : 'Disabled'}</span></td>
+                <td className="px-4 py-3">
+                  <div className="flex justify-end gap-3">
+                    <button type="button" onClick={() => setEditing(idp)} aria-label={`Edit ${idp.name}`}><Pencil className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => {
+                      if (confirm(`Remove "${idp.name}"?`)) remove.mutate(idp.id)
+                    }} aria-label={`Delete ${idp.name}`}><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {providers.map((idp) => (
-                <tr key={idp.id} className="border-b border-gray-50 hover:bg-gray-50/50 transition-colors">
-                  <td className="px-4 py-3 font-medium text-gray-900">
-                    <div className="flex items-center gap-1.5">
-                      <span>{idp.name}</span>
-                      <ManagedBadge managedBy={idp.managed_by} managedRef={idp.managed_ref} />
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700">
-                      <ProviderIcon type={idp.provider_type} className="h-3 w-3" />
-                      {PROVIDER_LABELS[idp.provider_type] ?? idp.provider_type}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-gray-500 font-mono text-xs truncate max-w-[200px]">
-                    {idp.client_id}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                        idp.is_active
-                          ? 'bg-green-50 text-green-700'
-                          : 'bg-gray-100 text-gray-500'
-                      }`}
-                    >
-                      {idp.is_active ? 'Active' : 'Disabled'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-1 justify-end">
-                      <button
-                        onClick={() => openEdit(idp)}
-                        className="p-1.5 rounded hover:bg-gray-100 text-gray-500 transition-colors"
-                        title="Edit"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Remove "${idp.name}"?`)) remove.mutate(idp.id)
-                        }}
-                        className="p-1.5 rounded hover:bg-red-50 text-gray-500 hover:text-red-600 transition-colors"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      )}
-
-      {modalOpen && (
-        <IDPFormModal orgId={orgId} editing={editing} onClose={() => setModalOpen(false)} />
-      )}
-    </div>
+            })}
+          </tbody>
+        </table>
+      </Card>}
+      {editing && <IDPFormModal key={editing.id} orgId={orgId} editing={editing} initialType={editing.provider_type} onClose={() => setEditing(null)} />}
+    </>
   )
 }
 
+export default function IdentityProvidersPage({ orgId }: Props) {
+  const { orgSlug } = useParams()
+  const euroId = `/admin/${orgSlug}/euroid`
+  const inventory = useNationalInventory(orgId)
+  const generic = (inventory.directory.data ?? []).filter(idp => !isNationalBroker(idp))
+  const [adding, setAdding] = useState(false)
+  const [type, setType] = useState<string>()
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Identity Providers" subtitle="Enterprise, social and national federation for this organization"
+        action={<Button onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add provider</Button>} />
+      {inventory.failed.length > 0 && <p role="status" className="text-sm text-amber-800">Configuration unavailable for {inventory.failed.join(', ')}.</p>}
+      {inventory.loading && <Spinner />}
+      {!inventory.loading && !inventory.failed.length && generic.length === 0 && inventory.rows.length === 0 &&
+        <Card className="p-6 text-sm text-gray-600">This organization has no configured identity providers.</Card>}
+      <ProviderDirectory orgId={orgId} providers={generic} />
+      {inventory.rows.length > 0 && <Card className="divide-y divide-gray-100">
+        <h2 className="px-4 py-3 text-sm font-semibold">National and European identity</h2>
+        {inventory.rows.map(row => <Link key={row.id} to={`${euroId}/${row.scheme}/${row.tab}`}
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm hover:bg-gray-50">
+          <span className="font-medium">{row.name}</span>
+          <span className="text-gray-600">{[row.protocol, row.ownership, row.environment, row.status].filter(Boolean).join(' · ')}</span>
+        </Link>)}
+      </Card>}
+      {adding && <Modal open title="Add Identity Provider" onClose={() => setAdding(false)}>
+        <div className="space-y-5">
+          {categories.map(category => <section key={category.title}>
+            <h3 className="mb-2 text-sm font-semibold">{category.title}</h3>
+            <div className="flex flex-wrap gap-2">{category.types.map(value =>
+              <Button key={value} variant="secondary" onClick={() => { setAdding(false); setType(value) }}>
+                <ProviderIcon type={value} />{value === 'oidc' ? 'OpenID Connect' : PROVIDER_LABELS[value]}
+              </Button>)}</div>
+          </section>)}
+          <section>
+            <h3 className="mb-2 text-sm font-semibold">National and European identity</h3>
+            <div className="flex flex-wrap gap-2">{schemes.map(scheme => <Link key={scheme.id} to={`${euroId}/${scheme.id}`}
+              className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium hover:bg-gray-50" onClick={() => setAdding(false)}>{scheme.name}</Link>)}</div>
+          </section>
+          <Button variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
+        </div>
+      </Modal>}
+      {type && <IDPFormModal key={type} orgId={orgId} editing={null} initialType={type} onClose={() => setType(undefined)} />}
+    </div>
+  )
+}

@@ -995,9 +995,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		platformFederationKeys.PUT("/:credential_id/grant", oidcH.SetFederationCredentialGrant)
 
 		// SPID instance config — global, not org-scoped (singleton SP identity + keypair)
-		admin.GET("/spid/instance-config", spidH.GetInstanceConfig)
-		admin.PUT("/spid/instance-config", spidH.UpsertInstanceConfig)
-		admin.GET("/spid/metadata", spidH.GetMetadataAdmin)
+		admin.GET("/spid/instance-config", spidH.GetInstanceConfig, middleware.RequireSuperAdmin())
+		admin.PUT("/spid/instance-config", spidH.UpsertInstanceConfig, middleware.RequireSuperAdmin())
+		admin.GET("/spid/metadata", spidH.GetMetadataAdmin, middleware.RequireSuperAdmin())
 
 		// Per-org resources — scoped to caller's org (or superadmin)
 		orgScoped := admin.Group("/organizations/:org_id", middleware.RequireOrgAccess())

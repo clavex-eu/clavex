@@ -20,6 +20,7 @@ import (
 
 	"github.com/beevik/etree"
 	"github.com/clavex-eu/clavex/internal/config"
+	"github.com/clavex-eu/clavex/internal/license"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/session"
@@ -91,7 +92,9 @@ func TestSECWSFedMountedIsolation(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Auth.AdminSecret = "owned-wsfed-admin-secret-at-least-32-characters"
 	cfg.Auth.IssuerBase = "https://issuer.example.invalid"
-	srv := New(cfg, pool, rdb, keys)
+	srv := newServer(cfg, pool, rdb, keys, func() license.State {
+		return license.State{Tier: "business", Valid: true, LicenseExpiresAt: time.Now().Add(time.Hour)}
+	})
 	t.Cleanup(func() { repository.SetDispatcher(nil) })
 	app := httptest.NewServer(srv.echo)
 	t.Cleanup(app.Close)
