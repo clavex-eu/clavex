@@ -50,7 +50,7 @@ func Introspect(
 	}
 
 	// Check revocation list
-	if revoked, _ := store.IsRevoked(ctx, jti); revoked {
+	if revoked, err := store.IsRevoked(ctx, jti); err != nil || revoked {
 		return inactive
 	}
 

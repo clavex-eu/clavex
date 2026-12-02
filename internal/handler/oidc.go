@@ -2393,10 +2393,11 @@ func (h *OIDCHandler) Introspect(c echo.Context) error {
 	token := c.FormValue("token")
 	cacheKey := introspectCacheKey(tc.Issuer, token)
 
-	// Cache hit — return immediately
+	// Reuse cached denials only. Recheck active tokens against current
+	// revocation authority, including late cache fills.
 	if cached, err := h.rdb.Get(ctx, cacheKey).Bytes(); err == nil {
 		var resp oidc.IntrospectionResponse
-		if json.Unmarshal(cached, &resp) == nil {
+		if json.Unmarshal(cached, &resp) == nil && !resp.Active {
 			return c.JSON(http.StatusOK, resp)
 		}
 	}
@@ -2659,7 +2660,7 @@ func (h *OIDCHandler) UserInfo(c echo.Context) error {
 		span.SetStatus(otelcodes.Error, "invalid token")
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid token")
 	}
-	if revoked, _ := h.store.IsRevoked(ctx, jti); revoked {
+	if revoked, err := h.store.IsRevoked(ctx, jti); err != nil || revoked {
 		return echo.NewHTTPError(http.StatusUnauthorized, "token revoked")
 	}
 
