@@ -365,7 +365,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	usageH := handler.NewUsageHandler(pool)
 	ssfH := handler.NewSSFHandler(pool, keys, func(c echo.Context, slug string) string {
 		return oidcH.IssuerFromRequest(c, slug)
-	})
+	}).WithPollAuthority(oidcH)
 	// security events (account-disabled, sessions-revoked, credential-change).
 	ssfBaseConfig := &ssf.SETConfig{
 		PrivateKey: keys.PrivateKey(),

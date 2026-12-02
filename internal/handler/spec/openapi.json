@@ -13266,6 +13266,11 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Opaque token for reading the curated score of the organization."
+      },
+      "ssfPollAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Issuer-owned access token for the registered stream client."
       }
     },
     "responses": {
@@ -105718,17 +105723,57 @@
             }
           }
         ],
-        "security": [],
+        "security": [
+          {
+            "ssfPollAccessToken": []
+          }
+        ],
         "responses": {
-          "400": {
-            "description": "The handler requires an organization UUID route parameter that this slug-only mount does not supply",
+          "200": {
+            "description": "Pending security events",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "type": "object",
+                  "required": [
+                    "sets",
+                    "moreAvailable"
+                  ],
+                  "properties": {
+                    "sets": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "moreAvailable": {
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "description": "Malformed poll or non-poll stream"
+          },
+          "401": {
+            "description": "Invalid, revoked or unregistered client token"
+          },
+          "403": {
+            "description": "Sender constraint unsupported on this transport"
+          },
+          "404": {
+            "description": "Tenant or stream unavailable"
+          },
+          "409": {
+            "description": "Stream disabled"
+          },
+          "500": {
+            "description": "Stream storage unavailable"
+          },
+          "503": {
+            "description": "Token or revocation authority unavailable"
           }
         },
         "requestBody": {
@@ -105756,7 +105801,7 @@
             }
           }
         },
-        "description": "The current route rejects the request before reading the RFC 8936 polling body because it cannot resolve the organization UUID from this mount."
+        "description": "Poll the enabled stream owned by the registered client in the path tenant. Requires an issuer-owned access token, active client registration and available revocation authority. Sender-constrained tokens are rejected by this Bearer transport. Acknowledge prior SETs by JTI. maxEvents defaults to 100 and is capped at 1000."
       }
     },
     "/{org_slug}/ssf/events": {

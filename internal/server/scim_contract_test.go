@@ -254,4 +254,25 @@ func TestMountedSCIMAndGovernanceContracts(t *testing.T) {
 
 	rpc := call("POST", adminRoot+"/mcp", "Bearer "+admin, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, 200)
 	require.Contains(t, string(rpc), `"name":"clavex_audit_copilot"`)
+	pollRepo := repository.NewSSFStreamRepository(pool)
+	pollStream, err := pollRepo.Create(ctx, &models.SSFStream{
+		OrgID: org.ID, ClientID: client.ClientID, DeliveryMethod: "poll", Status: "enabled",
+		EventsRequested: []string{"fixture.event"},
+	})
+	require.NoError(t, err)
+	tc := &oidc.TokenConfig{Keys: keys, Issuer: cfg.Auth.IssuerBase + "/" + org.Slug, AccessTokenTTL: time.Hour}
+	pollToken, _, err := tc.IssueAccessToken(client.ClientID, "openid", nil, nil, nil)
+	require.NoError(t, err)
+	pollURL := "/" + org.Slug + "/ssf/poll"
+	call("POST", pollURL, "", "{}", 401)
+	require.NoError(t, pollRepo.EnqueueSET(ctx, pollStream.ID, "fixture-event", "fixture-signed-set", "fixture.event"))
+	polled := call("POST", pollURL, "Bearer "+pollToken, `{"maxEvents":1}`, 200)
+	require.Contains(t, string(polled), "fixture-event")
+	acked := call("POST", pollURL, "Bearer "+pollToken, `{"ack":["fixture-event"]}`, 200)
+	require.NotContains(t, string(acked), "fixture-signed-set")
+	pollStream.Status = "disabled"
+	_, err = pollRepo.Update(ctx, pollStream)
+	require.NoError(t, err)
+	call("POST", pollURL, "Bearer "+pollToken, "{}", 409)
+
 }

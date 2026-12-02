@@ -36,11 +36,12 @@ import (
 //	GET    /:org_slug/ssf/stream/status   — get stream status
 //	POST   /:org_slug/ssf/stream/verify   — trigger verification SET
 type SSFHandler struct {
-	orgs   *repository.OrgRepository
-	repo   *repository.SSFStreamRepository
-	keys   oidc.Signer
-	issuer func(c echo.Context, orgSlug string) string
-	disp   *ssf.Dispatcher // optional — for push delivery health status
+	orgs          *repository.OrgRepository
+	repo          *repository.SSFStreamRepository
+	keys          oidc.Signer
+	issuer        func(c echo.Context, orgSlug string) string
+	pollAuthority *OIDCHandler
+	disp          *ssf.Dispatcher // optional — for push delivery health status
 }
 
 func NewSSFHandler(pool *pgxpool.Pool, keys oidc.Signer, issuerFn func(echo.Context, string) string) *SSFHandler {
@@ -50,6 +51,12 @@ func NewSSFHandler(pool *pgxpool.Pool, keys oidc.Signer, issuerFn func(echo.Cont
 		keys:   keys,
 		issuer: issuerFn,
 	}
+}
+
+// WithPollAuthority uses the existing tenant token verification and revocation services.
+func (h *SSFHandler) WithPollAuthority(authority *OIDCHandler) *SSFHandler {
+	h.pollAuthority = authority
+	return h
 }
 
 // WithDispatcher attaches the SSF dispatcher so AdminListStreams can surface
@@ -334,25 +341,61 @@ func (h *SSFHandler) Verify(c echo.Context) error {
 // ── Poll endpoint (RFC 8936) ─────────────────────────────────────────────────
 
 // Poll serves pending SETs to poll receivers.
-// GET /:org_slug/ssf/poll
+// POST /:org_slug/ssf/poll
 // Auth: Bearer <stream_access_token> — the token is the stream's client_id
 // (this is the same access token the receiver used to create the stream).
 func (h *SSFHandler) Poll(c echo.Context) error {
 	ctx := c.Request().Context()
-	orgID, err := uuidParam(c, "org_id")
-	if err != nil {
-		return err
+	if h.pollAuthority == nil {
+		return echo.ErrServiceUnavailable
 	}
-
+	org, err := h.orgs.GetBySlug(ctx, c.Param("org_slug"))
+	if err != nil || org == nil || !org.IsActive {
+		return echo.ErrNotFound
+	}
+	tc, err := h.pollAuthority.verificationTC(ctx, h.issuer(c, org.Slug), org.Slug)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	tok, jti, _, err := tc.VerifyClientOwnedAccessToken(extractBearer(c.Request()))
+	if err != nil {
+		return echo.ErrUnauthorized
+	}
+	revoked, err := h.pollAuthority.store.IsRevoked(ctx, jti)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if revoked {
+		return echo.ErrUnauthorized
+	}
+	owner, _ := tok.Get(oidc.OAuthClientOwnerClaim)
+	clientID, ok := owner.(string)
+	if !ok || clientID == "" {
+		return echo.ErrUnauthorized
+	}
+	client, err := h.pollAuthority.clients.GetForOrg(ctx, clientID, org.ID)
+	if err != nil || client == nil || !client.IsActive {
+		return echo.ErrUnauthorized
+	}
+	if _, constrained := tok.Get("cnf"); constrained {
+		return echo.ErrForbidden
+	}
 	var req ssf.PollRequest
-	_ = c.Bind(&req) // GET with JSON body is non-standard but RFC 8936 uses POST-like semantics
+	if err := c.Bind(&req); err != nil {
+		return echo.ErrBadRequest
+	}
 	if req.MaxEvents <= 0 {
 		req.MaxEvents = 100
 	}
-
-	stream, err := h.streamForClient(ctx, c, orgID)
+	if req.MaxEvents > 1000 {
+		req.MaxEvents = 1000
+	}
+	stream, err := h.repo.GetByClientID(ctx, org.ID, clientID)
 	if err != nil {
-		return err
+		return echo.ErrInternalServerError
+	}
+	if stream == nil {
+		return echo.ErrNotFound
 	}
 	if stream.DeliveryMethod != "poll" {
 		return echo.NewHTTPError(http.StatusBadRequest, "stream is not configured for poll delivery")
