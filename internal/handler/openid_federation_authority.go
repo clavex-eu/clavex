@@ -107,6 +107,20 @@ func (h *OpenIDFederationAdmin) Authority(platform bool, write bool) echo.Handle
 				}
 			}
 		}
+		if settings.Wallet != nil {
+			candidate := current
+			candidate.Tenant = req.Settings
+			view, err := federation.EffectiveAuthority(candidate, h.bootstrap, "", false)
+			if err != nil || !view.Config.Enabled || !slices.Contains(view.Config.TrustAnchors, settings.Wallet.Anchor) {
+				return echo.NewHTTPError(http.StatusUnprocessableEntity, "select an enabled, trusted organization anchor for Wallet Federation")
+			}
+			for _, raw := range settings.Wallet.VerifierQueries {
+				var dcql map[string]any
+				if json.Unmarshal(raw, &dcql) != nil || !walletDCQLSupported(dcql) {
+					return echo.NewHTTPError(http.StatusBadRequest, "Wallet Federation draft-06 requires bounded SD-JWT DCQL queries")
+				}
+			}
+		}
 		if settings.SigningCredentialID != nil {
 			var owner *uuid.UUID
 			if !platform {

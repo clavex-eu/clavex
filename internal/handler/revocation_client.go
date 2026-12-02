@@ -5,6 +5,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oidc"
@@ -147,6 +148,14 @@ func (h *OIDCHandler) authenticateRevocationClient(c echo.Context) (*models.OIDC
 // and protected ownership profile. No resource, subject, actor or mapper claim
 // supplies a fallback owner; historical unprofiled tokens fail closed.
 func revocationAccessOwner(tok jwt.Token, client *models.OIDCClient) bool {
+	if !client.CreatedAt.IsZero() {
+		value, ok := tok.Get(oidc.OAuthClientRegistrationClaim)
+		stamp, valid := value.(string)
+		if !ok || !valid || stamp != client.CreatedAt.UTC().Format(time.RFC3339Nano) {
+			return false
+		}
+	}
+
 	if _, bound := tok.Get("cnf"); bound && !authenticatedRevocationMethod(client) {
 		return false
 	}

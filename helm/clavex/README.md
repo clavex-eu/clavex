@@ -51,3 +51,20 @@ Clavex, must support the hybrid group.
 Without both conditions, Clavex still runs correctly — clients simply fall back
 to classical key exchange at the edge, with no post-quantum protection on the
 client-facing hop.
+
+### Console runtime API origin
+
+The console image defaults to relative `/api/v1` on its own origin. With the
+chart Gateway routes, `/api/v1` on the console hostname routes to the backend;
+assets and browser routes route to the frontend. An external ingress must apply
+the same split. No host is compiled into the image.
+
+For a separate API origin set `frontend.apiOrigin: https://api.example.test`
+(container `CLAVEX_API_ORIGIN`). This is public configuration, never a secret.
+Configure the backend's exact console CORS allowlist and appropriate secure
+session cookies; the frontend setting grants no CORS or authentication authority.
+HTTPS consoles reject HTTP API origins. Runtime configuration is external script
+content from the same origin, not inline JavaScript; existing CSP must permit
+`script-src 'self'` and explicitly allow any separate API in `connect-src`.
+No wildcard CORS or CSP relaxation is introduced. Changing the environment
+requires only a container start with the same image, not a rebuild.

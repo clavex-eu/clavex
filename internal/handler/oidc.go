@@ -554,6 +554,19 @@ func (h *OIDCHandler) htuFromEcho(c echo.Context) string {
 // This avoids a data race where multiple goroutines mutate h.tc.Issuer.
 func (h *OIDCHandler) newTC(issuer string) *oidc.TokenConfig {
 	return &oidc.TokenConfig{
+		ClientRegistration: func(clientID string) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			cl, err := h.clients.GetByClientID(ctx, clientID)
+			if err != nil {
+				return "", err
+			}
+			org, err := h.orgs.GetByID(ctx, cl.OrgID)
+			if err != nil || !strings.HasSuffix(issuer, "/"+org.Slug) || cl.CreatedAt.IsZero() {
+				return "", fmt.Errorf("OAuth registration issuer mismatch")
+			}
+			return cl.CreatedAt.UTC().Format(time.RFC3339Nano), nil
+		},
 		Keys:            h.tc.Keys,
 		Issuer:          issuer,
 		AccessTokenTTL:  h.tc.AccessTokenTTL,
@@ -2321,7 +2334,7 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 			}
 			credential, _ := c.Request().Context().Value(oauthCredentialKey{}).(*oauthCredential)
 			if credential != nil || spiffeMethod(ccCl.TokenEndpointAuthMethod) {
-				if ccOrg == nil || !ccOrg.IsActive || !ccCl.IsActive || ccCl.OrgID != ccOrg.ID || !spiffeMethod(ccCl.TokenEndpointAuthMethod) || !oauthCredentialAdmitted(c, ccOrg.ID, clientID) || (credential.kind == jwtSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.Method) || (credential.kind == x509SVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.X509Method) {
+				if ccOrg == nil || !ccOrg.IsActive || !ccCl.IsActive || ccCl.OrgID != ccOrg.ID || !spiffeMethod(ccCl.TokenEndpointAuthMethod) || !oauthCredentialAdmitted(c, ccOrg.ID, clientID) || (credential.kind == jwtSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.Method) || (credential.kind == x509SVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.X509Method) || (credential.kind == witSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.WITMethod) {
 					return tokenError(c, "invalid_client", "SPIFFE positive admission required")
 				}
 				// Authentication only: existing RFC8705/DPoP token binding is a separate profile.
@@ -2876,6 +2889,10 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 	if h.cfg.Auth.SPIFFEClientAuthFile != "" && c.FormValue("client_id") != "" {
 		client, err := h.clients.GetByClientID(c.Request().Context(), c.FormValue("client_id"))
 		if err == nil && spiffeMethod(client.TokenEndpointAuthMethod) {
+			if client.TokenEndpointAuthMethod == spiffe.WITMethod {
+				id, err := h.authenticateClientBySPIFFEWIT(c)
+				return id, "", "", err
+			}
 			id, err := h.authenticateSPIFFE(c, client.TokenEndpointAuthMethod)
 			return id, "", "", err
 		}
@@ -2942,7 +2959,7 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "attestation client_assertion required")
 	case "tls_client_auth":
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "mTLS certificate required")
-	case spiffe.Method, spiffe.X509Method:
+	case spiffe.Method, spiffe.X509Method, spiffe.WITMethod:
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "SPIFFE profile verification required")
 	}
 	if strings.HasPrefix(client.TokenEndpointAuthMethod, "spiffe_") {
@@ -3157,7 +3174,7 @@ func (h *OIDCHandler) resolveClientJWKS(ctx context.Context, client *models.OIDC
 // The attestation JWT is verified against the client's registered JWKS
 // (self-attestation model); the PoP JWT is verified against cnf.jwk from
 // the attestation JWT.
-func (h *OIDCHandler) authenticateClientByAttestationAssertion(c echo.Context) (string, string, error) {
+func (h *OIDCHandler) authenticateClientByAttestationAssertion(c echo.Context, federatedKeys ...jwkPkg.Set) (string, string, error) {
 	ctx := c.Request().Context()
 
 	// Accept both form-based (client_assertion=<attest_jwt>~<pop_jwt>) and
@@ -3206,27 +3223,22 @@ func (h *OIDCHandler) authenticateClientByAttestationAssertion(c echo.Context) (
 	if orgErr != nil || org.ID != client.OrgID || !org.IsActive {
 		return "", "", echo.NewHTTPError(http.StatusUnauthorized, "client does not belong to the active organisation")
 	}
-	// Resolve the client's public key set (used to verify the attestation JWT).
-	keySet, err := h.resolveClientJWKS(ctx, client)
-	if err != nil {
-		return "", "", err
-	}
-
 	orgSlug := c.Param("org_slug")
 	issuer := h.issuerFromRequest(c, orgSlug)
-	jtiCache := &redisJTICache{rdb: h.rdb}
-	instanceJKT, valErr := oidc.ValidateAttestationAssertionJWT(
-		ctx,
-		clientAssertion,
-		keySet,
-		issuer+"/token",
-		issuer,
-		clientID,
-		jtiCache,
-		issuer+"/par",
-		issuer+"/bc-authorize",
-		issuer+"/oid4vci/token",
-	)
+	endpoint := issuer + "/token"
+	audiences := []string{issuer + "/par", issuer + "/bc-authorize", issuer + "/oid4vci/token"}
+	var keySet jwkPkg.Set
+	if len(federatedKeys) != 0 {
+		keySet = federatedKeys[0]
+		endpoint, audiences = issuer+"/oid4vci/token", nil
+	} else {
+		keySet, err = h.resolveClientJWKS(ctx, client)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	instanceJKT, valErr := oidc.ValidateAttestationAssertionJWT(ctx, clientAssertion, keySet, endpoint, issuer, clientID, &redisJTICache{rdb: h.rdb}, audiences...)
+
 	if valErr != nil {
 		if errors.Is(valErr, oidc.ErrClientReplayUnavailable) {
 			return "", "", echo.ErrServiceUnavailable

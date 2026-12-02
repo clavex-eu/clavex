@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,8 @@ import (
 
 // TokenConfig holds the parameters needed to issue tokens.
 type TokenConfig struct {
+	// Registration is an authoritative immutable SQL creation stamp, not a mapper claim.
+	ClientRegistration     func(string) (string, error)
 	Keys                   Signer
 	Issuer                 string // per-tenant issuer URL, e.g. https://clavex.eu/inwit
 	AccessTokenTTL         time.Duration
@@ -85,6 +88,7 @@ func (tc *TokenConfig) IssueAccessToken(clientID, scope string, user *UserClaims
 // subject, actor, or mapper output. Only the signed ownership profile authenticates
 // this claim: historical JWTs could have mapped arbitrary claim names.
 const OAuthClientOwnerClaim = "clavex_oauth_client_id"
+const OAuthClientRegistrationClaim = "clavex_oauth_registration"
 const oauthOwnerVersionHeader = "clavex-owner-version"
 
 // IssueAccessTokenForClient separates verified OAuth admission from resource
@@ -169,6 +173,13 @@ func (tc *TokenConfig) issueAccessToken(clientID, audience, scope string, user *
 	// Assign after all mapper/enricher input. A mapper cannot replace ownership.
 	if clientID != "" {
 		b = b.Claim(OAuthClientOwnerClaim, clientID)
+		if tc.ClientRegistration != nil && !strings.HasPrefix(clientID, "sa:") {
+			registration, err := tc.ClientRegistration(clientID)
+			if err != nil || registration == "" {
+				return "", "", fmt.Errorf("OAuth registration authority unavailable")
+			}
+			b = b.Claim(OAuthClientRegistrationClaim, registration)
+		}
 	}
 	tok, err := b.Build()
 	if err != nil {
@@ -258,7 +269,7 @@ func (tc *TokenConfig) VerifyAccessToken(raw string) (jwt.Token, string, time.Ti
 // and sender constraints. Unlike resource aud they are not mapper extensions.
 func accessTokenReservedClaim(name string) bool {
 	switch name {
-	case OAuthClientOwnerClaim, "iss", "sub", "org_id", "jti", "iat", "nbf", "exp", "scope", "cnf":
+	case OAuthClientOwnerClaim, OAuthClientRegistrationClaim, "iss", "sub", "org_id", "jti", "iat", "nbf", "exp", "scope", "cnf":
 		return true
 	}
 	return false

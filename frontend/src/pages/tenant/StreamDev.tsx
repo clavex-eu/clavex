@@ -1,3 +1,4 @@
+import { apiOrigin } from '@/lib/runtimeConfig'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import toast from 'react-hot-toast'
@@ -69,7 +70,7 @@ function eventMeta(action?: string) {
 // on the same-origin handshake. A token is only passed for the copy-paste SDK
 // snippets, where an external client authenticates via the ?token= query param.
 function buildWsUrl(slug: string, action: string, token?: string): string {
-  const apiBase = import.meta.env.VITE_API_URL ?? window.location.origin
+  const apiBase = apiOrigin() || window.location.origin
   // Replace http(s):// with ws(s)://
   const wsBase = apiBase.replace(/^http/, 'ws')
   const params = new URLSearchParams()

@@ -1,3 +1,4 @@
+import { apiOrigin } from '@/lib/runtimeConfig'
 import { useState, useEffect, useRef, useCallback, useMemo, CSSProperties } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -666,7 +667,7 @@ export default function WalletVerifier() {
   }
 
   const qrUrl = activeSession
-    ? `${import.meta.env.VITE_API_URL ?? ''}/api/v1/${orgSlug}/wallet/request/${activeSession.request_id}/qr?size=320`
+    ? `${apiOrigin()}/api/v1/${orgSlug}/wallet/request/${activeSession.request_id}/qr?size=320`
     : null
 
   // Seconds until expiry

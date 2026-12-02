@@ -221,6 +221,9 @@ func (h *OID4VCIHandler) authorizationCodeWalletGrant(c echo.Context, org *model
 	if err := repo.CheckWalletEligibility(ctx, &g, offer); err != nil {
 		return walletGrantError(c, err)
 	}
+	if err := h.fenceNewWalletGrant(ctx, repo, &g, cfg, client); err != nil {
+		return walletTokenError(c, "invalid_grant")
+	}
 	created, err := repo.CreateWalletGrant(ctx, g)
 	if err != nil {
 		return echo.ErrServiceUnavailable

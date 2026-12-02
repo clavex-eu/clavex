@@ -16,6 +16,7 @@ import (
 type WalletIssuanceGrant struct {
 	ClientAuthMethod, AttestationJKT    string
 	StatusParents                       json.RawMessage
+	WalletFederation                    *WalletFederationGrant
 	AuthorizationScope                  string
 	AuthorizationDetails                json.RawMessage
 	AuthorizationCodeID                 *uuid.UUID
@@ -27,11 +28,11 @@ type WalletIssuanceGrant struct {
 	RevokedAt, ClosedAt                 *time.Time
 }
 
-const walletGrantColumns = `g.id,g.org_id,g.offer_id,g.configuration_id,g.user_id,g.vct,g.client_id,g.dpop_jkt,g.mtls_x5t_s256,g.deferred_allowed,g.expires_at,g.revoked_at,g.closed_at,g.client_auth_method,g.attestation_jkt,g.status_parents,g.authorization_code_id,g.authorization_scope,g.authorization_details`
+const walletGrantColumns = `g.id,g.org_id,g.offer_id,g.configuration_id,g.user_id,g.vct,g.client_id,g.dpop_jkt,g.mtls_x5t_s256,g.deferred_allowed,g.expires_at,g.revoked_at,g.closed_at,g.client_auth_method,g.attestation_jkt,g.status_parents,g.authorization_code_id,g.authorization_scope,g.authorization_details,g.wallet_federation`
 
 func scanWalletGrant(row pgx.Row) (*WalletIssuanceGrant, error) {
 	g := &WalletIssuanceGrant{}
-	err := row.Scan(&g.ID, &g.OrgID, &g.OfferID, &g.ConfigurationID, &g.UserID, &g.VCT, &g.ClientID, &g.DPoPJKT, &g.MTLSX5TS256, &g.DeferredAllowed, &g.ExpiresAt, &g.RevokedAt, &g.ClosedAt, &g.ClientAuthMethod, &g.AttestationJKT, &g.StatusParents, &g.AuthorizationCodeID, &g.AuthorizationScope, &g.AuthorizationDetails)
+	err := row.Scan(&g.ID, &g.OrgID, &g.OfferID, &g.ConfigurationID, &g.UserID, &g.VCT, &g.ClientID, &g.DPoPJKT, &g.MTLSX5TS256, &g.DeferredAllowed, &g.ExpiresAt, &g.RevokedAt, &g.ClosedAt, &g.ClientAuthMethod, &g.AttestationJKT, &g.StatusParents, &g.AuthorizationCodeID, &g.AuthorizationScope, &g.AuthorizationDetails, &g.WalletFederation)
 	return g, err
 }
 
@@ -50,8 +51,8 @@ func (r *OID4WRepository) CreateWalletGrant(ctx context.Context, g WalletIssuanc
 		return nil, err
 	}
 	return scanWalletGrant(r.pool.QueryRow(ctx, `INSERT INTO identity.wallet_issuance_grants AS g
-	(org_id,offer_id,configuration_id,user_id,vct,client_id,dpop_jkt,mtls_x5t_s256,deferred_allowed,expires_at,client_auth_method,attestation_jkt,status_parents,authorization_code_id,authorization_scope,authorization_details)
-	VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING `+walletGrantColumns, g.OrgID, g.OfferID, g.ConfigurationID, g.UserID, g.VCT, g.ClientID, g.DPoPJKT, g.MTLSX5TS256, g.DeferredAllowed, g.ExpiresAt, g.ClientAuthMethod, g.AttestationJKT, g.StatusParents, g.AuthorizationCodeID, g.AuthorizationScope, g.AuthorizationDetails))
+	(org_id,offer_id,configuration_id,user_id,vct,client_id,dpop_jkt,mtls_x5t_s256,deferred_allowed,expires_at,client_auth_method,attestation_jkt,status_parents,authorization_code_id,authorization_scope,authorization_details,wallet_federation)
+	VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING `+walletGrantColumns, g.OrgID, g.OfferID, g.ConfigurationID, g.UserID, g.VCT, g.ClientID, g.DPoPJKT, g.MTLSX5TS256, g.DeferredAllowed, g.ExpiresAt, g.ClientAuthMethod, g.AttestationJKT, g.StatusParents, g.AuthorizationCodeID, g.AuthorizationScope, g.AuthorizationDetails, g.WalletFederation))
 }
 
 // Includes spent tokens so the caller can authenticate the sender before

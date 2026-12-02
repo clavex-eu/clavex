@@ -577,7 +577,7 @@ func TestVCIRefreshDiscoveryAdvertisesWorkingAnonymousTokenEndpoint(t *testing.T
 	f := vciFixture(t)
 	cfg := &config.Config{}
 	cfg.Auth.IssuerBase = "https://issuer.example"
-	h := &OIDCHandler{vciH: f.h, orgs: f.h.orgs, clients: repository.NewClientRepository(f.pool), cfg: cfg}
+	h := &OIDCHandler{pool: f.pool, vciH: f.h, orgs: f.h.orgs, clients: repository.NewClientRepository(f.pool), cfg: cfg}
 	rec := f.request(t, h.Discovery, "", nil)
 	require.Equal(t, 200, rec.Code, rec.Body.String())
 	var metadata map[string]any

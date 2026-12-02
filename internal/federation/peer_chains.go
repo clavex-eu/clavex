@@ -40,8 +40,11 @@ func (r *Resolver) checkPeerView(ctx context.Context, supplied []string, expecte
 	if !slices.Equal(got.Entities, expected.Entities) {
 		return 0, fmt.Errorf("peer chain selects a different federation path")
 	}
-	fields := opFields
-	if role == rpEntityType {
+	var fields []string
+	switch role {
+	case opEntityType:
+		fields = opFields
+	case rpEntityType:
 		fields = supportedRPMetadata
 	}
 	current, err := resolveRoleMetadata(expected.leaf, expected.chain, role, fields)

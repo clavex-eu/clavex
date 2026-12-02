@@ -1,3 +1,4 @@
+import { apiOrigin } from '@/lib/runtimeConfig'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api, { toArr } from '@/lib/api'
@@ -372,7 +373,7 @@ function QRModal({ offerId, orgId, onClose }: { offerId: string; orgId: string; 
   const [qrError, setQrError] = useState(false)
 
   useEffect(() => {
-    const apiUrl = import.meta.env.VITE_API_URL ?? ''
+    const apiUrl = apiOrigin()
     const url = `${apiUrl}/api/v1/organizations/${orgId}/oid4vci/offers/${offerId}/qr?size=320`
     fetch(url, { credentials: 'include' })
       .then((r) => {

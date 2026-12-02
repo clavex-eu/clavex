@@ -21,3 +21,14 @@ Unknown, foreign, legacy-unowned or unsupported credentials have non-disclosing 
 The mounted API contract is [OpenAPI](../../internal/handler/spec/openapi.json). Applicable delegation source/family revocation fences and already-issued-token semantics are preserved. No new access-token registry is introduced.
 
 References: [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009.html), [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html), [RFC 8705](https://www.rfc-editor.org/rfc/rfc8705.html). This contract replaces the historical sender policy; it does not retroactively label unexecuted B4 fault or external interoperability tests PASS.
+
+## Registration incarnation
+
+The existing protected owner profile now also stamps `clavex_oauth_registration`
+from the immutable authoritative SQL client creation time, at full precision.
+It is assigned after mappers and reserved from override. It must equal the current
+registered client's stamp. This fixes same-`client_id` reuse through the Admin API,
+including recreation within the same second. It adds no competing ownership
+profile or access-token registry. Legacy owner-profile tokens without the stamp
+have no effect; normal token usage and expiry are unchanged. SQL-backed refresh
+records must not predate the current registration. Sender rules above are unchanged.

@@ -61,6 +61,7 @@ const cibaVPACR = "urn:clavex:acr:oid4vp-credential"
 //	GET  /api/v1/organizations/:org_id/oid4vp/sessions       → list sessions
 //	GET  /api/v1/organizations/:org_id/oid4vp/sessions/:id   → get session status
 type OID4VPHandler struct {
+	walletFederation           *walletFederationRuntime
 	responseEncryption         *secretcrypto.Encryptor
 	repo                       *repository.OID4WRepository
 	orgs                       *repository.OrgRepository
@@ -223,6 +224,18 @@ func (h *OID4VPHandler) CreateRequest(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
+	view, viewErr := h.walletFederation.view(c.Request().Context(), org)
+	if viewErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if view.Wallet.Present() {
+		if req.WalletAuthorizationEndpoint != nil || req.RedirectURI != nil || req.State != nil || req.PresentationDefinition != nil ||
+			req.ResponseMode != "" && req.ResponseMode != "direct_post" {
+			return echo.NewHTTPError(http.StatusBadRequest, unsupportedWalletProfile().Error())
+		}
+		req.ResponseMode = "direct_post"
+	}
+
 	mode := req.ResponseMode
 	if mode == "" {
 		mode = "direct_post.jwt"
@@ -273,6 +286,12 @@ func (h *OID4VPHandler) CreateRequest(c echo.Context) error {
 		clientID = "x509_san_dns:" + h.jarCert.DNSNames[0]
 	} else {
 		clientID = "redirect_uri:" + responseURI
+	}
+	if view.Wallet.Present() {
+		if _, err := h.admitWalletVerifier(c.Request().Context(), org, view, req.DCQLQuery, responseURI); err != nil {
+			return echo.NewHTTPError(http.StatusForbidden, "Wallet Federation verifier policy rejected the request")
+		}
+		clientID = federationVPClientPrefix + walletTenantIssuer(baseURL, org.Slug)
 	}
 
 	session, err := h.repo.CreatePresentationSession(
@@ -392,6 +411,10 @@ func (h *OID4VPHandler) GetRequest(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 		}
 	}
+	view, federated, trustErr := h.walletPresentation(ctx, org, session)
+	if trustErr != nil {
+		return echo.ErrForbidden
+	}
 
 	// OID4VP 1.0 Final §5.7.1 / x509_san_dns scheme:
 	// client_id = "x509_san_dns:<hostname>"; public key verified from x5c cert SAN.
@@ -428,7 +451,18 @@ func (h *OID4VPHandler) GetRequest(c echo.Context) error {
 	// RFC 9101 §4 / OID4VP 1.0 Final §5.7.1 (x509_san_dns): the request_uri
 	// endpoint MUST return a signed JAR JWT. The wallet verifies the ES256
 	// signature against the public key in the x5c cert.
-	jarJWT, err := signVPAuthorizationRequest(authReq, h.jarKey, h.jarCertChain)
+	var jarJWT string
+	if federated != nil {
+		authReq.ClientID, authReq.ClientIDScheme = session.ClientID, ""
+		authReq.ClientMetadata = map[string]any{"vp_formats_supported": walletVPFormats()}
+		if err := h.walletFederation.repo.CheckOpenIDAuthority(ctx, org.ID, view.Version); err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		jarJWT, err = signVPAuthorizationRequest(authReq, h.jarKey, nil, federated)
+	} else {
+		jarJWT, err = signVPAuthorizationRequest(authReq, h.jarKey, h.jarCertChain)
+	}
+
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -573,6 +607,12 @@ func (h *OID4VPHandler) Response(c echo.Context) error {
 	if effectiveClientID == "" && h.jarCert != nil && len(h.jarCert.DNSNames) > 0 {
 		effectiveClientID = "x509_san_dns:" + h.jarCert.DNSNames[0]
 	}
+	trustCtx, cancelTrust := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelTrust()
+	view, federated, trustErr := h.walletPresentation(trustCtx, org, session)
+	if trustErr != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "vp_token_invalid"})
+	}
 
 	// Verify the vp_token.
 	// For DCQL sessions (OID4VP 1.0 Final), credentials come from third-party
@@ -581,7 +621,7 @@ func (h *OID4VPHandler) Response(c echo.Context) error {
 	// {"<credential_id>": ["<presentation>", ...]}; dispatch on credential format.
 	var result *oid4w.VerificationResult
 	if session.DCQLQuery != nil {
-		result, err = h.verifyDCQLResponse(ctx, vpToken, session, effectiveClientID)
+		result, err = h.verifyDCQLResponse(trustCtx, vpToken, session, effectiveClientID, federated)
 	} else {
 		def := unmarshalPresentationDef(session.PresentationDefinition)
 		result, err = oid4w.VerifyPresentation(
@@ -626,6 +666,13 @@ func (h *OID4VPHandler) Response(c echo.Context) error {
 		if err := checkWalletStatus(ctx, scoped, org.ID, h.cfg.BaseURL()+"/"+slug, settings, result, false); err != nil {
 			return walletStatusError(c, err)
 		}
+		if h.walletFederation != nil {
+			if err := repository.LockOpenIDAuthority(ctx, tx, org.ID, view.Version); err != nil ||
+				federated != nil && !federated.expires.After(time.Now()) {
+				return c.JSON(http.StatusBadRequest, map[string]string{"error": "vp_token_invalid"})
+			}
+		}
+
 		if err := scoped.CompletePresentationSession(ctx, state, result.Claims); err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "expired_or_used"})
 		}
@@ -1113,6 +1160,13 @@ func (h *OID4VPHandler) BatchVerify(c echo.Context) error {
 	if err != nil {
 		return echo.ErrNotFound
 	}
+	view, viewErr := h.walletFederation.view(c.Request().Context(), org)
+	if viewErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if view.Wallet.Present() {
+		return echo.NewHTTPError(http.StatusBadRequest, unsupportedWalletProfile().Error())
+	}
 
 	var body struct {
 		Items []batchVerifyRequest `json:"items" validate:"required"`
@@ -1144,6 +1198,9 @@ func (h *OID4VPHandler) BatchVerify(c echo.Context) error {
 				err = errWalletStatusUnavailable
 			} else {
 				err = checkWalletStatus(c.Request().Context(), scoped, orgID, h.cfg.BaseURL()+"/"+org.Slug, org.Settings, vr, false)
+				if err == nil && h.walletFederation != nil {
+					err = repository.LockOpenIDAuthority(c.Request().Context(), tx, org.ID, view.Version)
+				}
 				_ = tx.Rollback(c.Request().Context())
 			}
 		}
@@ -1166,7 +1223,7 @@ func (h *OID4VPHandler) BatchVerify(c echo.Context) error {
 //
 // The wallet verifies the signature against the public key in the x5c cert
 // and checks that the cert's dNSName SAN matches the hostname in client_id.
-func signVPAuthorizationRequest(authReq oid4w.AuthorizationRequest, key crypto.PrivateKey, certChain [][]byte) (string, error) {
+func signVPAuthorizationRequest(authReq oid4w.AuthorizationRequest, key crypto.PrivateKey, certChain [][]byte, federated ...*walletPresentationProof) (string, error) {
 	now := time.Now().UTC()
 
 	// Serialise the struct to a generic map so we can merge JWT registered claims.
@@ -1182,7 +1239,14 @@ func signVPAuthorizationRequest(authReq oid4w.AuthorizationRequest, key crypto.P
 	claims["iss"] = authReq.ClientID
 	claims["aud"] = "https://self-issued.me/v2"
 	claims["iat"] = now.Unix()
-	claims["exp"] = now.Add(10 * time.Minute).Unix()
+	expires := now.Add(10 * time.Minute)
+	if len(federated) != 0 {
+		expires = earliestWalletExpiry(expires, federated[0].expires)
+	}
+	if !expires.After(now) {
+		return "", repository.ErrFederationAuthority
+	}
+	claims["exp"] = expires.Unix()
 
 	b := jwt.NewBuilder()
 	for k, v := range claims {
@@ -1206,8 +1270,17 @@ func signVPAuthorizationRequest(authReq oid4w.AuthorizationRequest, key crypto.P
 	if err := hdrs.Set(jws.TypeKey, "oauth-authz-req+jwt"); err != nil {
 		return "", fmt.Errorf("set typ header: %w", err)
 	}
-	if err := hdrs.Set(jws.X509CertChainKey, &x5cChain); err != nil {
-		return "", fmt.Errorf("set x5c header: %w", err)
+	if len(federated) == 0 {
+		if err := hdrs.Set(jws.X509CertChainKey, &x5cChain); err != nil {
+			return "", err
+		}
+	} else {
+		if err := hdrs.Set(jws.KeyIDKey, federated[0].kid); err != nil {
+			return "", err
+		}
+		if err := hdrs.Set("trust_chain", federated[0].chain); err != nil {
+			return "", err
+		}
 	}
 
 	alg := jwa.ES256

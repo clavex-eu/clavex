@@ -24,6 +24,7 @@ import (
 
 const Method = "spiffe_jwt"
 const X509Method = "spiffe_x509"
+const WITMethod = "spiffe_wit"
 const AssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-spiffe"
 const TenantPin = "spiffe_client_auth_policy_sha256"
 
@@ -69,6 +70,7 @@ type Policy struct {
 	IssuedAt            time.Time   `json:"issued_at"`
 	ExpiresAt           time.Time   `json:"expires_at"`
 	MaxRemainingSeconds int         `json:"max_remaining_seconds"`
+	WITReplayRunID      string      `json:"wit_replay_run_id,omitempty"`
 	ReplayProfile       string      `json:"replay_profile"`
 	Authorities         []Authority `json:"authorities"`
 	Bindings            []Binding   `json:"bindings"`
@@ -104,7 +106,10 @@ func Load(path, pin string, now time.Time) (*Policy, error) {
 	var p Policy
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&p) != nil || (p.Version != 1 && p.Version != 2) || p.Revision == uuid.Nil || p.ReplayProfile != "bearer" || p.MaxRemainingSeconds < 1 || p.MaxRemainingSeconds > 600 || p.IssuedAt.After(now) || !now.Before(p.ExpiresAt) || p.ExpiresAt.Sub(p.IssuedAt) > 24*time.Hour || !p.IssuedAt.Before(p.ExpiresAt) || len(p.Authorities) > 32 || len(p.Bindings) > 1024 {
+	if dec.Decode(&p) != nil || (p.Version != 1 && p.Version != 2 && p.Version != 3) || p.Revision == uuid.Nil || p.ReplayProfile != "bearer" || p.MaxRemainingSeconds < 1 || p.MaxRemainingSeconds > 600 || p.IssuedAt.After(now) || !now.Before(p.ExpiresAt) || p.ExpiresAt.Sub(p.IssuedAt) > 24*time.Hour || !p.IssuedAt.Before(p.ExpiresAt) || len(p.Authorities) > 32 || len(p.Bindings) > 1024 {
+		return nil, ErrUnavailable
+	}
+	if (p.Version == 3 && !regexp.MustCompile(`^[a-f0-9]{40}$`).MatchString(p.WITReplayRunID)) || (p.Version != 3 && p.WITReplayRunID != "") {
 		return nil, ErrUnavailable
 	}
 	authorities := map[string]string{}
@@ -127,12 +132,12 @@ func Load(path, pin string, now time.Time) (*Policy, error) {
 		if e != nil || b.OrganizationID == uuid.Nil || b.ClientID == "" || authorities[b.AuthorityID] != d || bindings[identity] {
 			return nil, ErrUnavailable
 		}
-		if p.Version == 1 && len(b.AuthenticationMethods) != 0 || p.Version == 2 && len(b.AuthenticationMethods) == 0 {
+		if p.Version == 1 && len(b.AuthenticationMethods) != 0 || p.Version >= 2 && len(b.AuthenticationMethods) == 0 {
 			return nil, ErrUnavailable
 		}
 		methods := map[string]bool{}
 		for _, method := range b.AuthenticationMethods {
-			if (method != Method && method != X509Method) || methods[method] {
+			if (method != Method && method != X509Method && (p.Version != 3 || method != WITMethod)) || methods[method] {
 				return nil, ErrUnavailable
 			}
 			methods[method] = true
@@ -151,7 +156,7 @@ func (p *Policy) ResolveMethod(org uuid.UUID, clientID, registeredID, method str
 	for i := range p.Bindings {
 		b := &p.Bindings[i]
 		allowed := p.Version == 1 && method == Method
-		if p.Version == 2 {
+		if p.Version >= 2 {
 			for _, registered := range b.AuthenticationMethods {
 				if method == registered {
 					allowed = true

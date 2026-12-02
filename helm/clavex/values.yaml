@@ -16,6 +16,9 @@ nameOverride: ""
 
 ## ── Frontend (React SPA served by Nginx) ────────────────────────────────────
 frontend:
+  # Empty = relative same-origin /api/v1. For a separate API host, explicitly
+  # configure its origin and the backend's exact console CORS allowlist.
+  apiOrigin: ""
   enabled: false
   replicaCount: 1
   image:

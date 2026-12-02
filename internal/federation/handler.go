@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/audit"
@@ -33,15 +34,20 @@ type EncKeyProvider interface {
 
 // Handler serves OpenID Federation 1.0 endpoints for a tenant.
 type Handler struct {
-	keyRepo  *repository.SigningKeyRepository
-	cfg      *config.Config
-	keys     oidc.Signer
-	clients  *repository.ClientRepository
-	orgs     *repository.OrgRepository
-	fed      *repository.FederationRepository
-	auditor  *audit.Emitter
-	auditLog *repository.AuditRepository
-	encKeys  EncKeyProvider // nil when request-object encryption is not enabled
+	walletRoles func(context.Context, *models.Organization, AuthorityView, oidc.Signer) (map[string]json.RawMessage, error)
+	keyRepo     *repository.SigningKeyRepository
+	cfg         *config.Config
+	keys        oidc.Signer
+	clients     *repository.ClientRepository
+	orgs        *repository.OrgRepository
+	fed         *repository.FederationRepository
+	auditor     *audit.Emitter
+	auditLog    *repository.AuditRepository
+	encKeys     EncKeyProvider // nil when request-object encryption is not enabled
+}
+
+func (h *Handler) WithWalletRoles(roles func(context.Context, *models.Organization, AuthorityView, oidc.Signer) (map[string]json.RawMessage, error)) {
+	h.walletRoles = roles
 }
 
 func (h *Handler) signingKey(c echo.Context, view AuthorityView) (oidc.Signer, error) {
@@ -157,8 +163,8 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 		historyURL = issuer + "/federation/historical-keys"
 	}
 
-	if view.HistoricalKeys {
-		_, err := h.fed.CommitOpenIDPublication(c.Request().Context(), org.ID, view.Version, endpointEntityID(issuer, view), view.SigningCredentialID, true, false)
+	if view.HistoricalKeys || view.Wallet != nil {
+		_, err := h.fed.CommitOpenIDPublication(c.Request().Context(), org.ID, view.Version, endpointEntityID(issuer, view), view.SigningCredentialID, view.HistoricalKeys, false)
 		if err != nil {
 			return echo.ErrServiceUnavailable
 		}
@@ -213,6 +219,16 @@ func (h *Handler) EntityConfiguration(c echo.Context) error {
 			HomepageURI:               fc.HomepageURI,
 			LogoURI:                   fc.LogoURI,
 			ResolveEndpoint:           resolveURL, HistoricalKeysEndpoint: historyURL,
+		}
+		if view.Wallet != nil {
+			if h.walletRoles == nil || !slices.Contains(fc.TrustAnchors, view.Wallet.Anchor) {
+				return echo.ErrServiceUnavailable
+			}
+			roles, err := h.walletRoles(c.Request().Context(), org, view, signer)
+			if err != nil {
+				return echo.ErrServiceUnavailable
+			}
+			fedCfg.WalletRoles = roles
 		}
 		if fc.JWTLifetime > 0 {
 			fedCfg.Lifetime = fc.JWTLifetime

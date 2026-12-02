@@ -60,6 +60,9 @@ import (
 //	  POST   /api/v1/organizations/:org_id/oid4vci/offers/:offer_id/send
 //	  GET    /api/v1/organizations/:org_id/oid4vci/issued
 type OID4VCIHandler struct {
+	walletIssuerKey      string
+	walletIssuerExpiry   time.Time
+	walletFederation     *walletFederationRuntime
 	oidcHandler          *OIDCHandler
 	repo                 *repository.OID4WRepository
 	orgs                 *repository.OrgRepository
@@ -1075,6 +1078,12 @@ func (h *OID4VCIHandler) ApproveDeferredCredential(c echo.Context) error {
 	if grantErr != nil {
 		return echo.ErrServiceUnavailable
 	}
+	if h.walletFederation != nil {
+		if err := h.repo.FenceWalletGrant(ctx, orgID, walletGrantProof(grant)); err != nil {
+			return echo.ErrForbidden
+		}
+	}
+
 	currentOffer, eligErr := h.repo.LockWalletOffer(ctx, origOffer.ID, orgID)
 	if eligErr != nil {
 		return echo.ErrServiceUnavailable
@@ -1330,6 +1339,12 @@ func (h *OID4VCIHandler) credentialFromAuthCode(c echo.Context, ctx context.Cont
 		return writeIssuanceError(c, txErr)
 	}
 	defer tx.Rollback(ctx)
+	if h.walletFederation != nil {
+		if err := h.repo.FenceWalletGrant(ctx, org.ID, nil); err != nil {
+			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+		}
+	}
+
 	if err := h.consumeCredentialProofs(ctx, org.Slug, proofs); err != nil {
 		return writeCredentialProofError(c, err)
 	}
@@ -2296,6 +2311,22 @@ func (h *OID4VCIHandler) signCredential(
 	payload map[string]interface{},
 	holderKey jwk.Key,
 ) (string, error) {
+	var admittedSigner oidc.Signer
+	if h.walletIssuerKey != "" {
+		if !walletImmediateSDJWT(cfg) || !h.walletIssuerExpiry.After(time.Now()) {
+			return "", repository.ErrFederationAuthority
+		}
+		var err error
+		admittedSigner, err = h.walletCredentialSigner(ctx, org)
+		if err != nil {
+			return "", err
+		}
+		thumb, err := walletKeyThumb(admittedSigner.CryptoSigner().Public())
+		if err != nil || thumb != h.walletIssuerKey {
+			return "", repository.ErrFederationAuthority
+		}
+	}
+
 	if cfg.CredentialFormat != "mso_mdoc" {
 		if h.credentialSigningErr != nil {
 			return "", fmt.Errorf("credential signing certificate is misconfigured")
@@ -2321,7 +2352,9 @@ func (h *OID4VCIHandler) signCredential(
 	}
 	var sdJWT string
 	credentialKeys := h.keys
-	if h.credentialSigner != nil {
+	if admittedSigner != nil {
+		credentialKeys = admittedSigner
+	} else if h.credentialSigner != nil {
 		credentialKeys = h.credentialSigner
 	}
 	if len(payload) > 0 {

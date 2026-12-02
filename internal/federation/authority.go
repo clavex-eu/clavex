@@ -23,24 +23,25 @@ type AnchorConfig struct {
 }
 
 type AuthoritySettings struct {
-	SigningCredentialID   *uuid.UUID     `json:"signing_credential_id,omitempty"`
-	Enabled               bool           `json:"enabled"`
-	TrustAnchorMode       bool           `json:"trust_anchor_mode"`
-	TrustAnchorEntityID   string         `json:"trust_anchor_entity_id,omitempty"`
-	OrganizationName      string         `json:"organization_name,omitempty"`
-	Contacts              []string       `json:"contacts,omitempty"`
-	HomepageURI           string         `json:"homepage_uri,omitempty"`
-	LogoURI               string         `json:"logo_uri,omitempty"`
-	StatementLifetime     int64          `json:"statement_lifetime_seconds,omitempty"`
-	AuthorityHints        []string       `json:"authority_hints"`
-	Anchors               []AnchorConfig `json:"anchors,omitempty"`
-	SharedAnchors         []string       `json:"shared_anchors,omitempty"`
-	AutomaticRegistration bool           `json:"automatic_registration"`
-	ExplicitRegistration  bool           `json:"explicit_registration"`
-	RequiredRPMarks       []string       `json:"required_rp_trust_marks,omitempty"`
-	RequiredOPMarks       []string       `json:"required_op_trust_marks,omitempty"`
-	ResolveSubjects       []string       `json:"resolve_subjects,omitempty"`
-	HistoricalKeys        bool           `json:"historical_keys,omitempty"`
+	SigningCredentialID   *uuid.UUID      `json:"signing_credential_id,omitempty"`
+	Enabled               bool            `json:"enabled"`
+	TrustAnchorMode       bool            `json:"trust_anchor_mode"`
+	TrustAnchorEntityID   string          `json:"trust_anchor_entity_id,omitempty"`
+	OrganizationName      string          `json:"organization_name,omitempty"`
+	Contacts              []string        `json:"contacts,omitempty"`
+	HomepageURI           string          `json:"homepage_uri,omitempty"`
+	LogoURI               string          `json:"logo_uri,omitempty"`
+	StatementLifetime     int64           `json:"statement_lifetime_seconds,omitempty"`
+	AuthorityHints        []string        `json:"authority_hints"`
+	Anchors               []AnchorConfig  `json:"anchors,omitempty"`
+	SharedAnchors         []string        `json:"shared_anchors,omitempty"`
+	AutomaticRegistration bool            `json:"automatic_registration"`
+	ExplicitRegistration  bool            `json:"explicit_registration"`
+	RequiredRPMarks       []string        `json:"required_rp_trust_marks,omitempty"`
+	RequiredOPMarks       []string        `json:"required_op_trust_marks,omitempty"`
+	ResolveSubjects       []string        `json:"resolve_subjects,omitempty"`
+	HistoricalKeys        bool            `json:"historical_keys,omitempty"`
+	Wallet                *WalletSettings `json:"wallet_federation,omitempty"`
 }
 
 type AuthorityView struct {
@@ -54,6 +55,7 @@ type AuthorityView struct {
 	RequiredOPMarks     []string
 	ResolveSubjects     []string
 	HistoricalKeys      bool
+	Wallet              *WalletSettings
 }
 
 func LegacyAuthority(fc config.FederationConfig) AuthoritySettings {
@@ -149,6 +151,14 @@ func ParseAuthoritySettings(raw json.RawMessage, platform bool) (AuthoritySettin
 	if err := ValidateRequiredMarks(s.RequiredOPMarks); err != nil {
 		return s, err
 	}
+	if s.Wallet != nil {
+		if platform || s.SigningCredentialID == nil || s.TrustAnchorMode {
+			return s, fmt.Errorf("Wallet Federation requires tenant leaf mode and a managed federation signer")
+		}
+		if err := validateWalletSettings(s.Wallet); err != nil {
+			return s, err
+		}
+	}
 	return s, nil
 }
 
@@ -220,6 +230,7 @@ func EffectiveAuthority(rows repository.OpenIDFederationAuthority, bootstrap con
 	view.RequiredOPMarks = unionMarks(platform.RequiredOPMarks, settings.RequiredOPMarks)
 	view.Automatic, view.Explicit = settings.AutomaticRegistration, settings.ExplicitRegistration
 	view.SigningCredentialID = settings.SigningCredentialID
+	view.Wallet = settings.Wallet
 	if len(rows.Tenant) == 0 {
 		if slices.ContainsFunc(platform.Anchors, func(a AnchorConfig) bool { return a.EntityID == fc.ConformanceTrustAnchor && a.Disabled }) {
 			fc.ConformanceTrustAnchor = ""

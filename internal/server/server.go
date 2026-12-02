@@ -491,6 +491,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	// OpenID Federation 1.0 handler.
 	fedH := federation.NewHandler(cfg, pool, keys).
 		WithAuditor(audit.NewEmitter(baseURL, repository.NewAuditRepository(pool)))
+	handler.AttachWalletFederation(cfg, pool, oid4vciH, oid4vpH, fedH)
 
 	// AuthZen Authorization API 1.0 handler (OpenID Foundation).
 	authzenH := handler.NewAuthZenHandler(cfg, pool, session.NewStore(rdb), keys)

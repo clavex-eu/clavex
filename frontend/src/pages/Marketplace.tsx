@@ -1,3 +1,4 @@
+import { apiOrigin } from '@/lib/runtimeConfig'
 import { useState, useEffect, useCallback } from 'react'
 import { Search, Tag, Globe, Copy, Check, ExternalLink, ChevronDown, ChevronUp, Package } from 'lucide-react'
 
@@ -398,7 +399,7 @@ function ListingCard({ listing, onTagClick }: { listing: MarketplaceListing; onT
 // ── Main page component ───────────────────────────────────────────────────────
 
 export default function MarketplacePage() {
-  const apiBase = (import.meta as { env?: Record<string, string> }).env?.VITE_API_URL ?? ''
+  const apiBase = apiOrigin()
 
   const [listings, setListings] = useState<MarketplaceListing[]>([])
   const [loading, setLoading] = useState(true)

@@ -356,7 +356,7 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 	// authentication methods; their handlers control credential presentation.
 
 	values := map[string]string{"policy_uri": p.PolicyURI, "tos_uri": p.TosURI}
-	if p.TokenEndpointAuthMethod == "spiffe_jwt" || p.TokenEndpointAuthMethod == "spiffe_x509" {
+	if p.TokenEndpointAuthMethod == "spiffe_jwt" || p.TokenEndpointAuthMethod == "spiffe_x509" || p.TokenEndpointAuthMethod == "spiffe_wit" {
 		values["spiffe_id"] = p.SPIFFEID
 	}
 	// Preserve schema195 defaults for all existing registration callers.

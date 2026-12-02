@@ -2,6 +2,8 @@ package handler
 
 import (
 	"context"
+	"crypto"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -20,10 +22,20 @@ import (
 type walletClientIdentity struct {
 	ID, Method, AttestationJKT string
 	Parents                    []oid4w.StatusParent
+	Federation                 *repository.WalletFederationGrant
+	FederatedTypes             map[string]bool
 }
 
 func (h *OID4VCIHandler) authenticateWalletClient(c echo.Context, org *models.Organization) (walletClientIdentity, error) {
 	identity := walletClientIdentity{Method: "none"}
+	view, viewErr := h.walletFederation.view(c.Request().Context(), org)
+	if viewErr != nil {
+		return identity, echo.ErrServiceUnavailable
+	}
+	if view.Wallet.Issue() && (len(c.Request().Header.Values("OAuth-Client-Attestation")) != 1 ||
+		len(c.Request().Header.Values("OAuth-Client-Attestation-PoP")) != 1) {
+		return identity, echo.ErrUnauthorized
+	}
 	id := c.FormValue("client_id")
 	basicID, _, basic := c.Request().BasicAuth()
 	if basic {
@@ -92,6 +104,9 @@ func (h *OID4VCIHandler) authenticateWalletClient(c echo.Context, org *models.Or
 		return identity, echo.ErrUnauthorized
 	}
 	identity.ID, identity.Method = id, client.TokenEndpointAuthMethod
+	if view.Wallet.Issue() && identity.Method != "attest_jwt_client_auth" {
+		return identity, echo.ErrUnauthorized
+	}
 	switch identity.Method {
 	case "none":
 		if basic || hasAssertion || secret != "" {
@@ -183,7 +198,18 @@ func (h *OID4VCIHandler) authenticateWalletClient(c echo.Context, org *models.Or
 			return identity, echo.ErrServiceUnavailable
 		}
 	}
-	authenticated, _, jkt, err := h.oidcHandler.authenticateClient(c)
+	var authenticated, jkt string
+	var err error
+	if view.Wallet.Issue() {
+		trust, proof, vcts, resolveErr := h.admitFederatedWallet(c, org, view, c.Request().Header.Get("OAuth-Client-Attestation"))
+		if resolveErr != nil {
+			return identity, echo.ErrUnauthorized
+		}
+		authenticated, jkt, err = h.oidcHandler.authenticateClientByAttestationAssertion(c, trust)
+		identity.Federation, identity.FederatedTypes = proof, vcts
+	} else {
+		authenticated, _, jkt, err = h.oidcHandler.authenticateClient(c)
+	}
 	if err != nil {
 		return identity, err
 	}
@@ -221,13 +247,34 @@ func walletClientError(c echo.Context, err error) error {
 	return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid_client"})
 }
 func walletClientMatches(g *repository.WalletIssuanceGrant, client walletClientIdentity) bool {
-	return g.ClientID == client.ID && g.ClientAuthMethod == client.Method && g.AttestationJKT == client.AttestationJKT
+	same := g.WalletFederation == nil && client.Federation == nil
+	if g.WalletFederation != nil && client.Federation != nil {
+		same = g.WalletFederation.Provider == client.Federation.Provider &&
+			g.WalletFederation.Revision == client.Federation.Revision &&
+			g.WalletFederation.IssuerKey == client.Federation.IssuerKey
+	}
+	return same && g.ClientID == client.ID && g.ClientAuthMethod == client.Method && g.AttestationJKT == client.AttestationJKT
 }
 
 func (h *OID4VCIHandler) attachWalletGrantParents(ctx context.Context, org *models.Organization, offer *models.CredentialOffer, proofs []verifiedCredentialProof) error {
 	grant, err := h.repo.LockWalletGrant(ctx, offer.ID, org.ID)
 	if err != nil {
 		return err
+	}
+	if h.walletFederation != nil {
+		if err := h.repo.FenceWalletGrant(ctx, org.ID, walletGrantProof(grant)); err != nil {
+			return repository.ErrFederationAuthority
+		}
+		if proof := walletGrantProof(grant); proof != nil {
+			for _, verified := range proofs {
+				sum, err := verified.Key.Thumbprint(crypto.SHA256)
+				if err != nil || base64.RawURLEncoding.EncodeToString(sum) != grant.AttestationJKT {
+					return repository.ErrFederationAuthority
+				}
+			}
+			h.walletIssuerKey = proof.IssuerKey
+			h.walletIssuerExpiry = proof.Expires
+		}
 	}
 	if grant == nil {
 		return nil

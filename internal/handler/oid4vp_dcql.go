@@ -12,7 +12,7 @@ import (
 
 // Validate every supplied instance, including optional alternatives. No
 // successful first credential can hide a bad subsequent credential.
-func (h *OID4VPHandler) verifyDCQLResponse(ctx context.Context, raw string, session *models.PresentationSession, clientID string) (*oid4w.VerificationResult, error) {
+func (h *OID4VPHandler) verifyDCQLResponse(ctx context.Context, raw string, session *models.PresentationSession, clientID string, authorities ...*walletPresentationProof) (*oid4w.VerificationResult, error) {
 	query, err := oid4w.ParseDCQL(session.DCQLQuery)
 	if err != nil {
 		return nil, err
@@ -29,8 +29,15 @@ func (h *OID4VPHandler) verifyDCQLResponse(ctx context.Context, raw string, sess
 				return nil, err
 			}
 			var result *oid4w.VerificationResult
-			switch credential.Format {
-			case "dc+sd-jwt":
+			switch {
+			case len(authorities) != 0 && authorities[0] != nil:
+				if credential.Format != "dc+sd-jwt" {
+					return nil, unsupportedWalletProfile()
+				}
+				org := authorities[0].org
+				local := h.localCredentialVerificationKey(presentation, walletTenantIssuer(h.cfg.BaseURL(), org.Slug))
+				result, err = authorities[0].verify(ctx, presentation, credential.Single, session.Nonce, clientID, local)
+			case credential.Format == "dc+sd-jwt":
 				org, orgErr := h.orgs.GetByID(ctx, session.OrgID)
 				if orgErr != nil {
 					return nil, orgErr
@@ -43,7 +50,7 @@ func (h *OID4VPHandler) verifyDCQLResponse(ctx context.Context, raw string, sess
 				}
 				trusted[localIssuer] = localKey
 				result, err = oid4w.VerifyDCQLPresentation(ctx, presentation, credential.Single, session.Nonce, clientID, trusted, requireTrusted, localKey)
-			case "mso_mdoc":
+			case credential.Format == "mso_mdoc":
 				single := *session
 				single.DCQLQuery = credential.Single
 				wrapped, wrapErr := json.Marshal(map[string][]string{credential.ID: {presentation}})

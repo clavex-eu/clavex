@@ -25,6 +25,7 @@ type oauthCredentialKind uint8
 const (
 	jwtSVIDCredential oauthCredentialKind = iota + 1
 	x509SVIDCredential
+	witSVIDCredential
 )
 
 type oauthCredential struct {
@@ -52,10 +53,14 @@ func admitOAuthCredential(c echo.Context, evidence verifiedWorkload, kind oauthC
 		if kind != x509SVIDCredential {
 			return false
 		}
+	case *spiffe.WITEvidence:
+		if kind != witSVIDCredential {
+			return false
+		}
 	default:
 		return false
 	}
-	if evidence == nil || !evidence.Verified() || !time.Now().Before(evidence.Expiry()) || evidence.Identity() == "" || evidence.Authority() == "" || evidence.KeyReference() == "" || org == uuid.Nil || client == "" || len(pin) != 64 || middleware.GetClaims(c) != nil || (kind != jwtSVIDCredential && kind != x509SVIDCredential) {
+	if evidence == nil || !evidence.Verified() || !time.Now().Before(evidence.Expiry()) || evidence.Identity() == "" || evidence.Authority() == "" || evidence.KeyReference() == "" || org == uuid.Nil || client == "" || len(pin) != 64 || middleware.GetClaims(c) != nil || (kind != jwtSVIDCredential && kind != x509SVIDCredential && kind != witSVIDCredential) {
 		return false
 	}
 	credential := &oauthCredential{kind: kind, clientID: client, organization: org, workloadID: evidence.Identity(), authority: evidence.Authority(), keyReference: evidence.KeyReference(), policyDigest: pin, expiresAt: evidence.Expiry()}
@@ -64,9 +69,11 @@ func admitOAuthCredential(c echo.Context, evidence verifiedWorkload, kind oauthC
 }
 func oauthCredentialAdmitted(c echo.Context, org uuid.UUID, client string) bool {
 	e, _ := c.Request().Context().Value(oauthCredentialKey{}).(*oauthCredential)
-	return e != nil && (e.kind == jwtSVIDCredential || e.kind == x509SVIDCredential) && e.organization == org && e.clientID == client && org != uuid.Nil && client != "" && e.authority != "" && e.workloadID != "" && e.keyReference != "" && len(e.policyDigest) == 64 && time.Now().Before(e.expiresAt) && middleware.GetClaims(c) == nil
+	return e != nil && (e.kind == jwtSVIDCredential || e.kind == x509SVIDCredential || e.kind == witSVIDCredential) && e.organization == org && e.clientID == client && org != uuid.Nil && client != "" && e.authority != "" && e.workloadID != "" && e.keyReference != "" && len(e.policyDigest) == 64 && time.Now().Before(e.expiresAt) && middleware.GetClaims(c) == nil
 }
-func spiffeMethod(method string) bool { return method == spiffe.Method || method == spiffe.X509Method }
+func spiffeMethod(method string) bool {
+	return method == spiffe.Method || method == spiffe.X509Method || method == spiffe.WITMethod
+}
 
 func validateSPIFFERegistration(req dcrRequest) error {
 	if !spiffeMethod(req.TokenEndpointAuthMethod) {
@@ -125,6 +132,9 @@ func (h *OIDCHandler) tokenAuthenticationMethods(org *models.Organization) []str
 		for _, method := range binding.AuthenticationMethods {
 			available[method] = true
 		}
+	}
+	if available[spiffe.WITMethod] && policy.Version == 3 {
+		methods = append(methods, spiffe.WITMethod)
 	}
 	if available[spiffe.Method] {
 		methods = append(methods, spiffe.Method)

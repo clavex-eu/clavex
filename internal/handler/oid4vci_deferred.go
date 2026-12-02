@@ -49,6 +49,11 @@ func (h *OID4VCIHandler) retrieveDeferredCredential(c echo.Context) error {
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
+	if h.walletFederation != nil {
+		if err := repo.FenceWalletGrant(ctx, org.ID, walletGrantProof(grant)); err != nil {
+			return echo.ErrUnauthorized
+		}
+	}
 	// Recheck token validity after waiting for a concurrent rotation/revocation.
 	current, err := repo.GetOfferByAccessToken(ctx, hashToken(raw))
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

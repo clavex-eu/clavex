@@ -7,6 +7,15 @@ import api from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
 
 type Anchor = { entity_id: string; mode: 'pinned' | 'https_bootstrap'; pins?: string[]; disabled?: boolean }
+type WalletFederation = {
+  version: 'draft-06'
+  trust_anchor: string
+  wallet_providers?: string[]
+  credential_issuers?: string[]
+  issuance_types?: string[]
+  verifier_queries?: unknown[]
+  required_marks?: Record<string, string[]>
+}
 type Settings = {
   enabled: boolean
   trust_anchor_mode: boolean
@@ -18,6 +27,7 @@ type Settings = {
   required_op_trust_marks?: string[]
   resolve_subjects?: string[]
   historical_keys?: boolean
+  wallet_federation?: WalletFederation
   signing_credential_id?: string
   anchors?: Anchor[]
   shared_anchors?: string[]
@@ -35,6 +45,7 @@ type Authority = {
 type Subordinate = { entity_id: string; name: string; status: string }
 
 function message(error: unknown) {
+  if (error instanceof SyntaxError) return 'Check the DCQL and Trust Mark JSON before saving.'
   return axios.isAxiosError(error) && error.response?.status === 409
     ? 'The authority changed. Reload before applying your draft.'
     : axios.isAxiosError(error) && typeof error.response?.data?.message === 'string'
@@ -58,6 +69,14 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
 }) {
   const current = (orgId ? data.authority.tenant : data.authority.platform)
   const [settings, setSettings] = useState<Settings>(current ?? data.bootstrap_preview)
+  const policy = settings.wallet_federation
+  const [walletEnabled, setWalletEnabled] = useState(!!policy)
+  const [walletAnchor, setWalletAnchor] = useState(policy?.trust_anchor ?? '')
+  const [walletProviders, setWalletProviders] = useState((policy?.wallet_providers ?? []).join('\n'))
+  const [walletIssuers, setWalletIssuers] = useState((policy?.credential_issuers ?? []).join('\n'))
+  const [issuanceTypes, setIssuanceTypes] = useState((policy?.issuance_types ?? []).join('\n'))
+  const [verifierQueries, setVerifierQueries] = useState(JSON.stringify(policy?.verifier_queries ?? [], null, 2))
+  const [walletMarks, setWalletMarks] = useState(JSON.stringify(policy?.required_marks ?? {}, null, 2))
   const [resolveSubjects, setResolveSubjects] = useState((settings.resolve_subjects ?? []).join('\n'))
   const [rpMarks, setRPMarks] = useState((settings.required_rp_trust_marks ?? []).join('\n'))
   const [opMarks, setOPMarks] = useState((settings.required_op_trust_marks ?? []).join('\n'))
@@ -80,7 +99,17 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
           settings: { ...settings, authority_hints: hints.split(/\s+/).filter(Boolean),
             required_rp_trust_marks: rpMarks.split(/\s+/).filter(Boolean),
             required_op_trust_marks: opMarks.split(/\s+/).filter(Boolean),
-            ...(orgId ? { resolve_subjects: resolveSubjects.split(/\s+/).filter(Boolean) } : {}) },
+            ...(orgId ? {
+              resolve_subjects: resolveSubjects.split(/\s+/).filter(Boolean),
+              wallet_federation: walletEnabled ? {
+                version: 'draft-06', trust_anchor: walletAnchor.trim(),
+                wallet_providers: walletProviders.split(/\s+/).filter(Boolean),
+                credential_issuers: walletIssuers.split(/\s+/).filter(Boolean),
+                issuance_types: issuanceTypes.split(/\s+/).filter(Boolean),
+                verifier_queries: JSON.parse(verifierQueries),
+                required_marks: JSON.parse(walletMarks),
+              } : undefined,
+            } : {}) },
         }),
       })
     },
@@ -128,6 +157,35 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
             <option value={settings.signing_credential_id}>Currently assigned credential</option>}
           {keys.map(key => <option key={key.id} value={key.id}>{key.certificate_sha256.slice(0, 24)}… · {new Date(key.not_after).toLocaleDateString()}</option>)}
         </Select>
+        {orgId && <div className="space-y-3 rounded border p-3">
+          <h3 className="font-medium">Wallet Federation</h3>
+          <label className="block text-sm">
+            <input type="checkbox" className="mr-2" checked={walletEnabled}
+              onChange={e => setWalletEnabled(e.target.checked)} />
+            Enable experimental draft 06
+          </label>
+          {walletEnabled && <>
+            <p className="text-sm text-gray-600">Use leaf mode and a managed federation signing credential. The anchor must already be trusted by this organization.</p>
+            <Input label="Wallet Federation trust anchor" value={walletAnchor} onChange={e => setWalletAnchor(e.target.value)} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm">Wallet Provider Entity IDs
+                <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={walletProviders} onChange={e => setWalletProviders(e.target.value)} />
+              </label>
+              <label className="block text-sm">Credential Issuer Entity IDs
+                <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={walletIssuers} onChange={e => setWalletIssuers(e.target.value)} />
+              </label>
+            </div>
+            <label className="block text-sm">Issuance credential types (VCT)
+              <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={issuanceTypes} onChange={e => setIssuanceTypes(e.target.value)} />
+            </label>
+            <label className="block text-sm">Approved verifier DCQL queries (JSON array)
+              <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={4} value={verifierQueries} onChange={e => setVerifierQueries(e.target.value)} />
+            </label>
+            <label className="block text-sm">Required Trust Marks by federation role (JSON object)
+              <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={walletMarks} onChange={e => setWalletMarks(e.target.value)} />
+            </label>
+          </>}
+        </div>}
         {orgId && <div className="space-y-3 rounded border p-3">
           <h3 className="font-medium">Optional federation endpoints</h3>
           <label className="block text-sm">Resolve subjects, one exact HTTPS Entity ID per line

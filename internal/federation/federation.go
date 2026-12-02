@@ -72,6 +72,7 @@ type Config struct {
 	LogoURI                string
 	ResolveEndpoint        string
 	HistoricalKeysEndpoint string
+	WalletRoles            map[string]json.RawMessage
 }
 
 // ── Entity Configuration types ───────────────────────────────────────────────
@@ -254,6 +255,24 @@ func buildOPConfig(cfg Config, issuer string, signer crypto.Signer, alg jwa.Sign
 		return nil, fmt.Errorf("federation: marshal entity configuration: %w", err)
 	}
 
+	if len(cfg.WalletRoles) != 0 {
+		var cfgClaims map[string]json.RawMessage
+		var metadata map[string]json.RawMessage
+		if json.Unmarshal(payload, &cfgClaims) != nil || json.Unmarshal(cfgClaims["metadata"], &metadata) != nil {
+			return nil, fmt.Errorf("cannot add wallet roles to Entity Configuration")
+		}
+		for role, meta := range cfg.WalletRoles {
+			metadata[role] = meta
+		}
+		cfgClaims["metadata"], err = json.Marshal(metadata)
+		if err != nil {
+			return nil, err
+		}
+		payload, err = json.Marshal(cfgClaims)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// OIDF §6.1: the "typ" header MUST be "entity-statement+jwt".
 	hdrs := jws.NewHeaders()
 	_ = hdrs.Set(jws.KeyIDKey, kid)

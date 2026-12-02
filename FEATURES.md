@@ -59,6 +59,18 @@ Agents & federation:
 
 - MCP OAuth AS / Agent Tokens
 - Federation Trust Anchor
+- Supported OpenID Federation 1.1 Final OP/RP profiles, SQL trust management,
+  peer chains, authorized/delegated Trust Marks, Resolve and Historical Keys
+- NHI service accounts, typed machine principals, workload identity federation,
+  governed delegation, revocation and segregated recovery
+- SPIFFE JWT-SVID and X.509-SVID client authentication (explicit trust policies)
+- Dynamic national/enterprise/social identity providers, generic inbound SAML,
+  external bindings, administrative enrollment, opt-in JIT, explicit linking and
+  verified attribute matching under configured tenant policy
+- Managed purpose-bound federation credentials; this does not override the
+  commercial BYOK/per-organisation signing-key entitlement
+- Go and Node management SDKs, Terraform federation resources and existing
+  workload authentication; authorization, ownership and custody rules still apply
 
 Marketplace (consume / read):
 
@@ -82,6 +94,18 @@ Requires a valid Business or Enterprise license. A 30-day trial is available
 
 ---
 
+### Entitlement continuity
+
+Expiry, downgrade or entitlement removal (after the existing grace policy)
+never deletes keys, registrations or customer data. Previously authorized keys
+remain usable for signing/verification/decryption and JWKS; new BYOK imports and
+replacements require entitlement. WS-Fed new authentication/issuance requires
+entitlement; metadata, logout and security administration remain available.
+Previously authorized native SIEM delivery, queues and retries continue;
+inspection, disable/delete and destination-preserving authentication rotation
+remain available. New sinks, destination/scope expansion and reactivation require
+entitlement. Local audit always continues. Community cannot create native sinks.
+
 ## Enterprise — commercial license
 
 Everything in Business, plus:
@@ -99,3 +123,12 @@ Everything in Business, plus:
 
 *Clavex Cloud (fully managed, hosted) is a separate product and is not governed
 by the self-hosted Additional Use Grant above.*
+
+## Experimental release profiles
+
+SPIFFE WIT and Wallet Federation `draft-06` are included experimentally with
+explicit maintainer approval. Both remain disabled by default; WIT requires a
+version-3 pinned policy and exact tenant/client binding, Wallet Federation an
+explicit tenant `wallet_federation.version = "draft-06"` policy. Inclusion creates
+no new edition restriction and does not change the surrounding feature assignments.
+Neither draft implementation alone establishes certification or EUDI compliance.

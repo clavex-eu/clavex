@@ -1,3 +1,4 @@
+import { apiOrigin } from '@/lib/runtimeConfig'
 import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
 
@@ -32,7 +33,7 @@ const CSRF_COOKIE = 'clavex_csrf'
 const SAFE_METHODS = new Set(['get', 'head', 'options'])
 
 const api = axios.create({
-  baseURL: `${import.meta.env.VITE_API_URL ?? ''}/api/v1`,
+  baseURL: `${apiOrigin()}/api/v1`,
   headers: { 'Content-Type': 'application/json' },
   // Send the HttpOnly session cookie on every request.
   withCredentials: true,

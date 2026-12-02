@@ -170,6 +170,9 @@ func (h *OID4VCIHandler) startWalletGrant(c echo.Context, org *models.Organizati
 	if err := repo.CheckWalletEligibility(ctx, &g, current); err != nil {
 		return walletGrantError(c, err)
 	}
+	if err := h.fenceNewWalletGrant(ctx, repo, &g, cfg, client); err != nil {
+		return walletTokenError(c, "invalid_grant")
+	}
 	created, err := repo.CreateWalletGrant(ctx, g)
 	if err != nil {
 		return echo.ErrServiceUnavailable
@@ -322,6 +325,11 @@ func (h *OID4VCIHandler) refreshWalletGrant(c echo.Context, org *models.Organiza
 		}
 		return echo.ErrServiceUnavailable
 	}
+	if h.walletFederation != nil {
+		if err := repo.FenceWalletGrant(ctx, org.ID, g.WalletFederation); err != nil {
+			return walletTokenError(c, "invalid_grant")
+		}
+	}
 	if err := repo.ConsumeWalletRefresh(ctx, hash); err != nil {
 		return walletGrantError(c, err)
 	}
@@ -341,6 +349,22 @@ func (h *OID4VCIHandler) refreshWalletGrant(c echo.Context, org *models.Organiza
 
 func (h *OID4VCIHandler) validateWalletResource(c echo.Context, raw string) error {
 	g, _, _, err := h.repo.WalletGrantForToken(c.Request().Context(), hashToken(raw), "access")
+	if h.walletFederation != nil {
+		org, orgErr := h.resolveOrg(c)
+		if orgErr != nil {
+			return orgErr
+		}
+		view, viewErr := h.walletFederation.view(c.Request().Context(), org)
+		if viewErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		proof := walletGrantProof(g)
+		if g != nil && g.OrgID != org.ID || view.Wallet.Issue() && proof == nil ||
+			proof != nil && (!view.Wallet.Issue() || proof.Revision != view.Version || !proof.Expires.After(time.Now())) {
+			return echo.NewHTTPError(http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+		}
+	}
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	} // legacy bearer: no refresh or sender binding was granted

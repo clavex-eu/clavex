@@ -30,6 +30,9 @@ spec:
         - name: frontend
           image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
+          env:
+            - name: CLAVEX_API_ORIGIN
+              value: {{ .Values.frontend.apiOrigin | default "" | quote }}
           ports:
             - name: http
               containerPort: 8080
