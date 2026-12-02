@@ -367,6 +367,14 @@ func (h *OID4VPHandler) GetRequest(c echo.Context) error {
 		return echo.ErrNotFound
 	}
 
+	org, err := h.resolveOrgVP(c)
+	if err != nil {
+		return err
+	}
+	if session.OrgID != org.ID {
+		return echo.ErrNotFound
+	}
+
 	if session.Status != "pending" {
 		return c.JSON(http.StatusGone, map[string]string{
 			"error": "request_expired_or_used",
@@ -379,13 +387,6 @@ func (h *OID4VPHandler) GetRequest(c echo.Context) error {
 		})
 	}
 
-	org, err := h.resolveOrgVP(c)
-	if err != nil {
-		return err
-	}
-	if session.OrgID != org.ID {
-		return echo.ErrNotFound
-	}
 	if session.DCQLQuery != nil {
 		if _, err := oid4w.ParseDCQL(session.DCQLQuery); err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -666,8 +667,12 @@ func (h *OID4VPHandler) RequestStatus(c echo.Context) error {
 	if reqID == "" {
 		return echo.ErrBadRequest
 	}
-	sess, err := h.repo.GetPresentationSession(c.Request().Context(), reqID)
+	org, err := h.resolveOrgVP(c)
 	if err != nil {
+		return err
+	}
+	sess, err := h.repo.GetPresentationSession(c.Request().Context(), reqID)
+	if err != nil || sess.OrgID != org.ID {
 		return c.JSON(http.StatusNotFound, map[string]string{"status": "not_found"})
 	}
 	resp := map[string]any{"status": sess.Status}
@@ -747,12 +752,17 @@ func (h *OID4VPHandler) ListSessions(c echo.Context) error {
 
 // GetSession handles GET /api/v1/organizations/:org_id/oid4vp/sessions/:session_id
 func (h *OID4VPHandler) GetSession(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
+
 	sessionID := c.Param("session_id")
 	if sessionID == "" {
 		return echo.ErrBadRequest
 	}
 	session, err := h.repo.GetPresentationSession(c.Request().Context(), sessionID)
-	if err != nil {
+	if err != nil || session.OrgID != orgID {
 		return echo.ErrNotFound
 	}
 	return c.JSON(http.StatusOK, session)
@@ -778,16 +788,18 @@ func (h *OID4VPHandler) RequestQR(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "presentation session not found")
 	}
+	org, err := h.resolveOrgVP(c)
+	if err != nil {
+		return err
+	}
+	if session.OrgID != org.ID {
+		return echo.ErrNotFound
+	}
 	if session.Status != "pending" {
 		return echo.NewHTTPError(http.StatusGone, "session already used or expired")
 	}
 	if time.Now().After(session.ExpiresAt) {
 		return echo.NewHTTPError(http.StatusGone, "session expired")
-	}
-
-	org, err := h.resolveOrgVP(c)
-	if err != nil {
-		return err
 	}
 
 	baseURL := h.cfg.BaseURL()

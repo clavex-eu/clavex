@@ -126,9 +126,9 @@ var tools = []mcpTool{
 // Handler handles MCP JSON-RPC 2.0 requests.
 // Handler handles MCP JSON-RPC 2.0 requests.
 type Handler struct {
-	orgs    *repository.OrgRepository
-	aiH     *handler.AIHandler
-	pool    *pgxpool.Pool
+	orgs *repository.OrgRepository
+	aiH  *handler.AIHandler
+	pool *pgxpool.Pool
 }
 
 // New creates a new MCP Handler.
@@ -215,6 +215,10 @@ func (h *Handler) callAuditCopilot(c echo.Context, ctx context.Context, id json.
 	if err != nil {
 		return c.JSON(http.StatusOK, errorResp(id, errCodeInvalidParams, "org_id must be a valid UUID"))
 	}
+	routeOrgID, parseErr := uuid.Parse(c.Param("org_id"))
+	if parseErr != nil || routeOrgID != orgID {
+		return c.JSON(http.StatusOK, errorResp(id, errCodeInvalidParams, "org_id must match the request organization"))
+	}
 
 	// Fetch the org's Anthropic API key.
 	apiKey, err := h.orgs.GetAIKey(ctx, orgID)
@@ -262,6 +266,10 @@ func (h *Handler) callIdentityAdvisor(c echo.Context, ctx context.Context, id js
 	orgID, err := uuid.Parse(orgIDStr)
 	if err != nil {
 		return c.JSON(http.StatusOK, errorResp(id, errCodeInvalidParams, "org_id must be a valid UUID"))
+	}
+	routeOrgID, parseErr := uuid.Parse(c.Param("org_id"))
+	if parseErr != nil || routeOrgID != orgID {
+		return c.JSON(http.StatusOK, errorResp(id, errCodeInvalidParams, "org_id must match the request organization"))
 	}
 
 	periodDays := 7

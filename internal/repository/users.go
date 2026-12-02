@@ -656,7 +656,7 @@ func (r *UserRepository) MergeMetadata(ctx context.Context, id uuid.UUID, patch 
 // verification from a remote Clavex installation.
 func (r *UserRepository) RecordIdentityImport(
 	ctx context.Context,
-	userID uuid.UUID,
+	orgID, userID uuid.UUID,
 	sourceIssuer string,
 	verifiedClaims map[string]interface{},
 ) error {
@@ -669,15 +669,21 @@ func (r *UserRepository) RecordIdentityImport(
 	if err != nil {
 		return fmt.Errorf("marshal identity import claims: %w", err)
 	}
-	_, err = r.pool.Exec(ctx, `
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE users
 		SET identity_source_issuer = $2,
 		    identity_imported_at   = NOW(),
 		    metadata = COALESCE(metadata, '{}'::jsonb) || $3::jsonb,
 		    updated_at = NOW()
-		WHERE id = $1
-	`, userID, sourceIssuer, b)
-	return err
+		WHERE id = $1 AND org_id = $4
+	`, userID, sourceIssuer, b, orgID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // GetRoleByName fetches a single role by its name within an org.

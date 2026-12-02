@@ -144,14 +144,16 @@ func (r *AppFamilyRepository) Delete(ctx context.Context, orgID, id uuid.UUID) e
 	return nil
 }
 
-func (r *AppFamilyRepository) AddMember(ctx context.Context, familyID uuid.UUID, clientID string, backchannelURI *string) (*models.AppFamilyMember, error) {
+func (r *AppFamilyRepository) AddMember(ctx context.Context, orgID, familyID uuid.UUID, clientID string, backchannelURI *string) (*models.AppFamilyMember, error) {
 	m := models.AppFamilyMember{}
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO app_family_members (family_id, client_id, backchannel_logout_uri)
-		VALUES ($1,$2,$3)
+		SELECT f.id, c.client_id, $3
+		FROM app_families f JOIN oidc_clients c ON c.org_id = f.org_id
+		WHERE f.id = $1 AND c.client_id = $2 AND f.org_id = $4
 		ON CONFLICT (family_id, client_id) DO UPDATE SET backchannel_logout_uri = EXCLUDED.backchannel_logout_uri
 		RETURNING family_id, client_id, backchannel_logout_uri, created_at`,
-		familyID, clientID, backchannelURI).
+		familyID, clientID, backchannelURI, orgID).
 		Scan(&m.FamilyID, &m.ClientID, &m.BackchannelLogoutURI, &m.CreatedAt)
 	if err != nil {
 		return nil, err
@@ -159,8 +161,9 @@ func (r *AppFamilyRepository) AddMember(ctx context.Context, familyID uuid.UUID,
 	return &m, nil
 }
 
-func (r *AppFamilyRepository) RemoveMember(ctx context.Context, familyID uuid.UUID, clientID string) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM app_family_members WHERE family_id=$1 AND client_id=$2`, familyID, clientID)
+func (r *AppFamilyRepository) RemoveMember(ctx context.Context, orgID, familyID uuid.UUID, clientID string) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM app_family_members m USING app_families f
+		WHERE m.family_id=f.id AND f.id=$1 AND m.client_id=$2 AND f.org_id=$3`, familyID, clientID, orgID)
 	if err != nil {
 		return err
 	}

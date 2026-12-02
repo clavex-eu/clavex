@@ -40,6 +40,7 @@ package handler
 import (
 	"context"
 	"crypto"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -47,6 +48,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 	"github.com/lestrrat-go/jwx/v2/jwk"
 
@@ -99,6 +101,11 @@ var identityClaimKeys = []string{
 
 // ImportIdentity handles POST /api/v1/organizations/:org_id/users/:user_id/identity/import.
 func (h *IdentityImportHandler) ImportIdentity(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
+
 	userIDStr := c.Param("user_id")
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
@@ -160,7 +167,9 @@ func (h *IdentityImportHandler) ImportIdentity(c echo.Context) error {
 	}
 
 	// ── Step 6: persist ───────────────────────────────────────────────────────
-	if err := h.users.RecordIdentityImport(ctx, userID, req.IssuerURL, imported); err != nil {
+	if err := h.users.RecordIdentityImport(ctx, orgID, userID, req.IssuerURL, imported); errors.Is(err, pgx.ErrNoRows) {
+		return echo.ErrNotFound
+	} else if err != nil {
 		return echo.ErrInternalServerError
 	}
 

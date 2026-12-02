@@ -162,9 +162,9 @@ func (r *EntityReviewRepository) scanItem(row interface{ Scan(...any) error }) (
 	return &it, err
 }
 
-func (r *EntityReviewRepository) ListItemsByCampaign(ctx context.Context, campaignID uuid.UUID) ([]*models.EntityReviewItem, error) {
+func (r *EntityReviewRepository) ListItemsByCampaign(ctx context.Context, orgID, campaignID uuid.UUID) ([]*models.EntityReviewItem, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT `+itemCols2+itemJoin2+`WHERE i.campaign_id = $1 ORDER BY i.entity_name`, campaignID)
+		`SELECT `+itemCols2+itemJoin2+`WHERE i.campaign_id = $1 AND i.org_id = $2 ORDER BY i.entity_name`, campaignID, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -190,13 +190,19 @@ type CreateEntityReviewItemParams struct {
 }
 
 func (r *EntityReviewRepository) CreateItem(ctx context.Context, p CreateEntityReviewItemParams) (*models.EntityReviewItem, error) {
-	return r.scanItem(r.pool.QueryRow(ctx,
-		`INSERT INTO entity_review_items
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO entity_review_items
 		   (campaign_id, org_id, entity_type, entity_id, entity_name, reviewer_id)
 		 VALUES ($1,$2,$3,$4,$5,$6)
-		 ON CONFLICT DO NOTHING
-		 RETURNING `+itemCols2+itemJoin2+`WHERE i.campaign_id=$1 AND i.entity_id=$4 LIMIT 1`,
+		 ON CONFLICT DO NOTHING`,
 		p.CampaignID, p.OrgID, p.EntityType, p.EntityID, p.EntityName, p.ReviewerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return r.scanItem(r.pool.QueryRow(ctx,
+		`SELECT `+itemCols2+itemJoin2+`WHERE i.campaign_id=$1 AND i.org_id=$2 AND i.entity_id=$3`,
+		p.CampaignID, p.OrgID, p.EntityID,
 	))
 }
 
@@ -207,13 +213,15 @@ func (r *EntityReviewRepository) GetItemByToken(ctx context.Context, token strin
 }
 
 // DecideItem records the reviewer's decision on an item.
-func (r *EntityReviewRepository) DecideItem(ctx context.Context, token, decision, comment string) (*models.EntityReviewItem, error) {
+func (r *EntityReviewRepository) DecideItem(ctx context.Context, orgID uuid.UUID, token, decision, comment string) (*models.EntityReviewItem, error) {
 	return r.scanItem(r.pool.QueryRow(ctx,
-		`UPDATE entity_review_items
+		`WITH decided AS (
+		 UPDATE entity_review_items
 		 SET decision=$2, comment=$3, decided_at=NOW(), updated_at=NOW()
-		 WHERE token=$1 AND decision='pending'
-		 RETURNING `+itemCols2+itemJoin2+`WHERE i.token=$1`,
-		token, decision, comment,
+		 WHERE token=$1 AND org_id=$4 AND decision='pending'
+		 RETURNING *
+		 ) SELECT `+itemCols2+` FROM decided i LEFT JOIN users u ON u.id = i.reviewer_id AND u.org_id = i.org_id`,
+		token, decision, comment, orgID,
 	))
 }
 
@@ -436,4 +444,3 @@ func (r *EntityReviewRepository) DisableRole(ctx context.Context, orgID, roleID 
 		 WHERE id=$1 AND org_id=$2`, roleID, orgID)
 	return err
 }
-

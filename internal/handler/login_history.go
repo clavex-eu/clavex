@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 )
@@ -22,11 +24,12 @@ import (
 //	PUT  /api/v1/organizations/:org_id/rate-limits
 type LoginHistoryHandler struct {
 	repo    *repository.LoginHistoryRepository
+	users   *repository.UserRepository
 	auditor *audit.Emitter
 }
 
 func NewLoginHistoryHandler(pool *pgxpool.Pool) *LoginHistoryHandler {
-	return &LoginHistoryHandler{repo: repository.NewLoginHistoryRepository(pool)}
+	return &LoginHistoryHandler{repo: repository.NewLoginHistoryRepository(pool), users: repository.NewUserRepository(pool)}
 }
 
 // WithAuditor attaches the audit emitter. Rate-limit changes are part of the org
@@ -79,9 +82,18 @@ func (h *LoginHistoryHandler) ListUserLoginHistory(c echo.Context) error {
 // GetAnomalySignals handles GET /api/v1/organizations/:org_id/users/:user_id/anomaly-signals
 // Returns the current risk signals for the given user (for admin dashboards).
 func (h *LoginHistoryHandler) GetAnomalySignals(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
 	userID, err := uuidParam(c, "user_id")
 	if err != nil {
 		return err
+	}
+	if _, err := h.users.GetForOrg(c.Request().Context(), userID, orgID); errors.Is(err, pgx.ErrNoRows) {
+		return echo.ErrNotFound
+	} else if err != nil {
+		return echo.ErrInternalServerError
 	}
 	signals, err := h.repo.GetAnomalySignals(c.Request().Context(), userID, "", "")
 	if err != nil {

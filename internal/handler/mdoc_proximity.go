@@ -163,9 +163,13 @@ func (h *MdocProximityHandler) StartSession(c echo.Context) error {
 // QRPage handles GET /:org_slug/mdoc/proximity/:req_id/qr
 // Renders an HTML page that displays the QR code and auto-polls the status endpoint.
 func (h *MdocProximityHandler) QRPage(c echo.Context) error {
+	org, err := h.resolveOrg(c)
+	if err != nil {
+		return err
+	}
 	reqID := c.Param("req_id")
 	session, err := h.repo.GetByRequestID(c.Request().Context(), reqID)
-	if err != nil || session == nil {
+	if err != nil || session == nil || session.OrgID != org.ID {
 		return echo.ErrNotFound
 	}
 	if session.Status == "completed" || session.Status == "failed" {
@@ -173,11 +177,6 @@ func (h *MdocProximityHandler) QRPage(c echo.Context) error {
 		if session.RedirectURI != nil && session.Status == "completed" {
 			return c.Redirect(http.StatusFound, *session.RedirectURI+"?session_id="+session.ID.String())
 		}
-	}
-
-	org, err := h.resolveOrg(c)
-	if err != nil {
-		return err
 	}
 
 	baseURL := h.cfg.BaseURL()
@@ -200,9 +199,13 @@ func (h *MdocProximityHandler) QRPage(c echo.Context) error {
 func (h *MdocProximityHandler) GetRequest(c echo.Context) error {
 	ctx := c.Request().Context()
 
+	org, err := h.resolveOrg(c)
+	if err != nil {
+		return err
+	}
 	reqID := c.Param("req_id")
 	session, err := h.repo.GetByRequestID(ctx, reqID)
-	if err != nil {
+	if err != nil || session.OrgID != org.ID {
 		return echo.ErrNotFound
 	}
 	if session.Status != "pending" && session.Status != "scanned" {
@@ -276,6 +279,13 @@ func (h *MdocProximityHandler) Response(c echo.Context) error {
 			"error": "session_not_found",
 		})
 	}
+	org, err := h.resolveOrg(c)
+	if err != nil {
+		return err
+	}
+	if session.OrgID != org.ID {
+		return echo.ErrNotFound
+	}
 	if session.Status != "pending" && session.Status != "scanned" {
 		return c.JSON(http.StatusConflict, map[string]string{"error": "session_already_completed"})
 	}
@@ -309,15 +319,6 @@ func (h *MdocProximityHandler) Response(c echo.Context) error {
 		})
 	}
 
-	// ── Resolve org to get org_id for IACA pool lookup ────────────────────
-	org, err := h.orgs.GetBySlug(ctx, c.Param("org_slug"))
-	if err != nil {
-		return echo.ErrNotFound
-	}
-
-	if session.OrgID != org.ID {
-		return echo.ErrNotFound
-	}
 	transcript, err := mdoc.BuildSessionTranscript(session.ClientID, session.ResponseURI, session.Nonce)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -407,9 +408,13 @@ func (h *MdocProximityHandler) Response(c echo.Context) error {
 // Response: {"status":"pending"|"scanned"|"completed"|"failed", "claims":{...}}
 // The claims field is only populated when status="completed".
 func (h *MdocProximityHandler) StatusPoll(c echo.Context) error {
+	org, err := h.resolveOrg(c)
+	if err != nil {
+		return err
+	}
 	reqID := c.Param("req_id")
 	session, err := h.repo.GetByRequestID(c.Request().Context(), reqID)
-	if err != nil {
+	if err != nil || session.OrgID != org.ID {
 		return echo.ErrNotFound
 	}
 

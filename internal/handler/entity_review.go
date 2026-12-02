@@ -206,11 +206,15 @@ func (h *EntityReviewHandler) ActivateCampaign(c echo.Context) error {
 }
 
 func (h *EntityReviewHandler) ListItems(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
 	campID, err := uuidParam(c, "campaign_id")
 	if err != nil {
 		return err
 	}
-	items, err := h.repo.ListItemsByCampaign(c.Request().Context(), campID)
+	items, err := h.repo.ListItemsByCampaign(c.Request().Context(), orgID, campID)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -227,6 +231,10 @@ type entityReviewDecisionRequest struct {
 }
 
 func (h *EntityReviewHandler) Decide(c echo.Context) error {
+	orgID, err := uuidParam(c, "org_id")
+	if err != nil {
+		return err
+	}
 	var req entityReviewDecisionRequest
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
@@ -241,7 +249,7 @@ func (h *EntityReviewHandler) Decide(c echo.Context) error {
 	if req.Comment != nil {
 		comment = *req.Comment
 	}
-	item, err := h.repo.DecideItem(c.Request().Context(), req.Token, req.Decision, comment)
+	item, err := h.repo.DecideItem(c.Request().Context(), orgID, req.Token, req.Decision, comment)
 	if err != nil || item == nil {
 		return echo.NewHTTPError(http.StatusNotFound, "review item not found or already decided")
 	}

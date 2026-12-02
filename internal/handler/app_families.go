@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 )
@@ -21,20 +23,20 @@ func NewAppFamilyHandler(pool *pgxpool.Pool) *AppFamilyHandler {
 }
 
 type appFamilyMemberView struct {
-	FamilyID             uuid.UUID  `json:"family_id"`
-	ClientID             string     `json:"client_id"`
-	BackchannelLogoutURI *string    `json:"backchannel_logout_uri,omitempty"`
-	CreatedAt            time.Time  `json:"created_at"`
+	FamilyID             uuid.UUID `json:"family_id"`
+	ClientID             string    `json:"client_id"`
+	BackchannelLogoutURI *string   `json:"backchannel_logout_uri,omitempty"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 type appFamilyView struct {
-	ID          uuid.UUID              `json:"id"`
-	OrgID       uuid.UUID              `json:"org_id"`
-	Name        string                 `json:"name"`
-	Description *string                `json:"description,omitempty"`
-	Members     []appFamilyMemberView  `json:"members"`
-	CreatedAt   time.Time              `json:"created_at"`
-	UpdatedAt   time.Time              `json:"updated_at"`
+	ID          uuid.UUID             `json:"id"`
+	OrgID       uuid.UUID             `json:"org_id"`
+	Name        string                `json:"name"`
+	Description *string               `json:"description,omitempty"`
+	Members     []appFamilyMemberView `json:"members"`
+	CreatedAt   time.Time             `json:"created_at"`
+	UpdatedAt   time.Time             `json:"updated_at"`
 }
 
 func toFamilyView(f *models.AppFamily) *appFamilyView {
@@ -149,7 +151,7 @@ func (h *AppFamilyHandler) Delete(c echo.Context) error {
 }
 
 func (h *AppFamilyHandler) AddMember(c echo.Context) error {
-	_, err := uuidParam(c, "org_id")
+	orgID, err := uuidParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -164,7 +166,10 @@ func (h *AppFamilyHandler) AddMember(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
-	m, err := h.repo.AddMember(c.Request().Context(), familyID, req.ClientID, req.BackchannelLogoutURI)
+	m, err := h.repo.AddMember(c.Request().Context(), orgID, familyID, req.ClientID, req.BackchannelLogoutURI)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.ErrNotFound
+	}
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -175,7 +180,7 @@ func (h *AppFamilyHandler) AddMember(c echo.Context) error {
 }
 
 func (h *AppFamilyHandler) RemoveMember(c echo.Context) error {
-	_, err := uuidParam(c, "org_id")
+	orgID, err := uuidParam(c, "org_id")
 	if err != nil {
 		return err
 	}
@@ -187,7 +192,7 @@ func (h *AppFamilyHandler) RemoveMember(c echo.Context) error {
 	if clientID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "client_id is required")
 	}
-	if err := h.repo.RemoveMember(c.Request().Context(), familyID, clientID); err != nil {
+	if err := h.repo.RemoveMember(c.Request().Context(), orgID, familyID, clientID); err != nil {
 		return echo.ErrNotFound
 	}
 	return c.NoContent(http.StatusNoContent)
