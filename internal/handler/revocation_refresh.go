@@ -22,6 +22,9 @@ func (h *OIDCHandler) revokeClientRefresh(c echo.Context, client *models.OIDCCli
 	if rt.OrgID != client.OrgID || rt.ClientID != client.ClientID {
 		return "", false, nil
 	}
+	if (rt.DpopJKT != "" || rt.MTLSX5TS256 != "" || rt.AttestationJKT != "") && !authenticatedRevocationMethod(client) {
+		return "", false, nil
+	}
 	if err = h.tokens.RevokeByID(ctx, rt.ID); err != nil {
 		return "", false, echo.ErrServiceUnavailable
 	}

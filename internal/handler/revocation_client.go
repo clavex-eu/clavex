@@ -147,6 +147,9 @@ func (h *OIDCHandler) authenticateRevocationClient(c echo.Context) (*models.OIDC
 // and protected ownership profile. No resource, subject, actor or mapper claim
 // supplies a fallback owner; historical unprofiled tokens fail closed.
 func revocationAccessOwner(tok jwt.Token, client *models.OIDCClient) bool {
+	if _, bound := tok.Get("cnf"); bound && !authenticatedRevocationMethod(client) {
+		return false
+	}
 	scope, ok := tok.Get("scope")
 	if _, valid := scope.(string); !ok || !valid {
 		return false
@@ -166,4 +169,18 @@ func revocationAccessOwner(tok jwt.Token, client *models.OIDCClient) bool {
 	}
 	// Service-account tokens use this reserved, non-OAuth owner namespace.
 	return !strings.HasPrefix(owner, "sa:") && owner == client.ClientID
+}
+
+// Call only after authenticateRevocationClient has verified the registered
+// method. This classification alone is never authentication evidence.
+func authenticatedRevocationMethod(client *models.OIDCClient) bool {
+	if client == nil {
+		return false
+	}
+	switch client.TokenEndpointAuthMethod {
+	case "", "client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth":
+		return true
+	default:
+		return false
+	}
 }

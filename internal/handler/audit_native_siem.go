@@ -57,7 +57,7 @@ func nativeSinkCredentials(kind string) []string {
 	case "splunk_hec":
 		return []string{"token"}
 	case "sentinel":
-		return []string{"workspace_key", "shared_key"}
+		return []string{"workspace_key", "shared_key", "credential_ref"}
 	case "elastic_ecs":
 		return []string{"api_key", "username", "password"}
 	default:

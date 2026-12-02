@@ -13271,6 +13271,15 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Issuer-owned access token for the registered stream client."
+      },
+      "oauthRevocationClientBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "The active client registered in the URL tenant, using its registered client_secret_basic method (including the legacy default)."
+      },
+      "oauthRevocationClientCertificate": {
+        "type": "mutualTLS",
+        "description": "The registered tls_client_auth client. Requires an actual TLS peer certificate, a verified certificate chain, and matching registered certificate identity; forwarded certificate headers are not sufficient."
       }
     },
     "responses": {
@@ -28103,28 +28112,174 @@
           }
         ],
         "requestBody": {
+          "required": true,
+          "description": "Form data only; query parameters, duplicate known fields, repeated Authorization and conflicting authentication mechanisms are rejected. The request body is limited to 256 KiB.",
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
                 "properties": {
                   "token": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 65536,
+                    "minLength": 1,
+                    "writeOnly": true,
+                    "description": "Token to revoke; the type hint never supplies ownership authority."
                   },
                   "token_type_hint": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 65536
+                  },
+                  "client_id": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "description": "Registration selector in this tenant. May be derived from HTTP Basic or the assertion issuer; identification alone is not confidential-client authentication."
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "writeOnly": true,
+                    "description": "Only for the registered client_secret_post method; mutually exclusive with HTTP Basic and client assertions."
+                  },
+                  "client_assertion": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "writeOnly": true,
+                    "description": "Signed registered private_key_jwt assertion. The accepted audience is the endpoint tenant issuer or its /revoke endpoint; single-use jti validation applies. A /token-only audience is not accepted."
+                  },
+                  "client_assertion_type": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "enum": [
+                      "",
+                      "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+                    ]
                   }
                 },
-                "type": "object"
+                "additionalProperties": true
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Token revoked"
+            "description": "Empty completion or non-disclosing no-effect response; it does not prove that the submitted credential was revoked.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Revocation responses are not cacheable.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed form request or missing token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Revocation responses are not cacheable.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Client admission failed or the request does not match the registered authentication method.",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Basic challenge when an Authorization header was supplied.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Revocation responses are not cacheable.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "SQL, signing or revocation authority unavailable, or mutation outcome not confirmed. No success is acknowledged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "Revocation responses are not cacheable.",
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
           }
         },
-        "security": [],
+        "security": [
+          {
+            "oauthRevocationClientBasic": []
+          },
+          {
+            "oauthRevocationClientCertificate": []
+          },
+          {}
+        ],
         "summary": "Token revocation (RFC 7009)",
         "tags": [
           "OIDC"
@@ -28132,9 +28287,12 @@
         "x-clavex-source-contract": [
           "internal/server/server.go",
           "internal/handler/oidc.go",
-          "internal/handler/spiffe_client_auth.go"
+          "internal/handler/revocation_client.go",
+          "internal/handler/revocation_refresh.go",
+          "internal/oidc/userinfo.go",
+          "internal/repository/refreshtokens.go"
         ],
-        "description": "Accepts token and optional token_type_hint. Valid refresh records are compared to the URL tenant before revocation or CAE subject dispatch; cross-tenant records return an indistinguishable empty 200 without mutation. Invalid tokens also return empty 200. JWT access-token verification uses the tenant issuer. The handler still does not authenticateClient or enforce same-tenant client ownership: full RFC7009 client-authentication compatibility remains BLOCKED for separate review. No claim of full revocation security closure.",
+        "description": "Revocation requires an active registered client in the URL tenant and exactly its supported registration method: client_secret_basic (including the legacy default), client_secret_post, private_key_jwt, tls_client_auth, or public none. Form credentials and assertions are conditional alternatives to HTTP Basic or verified TLS, not anonymous authorization. Administrative cookies and bearer access tokens do not authenticate this endpoint. Mixed or repeated credential inputs are rejected.\n\nThe server verifies access-token signature, endpoint issuer and its issuer-owned OAuth client ownership profile independently of resource audience. The verified owner must equal the admitted client; tenant, reserved NHI namespaces and token classification remain enforced. A refresh token is looked up by hash and its stored tenant and client must match before mutation. Unknown, foreign, legacy-unowned or unsupported credentials produce indistinguishable empty 200 responses with no revocation effects.\n\nAn authenticated confidential owner may revoke its own bearer, DPoP-bound or mTLS-bound token without an additional token-bound proof. The registered client authentication remains mandatory. Public none identifies a registration but proves no key control: sender-constrained access and refresh tokens are deliberately no-effect for this unsupported public-client profile. Unbound public-client tokens retain existing ownership behavior. This is not an unconditional RFC7009 compliance claim for public sender-constrained clients. Attestation and SPIFFE client authentication are not revocation admission methods.\n\nToken use, refresh and resource access still enforce their sender constraints. Successful revocation requires the existing authoritative mutation to be confirmed; dependency failures are not acknowledged as success. Positive introspection caches never override current revocation authority; unknown revocation state denies active introspection and UserInfo. Connector/SSF notifications remain best-effort and are not an atomic distributed delivery guarantee.",
         "x-clavex-route-registration": {
           "mounted_group": "tenant",
           "group_chain": [
@@ -28150,6 +28308,18 @@
           "route_middleware": [],
           "handler_expression": "oidcH.Revoke",
           "source_line": 625
+        },
+        "x-clavex-conditional-authentication": {
+          "registration_methods": [
+            "client_secret_basic",
+            "client_secret_post",
+            "private_key_jwt",
+            "tls_client_auth",
+            "none"
+          ],
+          "form_authentication_alternative": "client_secret_post, private_key_jwt or registered public none; method must match registration",
+          "public_sender_constrained": "200 no-effect",
+          "confidential_sender_constrained": "authenticated issuer/tenant/client owner; no extra token-bound proof"
         }
       }
     },
