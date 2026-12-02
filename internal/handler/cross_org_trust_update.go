@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"github.com/clavex-eu/clavex/internal/middleware"
 	"io"
 	"net/http"
 	"strconv"
@@ -53,15 +52,10 @@ func (h *CrossOrgTrustHandler) Get(c echo.Context) error {
 	return c.JSON(200, t)
 }
 func (h *CrossOrgTrustHandler) Update(c echo.Context) error {
-	org, e := uuidParam(c, "org_id")
+	org, actor, e := delegationAdmin(c)
 	if e != nil {
-		return e
-	}
-	claims := middleware.GetClaims(c)
-	if claims == nil || !claims.IsAdmin || claims.IsSuperAdmin || claims.OrgID != org.String() || claims.Subject == "" {
 		return echo.ErrForbidden
 	}
-	actor := claims.Subject
 	id, e := uuid.Parse(c.Param("trust_id"))
 	if e != nil {
 		return echo.ErrBadRequest
