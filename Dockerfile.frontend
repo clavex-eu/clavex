@@ -20,7 +20,8 @@ RUN curl --fail --silent --show-error --retry 3 \
     && apk add --no-network --upgrade /tmp/zlib.apk \
     && rm /tmp/zlib.apk
 # Patched runtime libraries from the signed Alpine repository.
-RUN apk upgrade --no-cache busybox=1.37.0-r32 busybox-binsh=1.37.0-r32     ssl_client=1.37.0-r32 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
+RUN set -eu; for package in busybox-1.37.0-r32 busybox-binsh-1.37.0-r32 ssl_client-1.37.0-r32 libcrypto3-3.5.10-r0 libssl3-3.5.10-r0; do curl --fail --silent --show-error --retry 3 "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/$(apk --print-arch)/${package}.apk" -o "/tmp/${package}.apk"; done; apk add --no-network --upgrade /tmp/busybox-*.apk /tmp/ssl_client-*.apk /tmp/libcrypto3-*.apk /tmp/libssl3-*.apk; rm /tmp/busybox-*.apk /tmp/ssl_client-*.apk /tmp/libcrypto3-*.apk /tmp/libssl3-*.apk
+
 COPY packaging/frontend-ca-allowed.sha256 packaging/OS_NOTICES.txt /usr/share/doc/clavex/
 COPY packaging/filter-system-ca.sh /tmp/filter-system-ca.sh
 RUN sh /tmp/filter-system-ca.sh /usr/share/doc/clavex/frontend-ca-allowed.sha256 \
