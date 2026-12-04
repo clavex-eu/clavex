@@ -1,3 +1,4 @@
+import { TabBar } from '@/components/ui/TabBar'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -46,7 +47,7 @@ function PasswordPolicyTab({ orgId }: { orgId: string }) {
 
   useEffect(() => {
     if (data && !form) setForm(data)
-  }, [data])
+  }, [data, form])
 
   const save = useMutation({
     mutationFn: (body: PasswordPolicy) =>
@@ -72,23 +73,21 @@ function PasswordPolicyTab({ orgId }: { orgId: string }) {
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Minimum length
-          </label>
-          <input
+
+          <Input label={<>Minimum length
+          </>}
             type="number"
             min={4}
             max={128}
             value={form.min_length}
             onChange={(e) => set('min_length', parseInt(e.target.value) || 8)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Max password age (days, 0 = no expiry)
-          </label>
-          <input
+
+          <Input label={<>Max password age (days, 0 = no expiry)
+          </>}
             type="number"
             min={0}
             value={form.max_age_days ?? 0}
@@ -96,20 +95,19 @@ function PasswordPolicyTab({ orgId }: { orgId: string }) {
               const v = parseInt(e.target.value) || 0
               set('max_age_days', v > 0 ? v : null)
             }}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Prevent reuse (last N passwords, 0 = disabled)
-          </label>
-          <input
+
+          <Input label={<>Prevent reuse (last N passwords, 0 = disabled)
+          </>}
             type="number"
             min={0}
             max={24}
             value={form.prevent_reuse_count}
             onChange={(e) => set('prevent_reuse_count', parseInt(e.target.value) || 0)}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
           />
         </div>
       </div>
@@ -124,11 +122,11 @@ function PasswordPolicyTab({ orgId }: { orgId: string }) {
           ] as [keyof PasswordPolicy, string][]
         ).map(([field, label]) => (
           <label key={field} className="flex items-center gap-3 cursor-pointer select-none">
-            <input
+            <Input
               type="checkbox"
               checked={!!form[field]}
               onChange={(e) => set(field, e.target.checked as PasswordPolicy[typeof field])}
-              className="h-4 w-4 rounded border-gray-300 text-[var(--clavex-primary)] focus:ring-[var(--clavex-primary)]"
+              className="h-4 w-4 rounded border-gray-300 text-[var(--ui-action)] focus:ring-[var(--ui-action)]"
             />
             <span className="text-sm text-gray-700">{label}</span>
           </label>
@@ -148,13 +146,13 @@ function PasswordPolicyTab({ orgId }: { orgId: string }) {
           ['force_reset', 'Force password reset before sign in'],
         ] as [string, string][]).map(([val, label]) => (
           <label key={val} className="flex items-center gap-3 cursor-pointer select-none">
-            <input
+            <Input
               type="radio"
               name="breached_password_action"
               value={val}
               checked={form.breached_password_action === val}
               onChange={() => set('breached_password_action', val)}
-              className="h-4 w-4 border-gray-300 text-[var(--clavex-primary)] focus:ring-[var(--clavex-primary)]"
+              className="h-4 w-4 border-gray-300 text-[var(--ui-action)] focus:ring-[var(--ui-action)]"
             />
             <span className="text-sm text-gray-700">{label}</span>
           </label>
@@ -182,7 +180,7 @@ function SMTPTab({ orgId }: { orgId: string }) {
 
   useEffect(() => {
     if (data && !form) setForm(data)
-  }, [data])
+  }, [data, form])
 
   const save = useMutation({
     mutationFn: (body: SMTPSettings & { password?: string }) =>
@@ -256,21 +254,21 @@ function SMTPTab({ orgId }: { orgId: string }) {
       </div>
 
       <label className="flex items-center gap-3 cursor-pointer select-none">
-        <input
+        <Input
           type="checkbox"
           checked={form.use_tls}
           onChange={(e) => set('use_tls', e.target.checked)}
-          className="h-4 w-4 rounded border-gray-300 text-[var(--clavex-primary)] focus:ring-[var(--clavex-primary)]"
+          className="h-4 w-4 rounded border-gray-300 text-[var(--ui-action)] focus:ring-[var(--ui-action)]"
         />
         <span className="text-sm text-gray-700">Use TLS (STARTTLS / SMTPS)</span>
       </label>
 
       <label className="flex items-center gap-3 cursor-pointer select-none">
-        <input
+        <Input
           type="checkbox"
           checked={form.is_active}
           onChange={(e) => set('is_active', e.target.checked)}
-          className="h-4 w-4 rounded border-gray-300 text-[var(--clavex-primary)] focus:ring-[var(--clavex-primary)]"
+          className="h-4 w-4 rounded border-gray-300 text-[var(--ui-action)] focus:ring-[var(--ui-action)]"
         />
         <span className="text-sm text-gray-700">Enable outbound email for this organization</span>
       </label>
@@ -318,21 +316,21 @@ export default function SettingsPage({ orgId }: Props) {
       <PageHeader title="Organization Settings" />
 
       {/* Tab bar */}
-      <div className="flex gap-1 mb-6 border-b border-gray-200">
+      <TabBar className="flex gap-1 mb-6 border-b border-gray-200">
         {tabs.map((t) => (
-          <button
+          <Button role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} variant="unstyled"
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
               tab === t.id
-                ? 'border-[var(--clavex-primary)] text-[var(--clavex-primary)]'
+                ? 'border-[var(--ui-action)] text-[var(--ui-action)]'
                 : 'border-transparent text-gray-500 hover:text-gray-700'
             }`}
           >
             {t.label}
-          </button>
+          </Button>
         ))}
-      </div>
+      </TabBar>
 
       {tab === 'password-policy' && <PasswordPolicyTab orgId={orgId} />}
       {tab === 'smtp'            && <SMTPTab orgId={orgId} />}

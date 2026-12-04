@@ -1,3 +1,4 @@
+import { Button , Card } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -43,7 +44,7 @@ interface ShieldData {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const card = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -53,9 +54,9 @@ const card = {
 
 function ConfidenceBadge({ score }: { score: number }) {
   const color =
-    score >= 75 ? '#ef4444'
-    : score >= 40 ? '#f97316'
-    : '#eab308'
+    score >= 75 ? "var(--ui-danger-text)"
+    : score >= 40 ? "var(--ui-warning-text)"
+    : "var(--ui-warning-text)"
   return (
     <span
       className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold"
@@ -69,7 +70,7 @@ function ConfidenceBadge({ score }: { score: number }) {
 function TorBadge() {
   return (
     <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold"
-      style={{ background: '#7c3aed18', color: '#7c3aed' }}>
+      style={{ background: "var(--ui-accent-surface)", color: "var(--ui-accent-text)" }}>
       <Wifi className="w-3 h-3" />
       Tor
     </span>
@@ -79,7 +80,7 @@ function TorBadge() {
 function TorSparkline({ data }: { data: TorBucket[] }) {
   if (!data.length)
     return (
-      <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+      <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>
         No Tor logins in last 7 days
       </p>
     )
@@ -97,7 +98,7 @@ function TorSparkline({ data }: { data: TorBucket[] }) {
             key={i}
             title={`${hour} UTC — ${d.count} Tor login${d.count !== 1 ? 's' : ''}`}
             className="flex-1 rounded-t cursor-default"
-            style={{ height: barH, minWidth: 2, background: '#7c3aed' }}
+            style={{ height: barH, minWidth: 2, background: "var(--ui-accent-surface)" }}
           />
         )
       })}
@@ -109,7 +110,7 @@ function WoWIndicator({ wow }: { wow: WeekOverWeek }) {
   const improved = wow.delta < 0
   const flat = wow.delta === 0
   const Icon = flat ? Minus : improved ? TrendingDown : TrendingUp
-  const color = flat ? 'var(--clavex-neutral)' : improved ? '#16a34a' : '#ef4444'
+  const color = flat ? 'var(--ui-muted)' : improved ? "var(--ui-success-text)" : "var(--ui-danger-text)"
   const label = flat
     ? 'unchanged'
     : improved
@@ -170,38 +171,38 @@ export default function ShieldDashboard() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <ShieldAlert className="w-6 h-6" style={{ color: '#ef4444' }} />
+          <ShieldAlert className="w-6 h-6" style={{ color: "var(--ui-danger-text)" }} />
           <div>
             <h1 className="text-xl font-semibold" style={{ color: 'var(--clavex-dark)' }}>
               Clavex Shield
             </h1>
-            <p className="text-sm" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-sm" style={{ color: 'var(--ui-muted)' }}>
               Threat intelligence — AbuseIPDB · Tor exit nodes
             </p>
           </div>
         </div>
-        <button
+        <Button variant="secondary"
           onClick={load}
           className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm border transition-colors hover:bg-gray-50"
-          style={{ borderColor: 'var(--clavex-border)', color: 'var(--clavex-neutral)' }}
+          style={{ borderColor: 'var(--clavex-border)', color: 'var(--ui-muted)' }}
         >
           <RefreshCw className="w-4 h-4" />
           Refresh
-        </button>
+        </Button>
       </div>
 
       {/* Shield not configured — enrichment is off */}
       {!data.enabled && (
         <div
           className="rounded-xl border px-5 py-4 flex items-start gap-3"
-          style={{ background: '#fffbeb', borderColor: '#fde68a' }}
+          style={{ background: "var(--ui-warning-surface)", borderColor: "var(--ui-warning-text)" }}
         >
-          <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: '#d97706' }} />
+          <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: "var(--ui-warning-text)" }} />
           <div>
-            <p className="text-sm font-medium" style={{ color: '#92400e' }}>
+            <p className="text-sm font-medium" style={{ color: "var(--ui-warning-text)" }}>
               Shield is not enabled
             </p>
-            <p className="text-xs mt-0.5" style={{ color: '#b45309' }}>
+            <p className="text-xs mt-0.5" style={{ color: "var(--ui-warning-text)" }}>
               Configure an AbuseIPDB key in <code className="font-mono">auth.abuseipdb_key</code> to
               enable threat-intel enrichment. Login IPs will then be checked against AbuseIPDB and
               Tor exit-node lists.
@@ -214,14 +215,14 @@ export default function ShieldDashboard() {
       {data.enabled && noShieldData && (
         <div
           className="rounded-xl border px-5 py-4 flex items-start gap-3"
-          style={{ background: '#f0fdf4', borderColor: '#bbf7d0' }}
+          style={{ background: "var(--ui-success-surface)", borderColor: "var(--ui-success-surface)" }}
         >
-          <ShieldAlert className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: '#16a34a' }} />
+          <ShieldAlert className="w-5 h-5 mt-0.5 flex-shrink-0" style={{ color: "var(--ui-success-text)" }} />
           <div>
-            <p className="text-sm font-medium" style={{ color: '#166534' }}>
+            <p className="text-sm font-medium" style={{ color: "var(--ui-success-text)" }}>
               Shield is active — no threats yet
             </p>
-            <p className="text-xs mt-0.5" style={{ color: '#15803d' }}>
+            <p className="text-xs mt-0.5" style={{ color: "var(--ui-success-text)" }}>
               Threat-intel enrichment is running. Flagged or Tor exit-node logins will appear here
               as they occur.
             </p>
@@ -234,51 +235,51 @@ export default function ShieldDashboard() {
         <KPI
           label="Blocked last hour"
           value={data.blocked_last_hour.length}
-          color="#ef4444"
+          color="var(--ui-danger-text)"
         />
         <KPI
           label="Tor logins (7 d)"
           value={data.tor_hourly_trend.reduce((s, b) => s + b.count, 0)}
-          color="#7c3aed"
+          color="var(--ui-accent-text)"
         />
         <KPI
           label="Flagged IPs (this week)"
           value={data.top_ips_this_week.length}
-          color="#f97316"
+          color="var(--ui-warning-text)"
         />
         <KPI
           label="Malicious logins (this week)"
           value={wow.this_week}
-          color="#dc2626"
+          color="var(--ui-danger-text)"
         />
       </div>
 
       {/* Week-over-week banner */}
-      <div style={card} className="flex items-center justify-between flex-wrap gap-3">
+      <Card style={card} className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <p className="text-sm font-medium" style={{ color: 'var(--clavex-dark)' }}>
             Week over week
           </p>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--clavex-neutral)' }}>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--ui-muted)' }}>
             Malicious login attempts: <strong>{wow.this_week}</strong> this week vs{' '}
             <strong>{wow.last_week}</strong> last week
           </p>
         </div>
         <WoWIndicator wow={wow} />
-      </div>
+      </Card>
 
       {/* Two-column: Blocked IPs + Top IPs */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Blocked last hour */}
-        <div style={card}>
+        <Card style={card}>
           <div className="flex items-center gap-2 mb-4">
-            <Globe className="w-4 h-4" style={{ color: '#ef4444' }} />
+            <Globe className="w-4 h-4" style={{ color: "var(--ui-danger-text)" }} />
             <h2 className="text-sm font-semibold" style={{ color: 'var(--clavex-dark)' }}>
               Blocked IPs — last hour
             </h2>
           </div>
           {data.blocked_last_hour.length === 0 ? (
-            <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>
               No blocked IPs in the last hour
             </p>
           ) : (
@@ -295,7 +296,7 @@ export default function ShieldDashboard() {
                     {ip.is_tor_exit && <TorBadge />}
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+                    <span className="text-xs" style={{ color: 'var(--ui-muted)' }}>
                       ×{ip.login_count}
                     </span>
                     <ConfidenceBadge score={ip.confidence} />
@@ -304,18 +305,18 @@ export default function ShieldDashboard() {
               ))}
             </div>
           )}
-        </div>
+        </Card>
 
         {/* Top 10 IPs this week */}
-        <div style={card}>
+        <Card style={card}>
           <div className="flex items-center gap-2 mb-4">
-            <ShieldAlert className="w-4 h-4" style={{ color: '#f97316' }} />
+            <ShieldAlert className="w-4 h-4" style={{ color: "var(--ui-warning-text)" }} />
             <h2 className="text-sm font-semibold" style={{ color: 'var(--clavex-dark)' }}>
               Top 10 flagged IPs — this week
             </h2>
           </div>
           {data.top_ips_this_week.length === 0 ? (
-            <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>
               No flagged IPs this week
             </p>
           ) : (
@@ -325,7 +326,7 @@ export default function ShieldDashboard() {
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className="text-xs font-mono w-4 text-right flex-shrink-0"
-                      style={{ color: 'var(--clavex-neutral)' }}
+                      style={{ color: 'var(--ui-muted)' }}
                     >
                       {idx + 1}.
                     </span>
@@ -338,7 +339,7 @@ export default function ShieldDashboard() {
                     {ip.is_tor_exit && <TorBadge />}
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+                    <span className="text-xs" style={{ color: 'var(--ui-muted)' }}>
                       ×{ip.login_count}
                     </span>
                     <ConfidenceBadge score={ip.max_confidence} />
@@ -347,35 +348,35 @@ export default function ShieldDashboard() {
               ))}
             </div>
           )}
-        </div>
+        </Card>
       </div>
 
       {/* Tor trend sparkline */}
-      <div style={card}>
+      <Card style={card}>
         <div className="flex items-center gap-2 mb-3">
-          <Wifi className="w-4 h-4" style={{ color: '#7c3aed' }} />
+          <Wifi className="w-4 h-4" style={{ color: "var(--ui-accent-text)" }} />
           <h2 className="text-sm font-semibold" style={{ color: 'var(--clavex-dark)' }}>
             Tor exit node login trend — last 7 days
           </h2>
         </div>
         <TorSparkline data={data.tor_hourly_trend} />
-        <p className="text-xs mt-2" style={{ color: 'var(--clavex-neutral)' }}>
+        <p className="text-xs mt-2" style={{ color: 'var(--ui-muted)' }}>
           Each bar represents one hour. Height = number of logins from Tor exit nodes.
         </p>
-      </div>
+      </Card>
     </div>
   )
 }
 
 function KPI({ label, value, color }: { label: string; value: number; color: string }) {
   return (
-    <div style={card} className="flex flex-col gap-1">
-      <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+    <Card style={card} className="flex flex-col gap-1">
+      <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>
         {label}
       </p>
       <p className="text-2xl font-bold tabular-nums" style={{ color }}>
         {value.toLocaleString()}
       </p>
-    </div>
+    </Card>
   )
 }

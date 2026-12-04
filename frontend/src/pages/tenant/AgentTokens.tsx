@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input, Modal , Card , TableContainer } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -23,7 +25,7 @@ interface MCPScope {
 }
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)',
+  background: 'var(--ui-surface)',
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -35,7 +37,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   border: '0.5px solid var(--clavex-border)',
   fontSize: 13,
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-text)',
   boxSizing: 'border-box',
 }
@@ -43,7 +45,7 @@ const inputStyle: React.CSSProperties = {
 const btnPrimary: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6,
   padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-  background: 'var(--clavex-primary)', color: 'white', border: 'none', cursor: 'pointer',
+  background: 'var(--ui-action)', color: "var(--ui-surface)", border: 'none', cursor: 'pointer',
 }
 
 function formatDate(iso: string) {
@@ -113,115 +115,115 @@ export default function AgentTokensPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Cpu size={22} color="var(--clavex-primary)" />
+          <Cpu size={22} color="var(--ui-action)" />
           <div>
             <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Agent Tokens</h1>
-            <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
+            <p style={{ fontSize: 13, margin: 0, color: 'var(--ui-muted)' }}>
               Machine identity tokens for AI agents (MCP OAuth 2.0)
             </p>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button style={{ ...btnPrimary, background: 'white', color: 'var(--clavex-text)', border: '0.5px solid var(--clavex-border)' }}
+          <Button variant="primary" style={{ ...btnPrimary, background: "var(--ui-surface)", color: 'var(--clavex-text)', border: '0.5px solid var(--clavex-border)' }}
             onClick={() => setShowScopes(s => !s)}>
             <Info size={14} /> MCP Scopes
-          </button>
-          <button style={btnPrimary} onClick={() => setIssuing(true)}>
+          </Button>
+          <Button variant="primary" style={btnPrimary} onClick={() => setIssuing(true)}>
             <Plus size={14} /> Issue token
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* MCP Scopes reference */}
       {showScopes && scopesList.length > 0 && (
-        <div style={{ ...card, marginBottom: 20, background: '#f8fafc' }}>
-          <h2 style={{ fontSize: 13, fontWeight: 600, margin: '0 0 12px', color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, marginBottom: 20, background: "var(--ui-info-surface)" }}>
+          <h2 style={{ fontSize: 13, fontWeight: 600, margin: '0 0 12px', color: 'var(--ui-muted)' }}>
             Predefined MCP OAuth 2.0 scopes
           </h2>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {scopesList.map(s => (
               <div key={s.scope} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <code style={{ fontSize: 12, color: 'var(--clavex-primary)', fontWeight: 600 }}>{s.scope}</code>
-                <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{s.description}</span>
+                <code style={{ fontSize: 12, color: 'var(--ui-action)', fontWeight: 600 }}>{s.scope}</code>
+                <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{s.description}</span>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Issue form */}
       {issuing && (
-        <div style={{ ...card, marginBottom: 20 }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 16px' }}>Issue agent token</h2>
+        <Modal open={issuing} title="Issue agent token" size="2xl" onClose={() => setIssuing(false)}>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>User ID (UUID) *</label>
-              <input style={inputStyle} value={form.user_id}
+
+              <Input label={<>User ID (UUID) *</>}  style={inputStyle} value={form.user_id}
                 onChange={e => setForm(f => ({ ...f, user_id: e.target.value }))}
                 placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Agent ID *</label>
-              <input style={inputStyle} value={form.agent_id}
+
+              <Input label={<>Agent ID *</>}  style={inputStyle} value={form.agent_id}
                 onChange={e => setForm(f => ({ ...f, agent_id: e.target.value }))}
                 placeholder="claude-mcp-v1" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Agent Name *</label>
-              <input style={inputStyle} value={form.agent_name}
+
+              <Input label={<>Agent Name *</>}  style={inputStyle} value={form.agent_name}
                 onChange={e => setForm(f => ({ ...f, agent_name: e.target.value }))}
                 placeholder="My MCP Assistant" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>TTL (seconds)</label>
-              <input style={inputStyle} type="number" value={form.ttl_seconds}
+
+              <Input label={<>TTL (seconds)</>}  style={inputStyle} type="number" value={form.ttl_seconds}
                 onChange={e => setForm(f => ({ ...f, ttl_seconds: parseInt(e.target.value) || 86400 }))} />
             </div>
             <div style={{ gridColumn: 'span 2' }}>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Scopes</label>
-              <input style={inputStyle} value={form.scope}
+
+              <Input label={<>Scopes</>}  style={inputStyle} value={form.scope}
                 onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}
                 placeholder="mcp:read mcp:tools:call" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>MCP Server ID <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(optional)</span></label>
-              <input style={inputStyle} value={form.mcp_server_id}
+
+              <Input label={<>MCP Server ID <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(optional)</span></>}  style={inputStyle} value={form.mcp_server_id}
                 onChange={e => setForm(f => ({ ...f, mcp_server_id: e.target.value }))}
                 placeholder="my-mcp-server" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>MCP Resource URL <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(optional, RFC 8707)</span></label>
-              <input style={inputStyle} value={form.mcp_resource_url}
+
+              <Input label={<>MCP Resource URL <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(optional, RFC 8707)</span></>}  style={inputStyle} value={form.mcp_resource_url}
                 onChange={e => setForm(f => ({ ...f, mcp_resource_url: e.target.value }))}
                 placeholder="https://api.example.com/mcp" />
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-            <button style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer' }}
-              onClick={() => setIssuing(false)}>Cancel</button>
-            <button style={btnPrimary} onClick={handleIssue}
+            <Button variant="secondary" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer' }}
+              onClick={() => setIssuing(false)}>Cancel</Button>
+            <Button variant="primary" style={btnPrimary} onClick={handleIssue}
               disabled={!form.user_id || !form.agent_id || !form.agent_name || issueMutation.isPending}>
               {issueMutation.isPending ? 'Issuing…' : 'Issue token'}
-            </button>
+            </Button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Token list */}
       {isLoading ? (
-        <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+        <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
       ) : tokens.length === 0 ? (
-        <div style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--ui-muted)' }}>
           <Cpu size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
           <p style={{ fontSize: 14 }}>No agent tokens issued yet</p>
-        </div>
+        </Card>
       ) : (
-        <div style={card}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <Card style={card}>
+          <TableContainer label="Agent Tokens table"><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
                 {['Agent', 'Scope', 'MCP Server', 'Expires', 'Status', ''].map(h => (
-                  <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{h}</th>
+                  <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 600, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -233,7 +235,7 @@ export default function AgentTokensPage() {
                   <tr key={t.id} style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
                     <td style={{ padding: '10px 12px' }}>
                       <div style={{ fontWeight: 600 }}>{t.agent_name}</div>
-                      <code style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{t.agent_id}</code>
+                      <code style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{t.agent_id}</code>
                     </td>
                     <td style={{ padding: '10px 12px', maxWidth: 200 }}>
                       <code style={{ fontSize: 11, wordBreak: 'break-word' }}>{t.scope || '—'}</code>
@@ -242,35 +244,35 @@ export default function AgentTokensPage() {
                       {t.mcp_server_id ? (
                         <div>
                           <code style={{ fontSize: 11 }}>{t.mcp_server_id}</code>
-                          {t.mcp_resource_url && <div style={{ fontSize: 10, color: 'var(--clavex-neutral)', wordBreak: 'break-all' }}>{t.mcp_resource_url}</div>}
+                          {t.mcp_resource_url && <div style={{ fontSize: 10, color: 'var(--ui-muted)', wordBreak: 'break-all' }}>{t.mcp_resource_url}</div>}
                         </div>
-                      ) : <span style={{ color: 'var(--clavex-neutral)' }}>—</span>}
+                      ) : <span style={{ color: 'var(--ui-muted)' }}>—</span>}
                     </td>
-                    <td style={{ padding: '10px 12px', fontSize: 12, color: 'var(--clavex-neutral)' }}>{formatDate(t.expires_at)}</td>
+                    <td style={{ padding: '10px 12px', fontSize: 12, color: 'var(--ui-muted)' }}>{formatDate(t.expires_at)}</td>
                     <td style={{ padding: '10px 12px' }}>
                       <span style={{
                         fontSize: 11, padding: '2px 8px', borderRadius: 12,
-                        background: revoked ? '#fee2e2' : expired ? '#fef9c3' : '#dcfce7',
-                        color: revoked ? '#dc2626' : expired ? '#854d0e' : '#15803d',
+                        background: revoked ? "var(--ui-danger-surface)" : expired ? "var(--ui-warning-surface)" : "var(--ui-success-surface)",
+                        color: revoked ? "var(--ui-danger-text)" : expired ? "var(--ui-warning-text)" : "var(--ui-success-text)",
                       }}>
                         {revoked ? 'revoked' : expired ? 'expired' : 'active'}
                       </span>
                     </td>
                     <td style={{ padding: '10px 12px' }}>
                       {!revoked && !expired && (
-                        <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-neutral)' }}
-                          onClick={() => { if (confirm('Revoke this token?')) revokeMutation.mutate(t.id) }}
+                        <Button variant="unstyled" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ui-muted)' }}
+                          onClick={async () => { if ((await confirmAction('Revoke this token?'))) revokeMutation.mutate(t.id) }}
                           title="Revoke">
                           <Trash2 size={14} />
-                        </button>
+                        </Button>
                       )}
                     </td>
                   </tr>
                 )
               })}
             </tbody>
-          </table>
-        </div>
+          </table></TableContainer>
+        </Card>
       )}
     </div>
   )

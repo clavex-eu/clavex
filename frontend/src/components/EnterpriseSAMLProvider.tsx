@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -135,13 +136,13 @@ function EnterpriseSAMLDetails({ orgId, target, onSaved, provider }: {
         <option value="binding-only">Existing bindings only</option><option value="jit">Provision new external identities</option>
       </Select>
       <FederationSelfServiceControl enabled={selfService} onChange={setSelfService} />
-      <label className="block text-sm"><input type="checkbox" name="encryption" defaultChecked={settings?.require_encryption ?? true} /> Require encrypted assertions</label>
-      <label className="block text-sm"><input type="checkbox" name="enabled" defaultChecked={provider?.enabled ?? false} /> Enable this provider</label>
+      <label className="block text-sm"><Input type="checkbox" name="encryption" defaultChecked={settings?.require_encryption ?? true} /> Require encrypted assertions</label>
+      <label className="block text-sm"><Input type="checkbox" name="enabled" defaultChecked={provider?.enabled ?? false} /> Enable this provider</label>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={save.isPending}>{provider ? 'Save configuration and verify metadata' : 'Create SAML provider'}</Button>
         {provider && <Button type="button" variant="secondary" onClick={() => void downloadMetadata()}>Download SP metadata</Button>}
-        {provider?.enabled && <Button type="button" variant="secondary" disabled={action.isPending} onClick={() => {
-          if (window.confirm('Disable this enterprise SAML provider?')) action.mutate({ path:'/disable', body:{ expected_revision:provider.revision } })
+        {provider?.enabled && <Button type="button" variant="secondary" disabled={action.isPending} onClick={async () => {
+          if ((await confirmAction('Disable this enterprise SAML provider?'))) action.mutate({ path:'/disable', body:{ expected_revision:provider.revision } })
         }}>Disable provider</Button>}
       </div>
     </form>}
@@ -155,7 +156,7 @@ function EnterpriseSAMLDetails({ orgId, target, onSaved, provider }: {
       onDecision={(id, approve) => action.mutate({ path:'/enrollments/' + id + '/decision', body:{ approve } })}
       onRevoke={id => action.mutate({ path:'/bindings/' + id + '/revoke' })}
       launch={launch && launch.start_url.startsWith('https://') && <form action={launch.start_url} method="post" target="_blank" rel="noopener noreferrer">
-        <input type="hidden" name="challenge" value={launch.challenge} />
+        <Input type="hidden" name="challenge" value={launch.challenge} />
         <Button type="submit">Authenticate upstream</Button>
       </form>} />}
   </div>

@@ -42,8 +42,8 @@ export default function OrgDetailPage() {
 
   return (
     <div>
-      <div style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginBottom: 8 }}>
-        <Link to="/admin/orgs" style={{ color: 'var(--clavex-700)', textDecoration: 'none' }}>Organizations</Link>
+      <div style={{ fontSize: 13, color: 'var(--ui-muted)', marginBottom: 8 }}>
+        <Link to="/admin/orgs" style={{ color: 'var(--clavex-700)', textDecoration: 'underline' }}>Organizations</Link>
         <span style={{ margin: '0 6px' }}>/</span>
         <span style={{ color: 'var(--clavex-ink)' }}>{org?.name}</span>
       </div>
@@ -57,23 +57,23 @@ export default function OrgDetailPage() {
         }
       />
 
-      <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginBottom: 24 }}>
+      <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginBottom: 24 }}>
         Slug: <code style={{ background: 'var(--clavex-50)', border: '0.5px solid var(--clavex-border)', padding: '2px 8px', borderRadius: 6, fontSize: 12, fontFamily: 'monospace' }}>{org?.slug}</code>
       </p>
 
       {/* MFA org-level policy */}
-      <div style={{
-        background: 'white', border: '0.5px solid var(--clavex-border)',
+      <Card style={{
+        background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
         borderRadius: 'var(--clavex-radius-lg)', padding: '16px 20px', marginBottom: 20,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 8, background: org?.mfa_required ? 'var(--clavex-50)' : '#F5F4F0', border: '0.5px solid var(--clavex-border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Shield style={{ width: 16, height: 16, color: org?.mfa_required ? 'var(--clavex-700)' : 'var(--clavex-neutral)' }} />
+          <div style={{ width: 36, height: 36, borderRadius: 8, background: org?.mfa_required ? 'var(--clavex-50)' : "var(--ui-warning-surface)", border: '0.5px solid var(--clavex-border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Shield style={{ width: 16, height: 16, color: org?.mfa_required ? 'var(--clavex-700)' : 'var(--ui-muted)' }} />
           </div>
           <div>
             <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 14 }}>MFA organization policy</p>
-            <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginTop: 2 }}>
+            <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginTop: 2 }}>
               {org?.mfa_required
                 ? 'MFA is required for all users in this organization'
                 : 'MFA is optional — users can enable it voluntarily'}
@@ -93,7 +93,7 @@ export default function OrgDetailPage() {
             {org?.mfa_required ? 'Make optional' : 'Require MFA'}
           </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Section grid */}
       <div className="grid grid-cols-2 gap-4">
@@ -105,7 +105,7 @@ export default function OrgDetailPage() {
               </div>
               <div className="flex-1 min-w-0">
                 <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 14 }}>{label}</p>
-                <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginTop: 2 }} className="truncate">{description}</p>
+                <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginTop: 2 }} className="truncate">{description}</p>
               </div>
               <ChevronRight style={{ width: 15, height: 15, color: 'var(--clavex-border)', flexShrink: 0 }} />
             </Card>

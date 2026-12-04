@@ -1,0 +1,6 @@
+import ts from 'typescript';import fs from 'node:fs';import path from 'node:path';
+function files(d){return fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(d,e.name)):/\.tsx?$/.test(e.name)?[path.join(d,e.name)]:[])}
+const errors=[];const approvedLogo=['src/components/logo/'];
+for(const file of files('src')){if(file.includes('/components/ui/')||approvedLogo.some(p=>file.startsWith(p)))continue;const s=fs.readFileSync(file,'utf8'),sf=ts.createSourceFile(file,s,99,true,ts.ScriptKind.TSX);
+function walk(n){if((ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))&&['button','input','select','textarea'].includes(n.tagName.getText(sf)))errors.push(file+': raw control '+n.tagName.getText(sf));if(ts.isCallExpression(n)&&['confirm','window.confirm'].includes(n.expression.getText(sf)))errors.push(file+': browser confirmation');if(ts.isJsxAttribute(n)&&n.name.getText(sf)==='style'&&n.initializer&&/#[\da-fA-F]{3,8}\b|rgba?\(/.test(n.initializer.getText(sf)))errors.push(file+': hardcoded presentation colour');ts.forEachChild(n,walk)}walk(sf)}
+if(errors.length){console.error(errors.join('\n'));process.exit(1)}console.log('PASS: shared primitives, confirmations and inline colour boundaries')

@@ -1,3 +1,6 @@
+import { TabBar } from '@/components/ui/TabBar'
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input , Card } from '@/components/ui'
 import { useState, useRef } from 'react'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
@@ -68,14 +71,14 @@ function relativeTime(iso: string | null) {
 // ── Styles ────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
 }
 
 const inp: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 8,
@@ -105,8 +108,8 @@ const btn = (variant: 'primary' | 'ghost' | 'danger'): React.CSSProperties => ({
   fontWeight: 500,
   cursor: 'pointer',
   border: variant === 'ghost' ? '0.5px solid var(--clavex-border)' : 'none',
-  background: variant === 'primary' ? 'var(--clavex-accent)' : variant === 'danger' ? '#fee2e2' : 'white',
-  color: variant === 'primary' ? 'white' : variant === 'danger' ? '#dc2626' : 'var(--clavex-ink)',
+  background: variant === 'primary' ? 'var(--clavex-accent)' : variant === 'danger' ? "var(--ui-danger-surface)" : "var(--ui-surface)",
+  color: variant === 'primary' ? "var(--ui-surface)" : variant === 'danger' ? "var(--ui-danger-text)" : 'var(--clavex-ink)',
 })
 
 // ── PasskeyRow ────────────────────────────────────────────────────────
@@ -114,7 +117,7 @@ const btn = (variant: 'primary' | 'ghost' | 'danger'): React.CSSProperties => ({
 function PasskeyRow({ pk, onDelete }: { pk: Passkey; onDelete: (id: string) => void }) {
   const { label, icon } = aaguidLabel(pk.aaguid)
   return (
-    <div
+    <Card
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -122,7 +125,7 @@ function PasskeyRow({ pk, onDelete }: { pk: Passkey; onDelete: (id: string) => v
         padding: '12px 16px',
         borderRadius: 10,
         border: '0.5px solid var(--clavex-border)',
-        background: pk.is_imported ? 'rgba(251,191,36,0.04)' : 'white',
+        background: pk.is_imported ? "var(--ui-warning-surface)" : "var(--ui-surface)",
       }}
     >
       {/* Icon */}
@@ -135,7 +138,7 @@ function PasskeyRow({ pk, onDelete }: { pk: Passkey; onDelete: (id: string) => v
           {pk.is_imported && (
             <span style={{
               fontSize: 10, fontWeight: 700, letterSpacing: '0.06em',
-              background: '#fef3c7', color: '#92400e',
+              background: "var(--ui-warning-surface)", color: "var(--ui-warning-text)",
               borderRadius: 4, padding: '1px 6px',
             }}>IMPORTED</span>
           )}
@@ -150,7 +153,7 @@ function PasskeyRow({ pk, onDelete }: { pk: Passkey; onDelete: (id: string) => v
             {pk.transports.map((t) => (
               <span key={t} style={{
                 display: 'inline-flex', alignItems: 'center', gap: 3,
-                fontSize: 11, background: '#f1f5f9', borderRadius: 4, padding: '1px 6px',
+                fontSize: 11, background: "var(--ui-info-surface)", borderRadius: 4, padding: '1px 6px',
                 color: 'var(--clavex-ink-muted)',
               }}>
                 {transportIcon(t)} {t}
@@ -166,14 +169,14 @@ function PasskeyRow({ pk, onDelete }: { pk: Passkey; onDelete: (id: string) => v
       </div>
 
       {/* Delete */}
-      <button
+      <Button variant="danger"
         onClick={() => onDelete(pk.id)}
-        style={{ ...btn('ghost'), padding: '5px 8px', color: '#dc2626', borderColor: 'transparent' }}
+        style={{ ...btn('ghost'), padding: '5px 8px', color: "var(--ui-danger-text)", borderColor: 'transparent' }}
         title="Remove passkey"
       >
         <Trash2 size={15} />
-      </button>
-    </div>
+      </Button>
+    </Card>
   )
 }
 
@@ -210,7 +213,7 @@ function ExportPanel() {
   }
 
   return (
-    <div style={card}>
+    <Card style={card}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
         <ArrowDownToLine size={18} color="var(--clavex-accent)" />
         <span style={{ fontWeight: 700, fontSize: 15 }}>Export passkeys</span>
@@ -224,18 +227,18 @@ function ExportPanel() {
 
       {/* Encryption toggle */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <button
+        <Button variant="secondary"
           onClick={() => setEncrypted(!encrypted)}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: 6,
             padding: '5px 10px', borderRadius: 8, fontSize: 13,
-            border: '0.5px solid var(--clavex-border)', background: encrypted ? '#f0fdf4' : 'white',
+            border: '0.5px solid var(--clavex-border)', background: encrypted ? "var(--ui-success-surface)" : "var(--ui-surface)",
             cursor: 'pointer',
           }}
         >
-          {encrypted ? <Lock size={14} color="#16a34a" /> : <Unlock size={14} />}
+          {encrypted ? <Lock size={14} color="var(--ui-success-text)" /> : <Unlock size={14} />}
           {encrypted ? 'Encrypted (AES-256-GCM)' : 'Plain JSON'}
-        </button>
+        </Button>
         <span style={{ fontSize: 12, color: 'var(--clavex-ink-muted)' }}>
           {encrypted ? 'PBKDF2-SHA256, 600 000 iterations' : 'Not recommended for sensitive environments'}
         </span>
@@ -243,8 +246,8 @@ function ExportPanel() {
 
       {encrypted && (
         <div style={{ marginBottom: 16 }}>
-          <label style={lbl}>Export password</label>
-          <input
+
+          <Input label={<>Export password</>}
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -258,28 +261,28 @@ function ExportPanel() {
         </div>
       )}
 
-      <button
+      <Button  variant="secondary"
         onClick={handleExport}
         disabled={busy || (encrypted && !password)}
         style={{ ...btn('primary'), opacity: busy || (encrypted && !password) ? 0.5 : 1 }}
       >
         {busy ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
         {busy ? 'Exporting…' : 'Download .cxf.json'}
-      </button>
+      </Button>
 
       {/* Security note */}
       <div style={{
         marginTop: 16, padding: '10px 14px', borderRadius: 8,
-        background: '#f0f9ff', border: '0.5px solid #bae6fd',
+        background: "var(--ui-info-surface)", border: "0.5px solid var(--ui-info-surface)",
         display: 'flex', alignItems: 'flex-start', gap: 8,
       }}>
-        <Info size={14} color="#0369a1" style={{ marginTop: 1, flexShrink: 0 }} />
-        <p style={{ fontSize: 12, color: '#0369a1', lineHeight: 1.5, margin: 0 }}>
+        <Info size={14} color="var(--ui-info-text)" style={{ marginTop: 1, flexShrink: 0 }} />
+        <p style={{ fontSize: 12, color: "var(--ui-info-text)", lineHeight: 1.5, margin: 0 }}>
           <strong>Privacy note:</strong> this export contains your passkey public keys and metadata.
           Private keys never leave your authenticator hardware and are <em>not</em> included.
         </p>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -334,7 +337,7 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
   }
 
   return (
-    <div style={card}>
+    <Card style={card}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
         <ArrowUpFromLine size={18} color="var(--clavex-accent)" />
         <span style={{ fontWeight: 700, fontSize: 15 }}>Import passkeys</span>
@@ -348,7 +351,7 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
       {/* File picker */}
       <div style={{ marginBottom: 14 }}>
         <label style={lbl}>CXF bundle file</label>
-        <div
+        <Card
           onClick={() => fileRef.current?.click()}
           style={{
             border: '1.5px dashed var(--clavex-border)',
@@ -356,14 +359,14 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
             padding: '20px',
             textAlign: 'center',
             cursor: 'pointer',
-            background: bundleContent ? '#f0fdf4' : '#fafafa',
+            background: bundleContent ? "var(--ui-success-surface)" : "var(--ui-surface)",
             transition: 'background 0.2s',
           }}
         >
           {bundleContent ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-              <CheckCircle2 size={18} color="#16a34a" />
-              <span style={{ fontSize: 13, color: '#16a34a', fontWeight: 600 }}>{fileName}</span>
+              <CheckCircle2 size={18} color="var(--ui-success-text)" />
+              <span style={{ fontSize: 13, color: "var(--ui-success-text)", fontWeight: 600 }}>{fileName}</span>
             </div>
           ) : (
             <div>
@@ -373,14 +376,14 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
               </p>
             </div>
           )}
-        </div>
-        <input ref={fileRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleFileChange} />
+        </Card>
+        <Input ref={fileRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleFileChange} />
       </div>
 
       {/* Password (for encrypted bundles) */}
       <div style={{ marginBottom: 16 }}>
-        <label style={lbl}>Password (if encrypted)</label>
-        <input
+
+        <Input label={<>Password (if encrypted)</>}
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -390,22 +393,22 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
         />
       </div>
 
-      <button
+      <Button  variant="primary"
         onClick={handleImport}
         disabled={busy || !bundleContent}
         style={{ ...btn('primary'), opacity: busy || !bundleContent ? 0.5 : 1 }}
       >
         {busy ? <RefreshCw size={14} className="animate-spin" /> : <Upload size={14} />}
         {busy ? 'Importing…' : 'Import passkeys'}
-      </button>
+      </Button>
 
       {/* Result summary */}
       {result && (
         <div style={{ marginTop: 16 }}>
           <div style={{
             padding: '10px 14px', borderRadius: 8,
-            background: result.imported > 0 ? '#f0fdf4' : '#fff7ed',
-            border: `0.5px solid ${result.imported > 0 ? '#86efac' : '#fed7aa'}`,
+            background: result.imported > 0 ? "var(--ui-success-surface)" : "var(--ui-warning-surface)",
+            border: `0.5px solid ${result.imported > 0 ? "var(--ui-success-text)" : "var(--ui-warning-surface)"}`,
           }}>
             <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
               <span><strong>{result.imported}</strong> imported</span>
@@ -417,7 +420,7 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
               {result.errors.map((e, i) => (
                 <div key={i} style={{
                   display: 'flex', alignItems: 'flex-start', gap: 6,
-                  fontSize: 12, color: '#dc2626', marginBottom: 4,
+                  fontSize: 12, color: "var(--ui-danger-text)", marginBottom: 4,
                 }}>
                   <AlertTriangle size={13} style={{ marginTop: 1, flexShrink: 0 }} />
                   {e}
@@ -429,9 +432,9 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
       )}
 
       {/* Compatibility note */}
-      <div style={{
+      <Card style={{
         marginTop: 16, padding: '10px 14px', borderRadius: 8,
-        background: '#fafafa', border: '0.5px solid var(--clavex-border)',
+        background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
         display: 'flex', alignItems: 'flex-start', gap: 8,
       }}>
         <Info size={14} color="var(--clavex-ink-muted)" style={{ marginTop: 1, flexShrink: 0 }} />
@@ -440,8 +443,8 @@ function ImportPanel({ onSuccess }: { onSuccess: () => void }) {
           for this relying party. Cross-origin imports will be rejected. Duplicate credentials
           are silently skipped.
         </div>
-      </div>
-    </div>
+      </Card>
+    </Card>
   )
 }
 
@@ -490,50 +493,50 @@ export default function PasskeyExchangePage() {
 
       {/* Stats bar */}
       {!isLoading && (
-        <div style={{
+        <Card style={{
           display: 'flex', gap: 12, marginBottom: 24,
           padding: '14px 18px',
-          background: 'white',
+          background: "var(--ui-surface)",
           border: '0.5px solid var(--clavex-border)',
           borderRadius: 12,
         }}>
           <StatPill icon={<Key size={14} />} value={passkeys.length} label="total" />
           <StatPill
-            icon={<ShieldCheck size={14} color="#16a34a" />}
+            icon={<ShieldCheck size={14} color="var(--ui-success-text)" />}
             value={passkeys.filter((p) => !p.is_imported).length}
             label="ceremony-registered"
           />
           <StatPill
-            icon={<ShieldOff size={14} color="#f59e0b" />}
+            icon={<ShieldOff size={14} color="var(--ui-warning-text)" />}
             value={passkeys.filter((p) => p.is_imported).length}
             label="imported"
           />
-        </div>
+        </Card>
       )}
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20 }}>
+      <TabBar style={{ display: 'flex', gap: 4, marginBottom: 20 }}>
         {tabs.map((t) => (
-          <button
+          <Button role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} variant="unstyled"
             key={t.id}
             onClick={() => setTab(t.id)}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 6,
               padding: '7px 14px', borderRadius: 8, fontSize: 13, fontWeight: 500,
               border: 'none', cursor: 'pointer',
-              background: tab === t.id ? 'var(--clavex-accent)' : '#f1f5f9',
-              color: tab === t.id ? 'white' : 'var(--clavex-ink)',
+              background: tab === t.id ? 'var(--clavex-accent)' : "var(--ui-info-surface)",
+              color: tab === t.id ? "var(--ui-surface)" : 'var(--clavex-ink)',
               transition: 'all 0.15s',
             }}
           >
             {t.icon} {t.label}
-          </button>
+          </Button>
         ))}
-      </div>
+      </TabBar>
 
       {/* Tab content */}
       {tab === 'list' && (
-        <div style={card}>
+        <Card style={card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
             <span style={{ fontWeight: 700, fontSize: 15 }}>Registered passkeys</span>
             <span style={{ fontSize: 12, color: 'var(--clavex-ink-muted)' }}>
@@ -565,8 +568,8 @@ export default function PasskeyExchangePage() {
               <PasskeyRow
                 key={pk.id}
                 pk={pk}
-                onDelete={(id) => {
-                  if (confirm('Remove this passkey? You will need to re-register it to use it again.')) {
+                onDelete={async (id) => {
+                  if ((await confirmAction('Remove this passkey? You will need to re-register it to use it again.'))) {
                     deleteMutation.mutate(id)
                   }
                 }}
@@ -577,17 +580,17 @@ export default function PasskeyExchangePage() {
           {passkeys.length > 0 && (
             <div style={{
               marginTop: 20, padding: '10px 14px', borderRadius: 8,
-              background: '#fffbeb', border: '0.5px solid #fde68a',
+              background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)",
               display: 'flex', gap: 8, alignItems: 'flex-start',
             }}>
-              <AlertTriangle size={14} color="#d97706" style={{ marginTop: 1, flexShrink: 0 }} />
-              <p style={{ fontSize: 12, color: '#92400e', margin: 0, lineHeight: 1.5 }}>
+              <AlertTriangle size={14} color="var(--ui-warning-text)" style={{ marginTop: 1, flexShrink: 0 }} />
+              <p style={{ fontSize: 12, color: "var(--ui-warning-text)", margin: 0, lineHeight: 1.5 }}>
                 Removing a passkey from Clavex does <strong>not</strong> delete it from your password manager.
                 You should also delete it there to prevent authentication attempts.
               </p>
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {tab === 'export' && <ExportPanel />}

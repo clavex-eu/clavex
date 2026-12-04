@@ -1,3 +1,4 @@
+import { Select, Input, Button , Card } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -31,9 +32,9 @@ const ALL_EVENT_TYPES = [
 ]
 
 const STATUS_COLORS: Record<string, string> = {
-  enabled:  'var(--clavex-primary)',
-  paused:   '#fbbf24',
-  disabled: '#f87171',
+  enabled:  'var(--ui-action)',
+  paused:   "var(--ui-warning-text)",
+  disabled: "var(--ui-danger-text)",
 }
 
 const STATUS_ICONS: Record<string, typeof CheckCircle> = {
@@ -44,8 +45,8 @@ const STATUS_ICONS: Record<string, typeof CheckCircle> = {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const card: React.CSSProperties = { background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' }
-const inp: React.CSSProperties = { background: 'white', color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border-subtle)', borderRadius: 8, padding: '7px 11px', fontSize: 13, outline: 'none', width: '100%' }
+const card: React.CSSProperties = { background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' }
+const inp: React.CSSProperties = { background: "var(--ui-surface)", color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border-subtle)', borderRadius: 8, padding: '7px 11px', fontSize: 13, outline: 'none', width: '100%' }
 const sel: React.CSSProperties = { ...inp, cursor: 'pointer' }
 const lbl: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--clavex-ink-muted)', marginBottom: 4 }
 
@@ -97,38 +98,38 @@ function StreamForm({ stream, onSave, onCancel }: {
   const cats = Array.from(new Set(ALL_EVENT_TYPES.map((e) => e.cat)))
 
   return (
-    <div style={{ ...card, borderColor: 'var(--clavex-primary)' }} className="space-y-5">
+    <Card style={{ ...card, borderColor: 'var(--ui-action)' }} className="space-y-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
-          <label style={lbl}>Delivery method</label>
-          <select style={sel} value={form.delivery_method}
+
+          <Select label={<>Delivery method</>}  style={sel} value={form.delivery_method}
             onChange={(e) => setForm((f) => ({ ...f, delivery_method: e.target.value as 'push' | 'poll' }))}>
             <option value="push">Push (HTTP POST to endpoint)</option>
             <option value="poll">Pull polling (client fetches)</option>
-          </select>
+          </Select>
         </div>
         <div>
-          <label style={lbl}>Status</label>
-          <select style={sel} value={form.status}
+
+          <Select label={<>Status</>}  style={sel} value={form.status}
             onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as SSFStream['status'] }))}>
             <option value="enabled">Enabled</option>
             <option value="paused">Paused</option>
             <option value="disabled">Disabled</option>
-          </select>
+          </Select>
         </div>
         {form.delivery_method === 'push' && (
           <div className="md:col-span-2">
-            <label style={lbl}>Endpoint URL <span style={{ color: '#f87171' }}>*</span></label>
-            <input style={inp} type="url" value={form.endpoint_url} placeholder="https://your-app.example.com/ssf/receiver"
+
+            <Input label={<>Endpoint URL <span style={{ color: "var(--ui-danger-text)" }}>*</span></>}  style={inp} type="url" value={form.endpoint_url} placeholder="https://your-app.example.com/ssf/receiver"
               onChange={(e) => setForm((f) => ({ ...f, endpoint_url: e.target.value }))} />
-            <p className="text-[11px] mt-1" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-[11px] mt-1" style={{ color: 'var(--ui-muted)' }}>
               Clavex will POST signed JWTs (RFC 8935 SET) to this URL when events occur.
             </p>
           </div>
         )}
         <div className="md:col-span-2">
-          <label style={lbl}>Description (optional)</label>
-          <input style={inp} value={form.description} placeholder="e.g. SIEM integration, Zero Trust PDP"
+
+          <Input label={<>Description (optional)</>}  style={inp} value={form.description} placeholder="e.g. SIEM integration, Zero Trust PDP"
             onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
         </div>
       </div>
@@ -138,8 +139,8 @@ function StreamForm({ stream, onSave, onCancel }: {
         <div className="flex items-center justify-between mb-2">
           <label style={lbl}>Event types</label>
           <div className="flex gap-2">
-            <button onClick={selectAll} className="text-xs px-2 py-0.5 rounded" style={{ color: 'var(--clavex-primary)', background: 'rgba(93,202,165,0.1)' }}>All</button>
-            <button onClick={clearAll} className="text-xs px-2 py-0.5 rounded" style={{ color: 'var(--clavex-neutral)', background: 'rgba(0,0,0,0.05)' }}>Clear</button>
+            <Button variant="secondary" onClick={selectAll} className="text-xs px-2 py-0.5 rounded" style={{ color: 'var(--ui-action)', background: "var(--ui-surface-muted)" }}>All</Button>
+            <Button variant="secondary" onClick={clearAll} className="text-xs px-2 py-0.5 rounded" style={{ color: 'var(--ui-muted)', background: "var(--ui-surface-muted)" }}>Clear</Button>
           </div>
         </div>
         {cats.map((cat) => (
@@ -150,8 +151,8 @@ function StreamForm({ stream, onSave, onCancel }: {
                 const checked = form.event_types.includes(evt.value)
                 return (
                   <label key={evt.value} className="flex items-center gap-2 rounded-lg px-3 py-2 cursor-pointer"
-                    style={{ background: checked ? 'rgba(93,202,165,0.1)' : 'rgba(0,0,0,0.02)', border: `0.5px solid ${checked ? 'var(--clavex-primary)' : 'var(--clavex-border-subtle)'}` }}>
-                    <input type="checkbox" checked={checked} onChange={() => toggleEvent(evt.value)} className="accent-green-400" />
+                    style={{ background: checked ? "var(--ui-muted)" : "var(--ui-text)", border: `0.5px solid ${checked ? 'var(--ui-action)' : 'var(--clavex-border-subtle)'}` }}>
+                    <Input type="checkbox" checked={checked} onChange={() => toggleEvent(evt.value)} className="accent-green-400" />
                     <span className="text-xs" style={{ color: 'var(--clavex-ink)' }}>{evt.label}</span>
                   </label>
                 )
@@ -162,15 +163,15 @@ function StreamForm({ stream, onSave, onCancel }: {
       </div>
 
       <div className="flex justify-end gap-3">
-        <button onClick={onCancel} className="px-4 py-2 rounded-lg text-sm" style={{ color: 'var(--clavex-ink-subtle)' }}>Cancel</button>
-        <button onClick={handle} disabled={saving}
+        <Button variant="secondary" onClick={onCancel} className="px-4 py-2 rounded-lg text-sm" style={{ color: 'var(--clavex-ink-subtle)' }}>Cancel</Button>
+        <Button variant="primary" onClick={handle} disabled={saving}
           className="px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2"
-          style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+          style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
           {saving ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
           Save stream
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -191,7 +192,7 @@ function StreamCard({ stream, onEdit, onDelete, onVerify }: {
   }
 
   return (
-    <div style={card}>
+    <Card style={card}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
@@ -202,7 +203,7 @@ function StreamCard({ stream, onEdit, onDelete, onVerify }: {
             <p className="font-semibold text-sm truncate" style={{ color: 'var(--clavex-ink)' }}>
               {stream.description || (stream.delivery_method === 'push' ? 'Push stream' : 'Pull stream')}
             </p>
-            <p className="text-xs font-mono truncate mt-0.5" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs font-mono truncate mt-0.5" style={{ color: 'var(--ui-muted)' }}>
               {stream.endpoint_url ?? 'poll endpoint'}
             </p>
           </div>
@@ -221,7 +222,7 @@ function StreamCard({ stream, onEdit, onDelete, onVerify }: {
               const label = ALL_EVENT_TYPES.find((x) => x.value === e)?.label ?? e.split('/').slice(-1)[0] ?? e
           return (
             <span key={e} className="text-[10px] px-1.5 py-0.5 rounded"
-              style={{ background: 'rgba(93,202,165,0.1)', color: 'var(--clavex-primary)' }}>
+              style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}>
               {label}
             </span>
           )
@@ -229,23 +230,23 @@ function StreamCard({ stream, onEdit, onDelete, onVerify }: {
       </div>
 
       <div className="flex gap-2 mt-4">
-        <button onClick={onEdit} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs"
-          style={{ background: 'rgba(0,0,0,0.04)', color: 'var(--clavex-ink-subtle)' }}>
+        <Button variant="secondary" onClick={onEdit} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs"
+          style={{ background: "var(--ui-surface-muted)", color: 'var(--clavex-ink-subtle)' }}>
           Edit
-        </button>
-        <button onClick={handleVerify} disabled={verifying}
+        </Button>
+        <Button variant="secondary" onClick={handleVerify} disabled={verifying}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs"
-          style={{ background: 'rgba(93,202,165,0.1)', color: 'var(--clavex-primary)' }}>
+          style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}>
           {verifying ? <RefreshCw size={10} className="animate-spin" /> : <Zap size={10} />}
           Verify
-        </button>
-        <button onClick={onDelete}
+        </Button>
+        <Button variant="danger" onClick={onDelete}
           className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs ml-auto"
-          style={{ background: 'rgba(239,68,68,0.08)', color: '#f87171' }}>
+          style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)" }}>
           <Trash2 size={10} /> Delete
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -331,18 +332,18 @@ export default function SSFStreamsPage() {
           </p>
         </div>
         {!stream && !creating && (
-          <button onClick={() => setCreating(true)}
+          <Button variant="primary" onClick={() => setCreating(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
-            style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+            style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
             <Plus size={14} /> New stream
-          </button>
+          </Button>
         )}
       </div>
 
       {/* Info box */}
       <div className="rounded-xl px-4 py-3 flex items-start gap-3"
-        style={{ background: 'rgba(93,202,165,0.08)', border: '0.5px solid rgba(93,202,165,0.25)' }}>
-        <Radio size={14} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--clavex-primary)' }} />
+        style={{ background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)" }}>
+        <Radio size={14} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--ui-action)' }} />
         <p className="text-xs leading-relaxed" style={{ color: 'var(--clavex-ink-subtle)' }}>
           <strong>Shared Signals Framework (IETF RFC 8935 / 8936)</strong> — Clavex signs Security Event Tokens (SET/JWT)
           and delivers them to your endpoint within milliseconds of any account, session, or credential event.
@@ -352,7 +353,7 @@ export default function SSFStreamsPage() {
 
       {loading ? (
         <div className="flex items-center justify-center py-24">
-          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--clavex-primary)' }} />
+          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
         </div>
       ) : creating ? (
         <StreamForm stream={{}} onSave={handleCreate} onCancel={() => setCreating(false)} />
@@ -366,18 +367,18 @@ export default function SSFStreamsPage() {
           onVerify={handleVerify}
         />
       ) : (
-        <div className="text-center py-16" style={card}>
+        <Card className="text-center py-16" style={card}>
           <Radio size={32} className="mx-auto mb-3" style={{ color: 'var(--clavex-border)' }} />
           <p className="font-semibold" style={{ color: 'var(--clavex-ink)' }}>No SSF stream configured</p>
-          <p className="text-sm mt-1 mb-4" style={{ color: 'var(--clavex-neutral)' }}>
+          <p className="text-sm mt-1 mb-4" style={{ color: 'var(--ui-muted)' }}>
             Create a stream to start receiving real-time security events.
           </p>
-          <button onClick={() => setCreating(true)}
+          <Button variant="primary" onClick={() => setCreating(true)}
             className="px-4 py-2 rounded-lg text-sm font-semibold"
-            style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+            style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
             Create stream
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
     </div>
   )

@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
-import { Button, Input } from '@/components/ui'
+import { Button, Input , Card } from '@/components/ui'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -62,7 +62,7 @@ const card: CSSProperties = {
   padding: 20,
 }
 const label14: CSSProperties = { fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 6, display: 'block' }
-const muted: CSSProperties  = { fontSize: 12, color: 'var(--clavex-neutral)' }
+const muted: CSSProperties  = { fontSize: 12, color: 'var(--ui-muted)' }
 const mono: CSSProperties   = { fontFamily: "'IBM Plex Mono', monospace" }
 
 // ── Code snippet generator ─────────────────────────────────────────────────────
@@ -225,13 +225,13 @@ export default function OnboardingWizard() {
 
       {/* Header */}
       <div style={{ marginBottom: 32 }}>
-        <p style={{ ...mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--clavex-primary)', marginBottom: 8 }}>
+        <p style={{ ...mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--ui-action)', marginBottom: 8 }}>
           ◈ Clavex Launch
         </p>
         <h1 style={{ fontSize: 26, fontWeight: 300, color: 'var(--clavex-ink)', letterSpacing: '-0.02em', marginBottom: 6 }}>
           Get started with <strong style={{ fontWeight: 700 }}>{orgSlug}</strong>
         </h1>
-        <p style={{ fontSize: 13, color: 'var(--clavex-neutral)' }}>
+        <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>
           5 steps — configure your tenant, create your first user, and generate working code in minutes.
         </p>
       </div>
@@ -253,28 +253,28 @@ export default function OnboardingWizard() {
                   display: 'flex', alignItems: 'center', gap: 10,
                   padding: '9px 12px', borderRadius: 8, marginBottom: 4,
                   cursor: done ? 'pointer' : 'default',
-                  background: active ? 'rgba(93,202,165,0.1)' : 'transparent',
-                  border: active ? '0.5px solid rgba(93,202,165,0.35)' : '0.5px solid transparent',
+                  background: active ? "var(--ui-success-surface)" : 'transparent',
+                  border: active ? "0.5px solid var(--ui-muted)" : '0.5px solid transparent',
                   transition: 'all 0.15s',
                 }}
               >
                 <div style={{
                   width: 28, height: 28, borderRadius: '50%',
                   display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                  background: done ? 'var(--clavex-primary)' : active ? 'rgba(93,202,165,0.15)' : 'var(--clavex-panel)',
-                  border: `0.5px solid ${done ? 'var(--clavex-primary)' : active ? 'rgba(93,202,165,0.5)' : 'var(--clavex-border)'}`,
+                  background: done ? 'var(--ui-action)' : active ? "var(--ui-success-surface)" : 'var(--clavex-panel)',
+                  border: `0.5px solid ${done ? 'var(--ui-action)' : active ? "var(--ui-success-surface)" : 'var(--clavex-border)'}`,
                 }}>
                   {done
-                    ? <CheckCircle2 size={14} color="#fff" />
-                    : <Icon size={13} color={active ? 'var(--clavex-primary)' : future ? 'var(--clavex-muted)' : 'var(--clavex-neutral)'} />
+                    ? <CheckCircle2 size={14} color="var(--ui-muted)" />
+                    : <Icon size={13} color={active ? 'var(--ui-action)' : future ? 'var(--clavex-muted)' : 'var(--ui-muted)'} />
                   }
                 </div>
                 <div>
                   <div style={{ fontSize: 11, ...mono, letterSpacing: '0.06em', textTransform: 'uppercase',
-                    color: done ? 'var(--clavex-primary)' : active ? 'var(--clavex-ink)' : 'var(--clavex-neutral)' }}>
+                    color: done ? 'var(--ui-action)' : active ? 'var(--clavex-ink)' : 'var(--ui-muted)' }}>
                     Step {i + 1}
                   </div>
-                  <div style={{ fontSize: 12, fontWeight: active ? 600 : 400, color: active ? 'var(--clavex-ink)' : 'var(--clavex-neutral)' }}>
+                  <div style={{ fontSize: 12, fontWeight: active ? 600 : 400, color: active ? 'var(--clavex-ink)' : 'var(--ui-muted)' }}>
                     {s.label}
                   </div>
                 </div>
@@ -286,7 +286,7 @@ export default function OnboardingWizard() {
           <div style={{ marginTop: 20, padding: '0 12px' }}>
             <div style={{ height: 3, background: 'var(--clavex-border)', borderRadius: 4 }}>
               <div style={{
-                height: 3, background: 'var(--clavex-primary)', borderRadius: 4,
+                height: 3, background: 'var(--ui-action)', borderRadius: 4,
                 width: `${(completed.size / (STEPS.length - 1)) * 100}%`,
                 transition: 'width 0.4s ease',
               }} />
@@ -305,7 +305,7 @@ export default function OnboardingWizard() {
             <StepCard
               title="Organisation identity"
               subtitle="Set your organisation's display name. The URL slug was assigned at creation and is read-only."
-              icon={<Building2 size={20} color="var(--clavex-primary)" />}
+              icon={<Building2 size={20} color="var(--ui-action)" />}
             >
               <Input
                 label="Organisation name *"
@@ -331,7 +331,7 @@ export default function OnboardingWizard() {
             <StepCard
               title="Login page branding"
               subtitle="Set your brand color, logo, and welcome message. Previewed immediately on the login page."
-              icon={<Palette size={20} color="var(--clavex-primary)" />}
+              icon={<Palette size={20} color="var(--ui-action)" />}
             >
               <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -339,7 +339,7 @@ export default function OnboardingWizard() {
                     <div style={{ flex: 1 }}>
                       <label style={label14}>Primary color</label>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <input
+                        <Input
                           type="color"
                           value={brand.primary_color}
                           onChange={e => setBrand(b => ({ ...b, primary_color: e.target.value }))}
@@ -364,16 +364,16 @@ export default function OnboardingWizard() {
                   />
                 </div>
                 {/* Mini preview */}
-                <div style={{ width: 190, flexShrink: 0, background: '#f8f9fa', border: '0.5px solid #e5e7eb', borderRadius: 10, padding: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                <div style={{ width: 190, flexShrink: 0, background: "var(--ui-info-surface)", border: "0.5px solid var(--ui-surface-muted)", borderRadius: 10, padding: 18, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                   {brand.logo_url
                     ? <img src={brand.logo_url} alt="logo" style={{ maxHeight: 36, maxWidth: 120, objectFit: 'contain' }} />
                     : <div style={{ width: 48, height: 48, borderRadius: '50%', background: brand.primary_color, opacity: 0.25 }} />
                   }
-                  <p style={{ fontSize: 13, fontWeight: 600, color: '#1A2332', textAlign: 'center', margin: 0 }}>
+                  <p style={{ fontSize: 13, fontWeight: 600, color: "var(--ui-text)", textAlign: 'center', margin: 0 }}>
                     {brand.welcome_title || 'Welcome back'}
                   </p>
                   <div style={{ width: '100%', height: 32, borderRadius: 6, background: brand.primary_color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <span style={{ fontSize: 12, color: '#fff', fontWeight: 600 }}>Continue</span>
+                    <span style={{ fontSize: 12, color: "var(--ui-surface)", fontWeight: 600 }}>Continue</span>
                   </div>
                   <p style={{ ...muted, fontSize: 10, textAlign: 'center' }}>Login page preview</p>
                 </div>
@@ -386,7 +386,7 @@ export default function OnboardingWizard() {
             <StepCard
               title="First admin user"
               subtitle="Create the first administrator who will manage this organisation. You can invite more users later."
-              icon={<UserPlus size={20} color="var(--clavex-primary)" />}
+              icon={<UserPlus size={20} color="var(--ui-action)" />}
             >
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
                 <Input
@@ -419,7 +419,7 @@ export default function OnboardingWizard() {
                 placeholder="Min 8 characters"
                 style={{ marginTop: 14 }}
               />
-              <div style={{ marginTop: 14, padding: '10px 14px', background: 'rgba(93,202,165,0.06)', border: '0.5px solid rgba(93,202,165,0.2)', borderRadius: 8 }}>
+              <div style={{ marginTop: 14, padding: '10px 14px', background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)", borderRadius: 8 }}>
                 <p style={{ ...muted, fontSize: 12, margin: 0 }}>
                   💡 The user will be created with the <strong>admin</strong> role. Prompt them to change their password on first login via Settings → Users.
                 </p>
@@ -432,13 +432,13 @@ export default function OnboardingWizard() {
             <StepCard
               title="Login methods"
               subtitle="Choose which authentication methods are enabled. EU national eIDs require additional provider configuration after setup."
-              icon={<Globe size={20} color="var(--clavex-primary)" />}
+              icon={<Globe size={20} color="var(--ui-action)" />}
             >
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 {LOGIN_METHODS.map(m => {
                   const on = login.methods.has(m.id)
                   return (
-                    <button
+                    <Button variant="danger"
                       key={m.id}
                       onClick={() => {
                         if (m.always) return
@@ -451,33 +451,33 @@ export default function OnboardingWizard() {
                       style={{
                         display: 'flex', alignItems: 'center', gap: 10,
                         padding: '11px 14px', borderRadius: 8, cursor: m.always ? 'default' : 'pointer',
-                        background: on ? 'rgba(93,202,165,0.08)' : 'var(--clavex-panel)',
-                        border: `0.5px solid ${on ? 'rgba(93,202,165,0.45)' : 'var(--clavex-border)'}`,
+                        background: on ? "var(--ui-muted)" : 'var(--clavex-panel)',
+                        border: `0.5px solid ${on ? "var(--ui-muted)" : 'var(--clavex-border)'}`,
                         textAlign: 'left', transition: 'all 0.15s',
                       }}
                     >
                       <span style={{ fontSize: 18 }}>{m.flag}</span>
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>{m.label}</div>
-                        {m.always && <div style={{ fontSize: 11, color: 'var(--clavex-primary)', ...mono }}>always on</div>}
-                        {!m.always && !on && <div style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>tap to enable</div>}
-                        {!m.always && on && <div style={{ fontSize: 11, color: 'var(--clavex-primary)', ...mono }}>enabled</div>}
+                        {m.always && <div style={{ fontSize: 11, color: 'var(--ui-action)', ...mono }}>always on</div>}
+                        {!m.always && !on && <div style={{ fontSize: 11, color: 'var(--ui-muted)' }}>tap to enable</div>}
+                        {!m.always && on && <div style={{ fontSize: 11, color: 'var(--ui-action)', ...mono }}>enabled</div>}
                       </div>
                       <div style={{
                         width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
-                        background: on ? 'var(--clavex-primary)' : 'var(--clavex-border)',
+                        background: on ? 'var(--ui-action)' : 'var(--clavex-border)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                       }}>
-                        {on && <CheckCircle2 size={12} color="#fff" />}
+                        {on && <CheckCircle2 size={12} color="var(--ui-muted)" />}
                       </div>
-                    </button>
+                    </Button>
                   )
                 })}
               </div>
               {[...login.methods].some(m => m !== 'email') && (
-                <div style={{ marginTop: 14, padding: '10px 14px', background: 'rgba(245,200,66,0.07)', border: '0.5px solid rgba(245,200,66,0.3)', borderRadius: 8 }}>
+                <div style={{ marginTop: 14, padding: '10px 14px', background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)", borderRadius: 8 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                    <AlertCircle size={14} color="#F5C842" style={{ marginTop: 2, flexShrink: 0 }} />
+                    <AlertCircle size={14} color="var(--ui-warning-text)" style={{ marginTop: 2, flexShrink: 0 }} />
                     <p style={{ ...muted, fontSize: 12, margin: 0 }}>
                       EU national eIDs require additional credentials (SAML certificates, client secrets, or OIDC discovery URIs) — go to <strong>EuroID</strong> after setup to complete the configuration.
                     </p>
@@ -492,7 +492,7 @@ export default function OnboardingWizard() {
             <StepCard
               title="First application"
               subtitle="Register your first OIDC client. A working code snippet will be generated instantly."
-              icon={<KeyRound size={20} color="var(--clavex-primary)" />}
+              icon={<KeyRound size={20} color="var(--ui-action)" />}
             >
               <Input
                 label="Application name *"
@@ -512,19 +512,19 @@ export default function OnboardingWizard() {
                 <label style={label14}>Application type</label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {APP_TYPES.map(t => (
-                    <button
+                    <Button variant="secondary"
                       key={t.id}
                       onClick={() => setClient(c => ({ ...c, app_type: t.id as ClientStep['app_type'] }))}
                       style={{
                         padding: '10px 14px', borderRadius: 8, cursor: 'pointer', textAlign: 'left',
-                        background: client.app_type === t.id ? 'rgba(93,202,165,0.08)' : 'var(--clavex-panel)',
-                        border: `0.5px solid ${client.app_type === t.id ? 'rgba(93,202,165,0.45)' : 'var(--clavex-border)'}`,
+                        background: client.app_type === t.id ? "var(--ui-muted)" : 'var(--clavex-panel)',
+                        border: `0.5px solid ${client.app_type === t.id ? "var(--ui-muted)" : 'var(--clavex-border)'}`,
                         transition: 'all 0.15s',
                       }}
                     >
                       <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>{t.label}</div>
-                      <div style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 2 }}>{t.hint}</div>
-                    </button>
+                      <div style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 2 }}>{t.hint}</div>
+                    </Button>
                   ))}
                 </div>
               </div>
@@ -535,9 +535,9 @@ export default function OnboardingWizard() {
           {step === 5 && (
             <div>
               {/* Success banner */}
-              <div style={{ ...card, background: 'rgba(93,202,165,0.07)', border: '0.5px solid rgba(93,202,165,0.3)', marginBottom: 20, display: 'flex', gap: 16, alignItems: 'center' }}>
-                <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'var(--clavex-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <Rocket size={22} color="#fff" />
+              <Card style={{ ...card, background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)", marginBottom: 20, display: 'flex', gap: 16, alignItems: 'center' }}>
+                <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'var(--ui-action)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Rocket size={22} color="var(--ui-muted)" />
                 </div>
                 <div>
                   <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--clavex-ink)', margin: 0, marginBottom: 4 }}>
@@ -547,7 +547,7 @@ export default function OnboardingWizard() {
                     Organisation configured · branding set · admin user created · OIDC client registered.
                   </p>
                 </div>
-              </div>
+              </Card>
 
               {/* Summary chips */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 24 }}>
@@ -559,33 +559,33 @@ export default function OnboardingWizard() {
                   { label: 'Methods', value: [...login.methods].join(', ') },
                 ].map(chip => (
                   <div key={chip.label} style={{ padding: '6px 12px', background: 'var(--clavex-panel)', border: '0.5px solid var(--clavex-border)', borderRadius: 20 }}>
-                    <span style={{ fontSize: 11, color: 'var(--clavex-neutral)', ...mono }}>{chip.label}: </span>
+                    <span style={{ fontSize: 11, color: 'var(--ui-muted)', ...mono }}>{chip.label}: </span>
                     <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)' }}>{chip.value}</span>
                   </div>
                 ))}
               </div>
 
               {/* Code snippet */}
-              <div style={card}>
+              <Card style={card}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
                   <h3 style={{ fontSize: 14, fontWeight: 600, color: 'var(--clavex-ink)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Code2 size={16} color="var(--clavex-primary)" />
+                    <Code2 size={16} color="var(--ui-action)" />
                     Integration snippet
                   </h3>
                   <div style={{ display: 'flex', gap: 6 }}>
                     {(['react', 'nextjs', 'js'] as const).map(t => (
-                      <button
+                      <Button variant="secondary"
                         key={t}
                         onClick={() => setCodeTab(t)}
                         style={{
                           padding: '4px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                          background: codeTab === t ? 'var(--clavex-primary)' : 'var(--clavex-panel)',
-                          color: codeTab === t ? '#fff' : 'var(--clavex-neutral)',
-                          border: `0.5px solid ${codeTab === t ? 'var(--clavex-primary)' : 'var(--clavex-border)'}`,
+                          background: codeTab === t ? 'var(--ui-action)' : 'var(--clavex-panel)',
+                          color: codeTab === t ? "var(--ui-surface)" : 'var(--ui-muted)',
+                          border: `0.5px solid ${codeTab === t ? 'var(--ui-action)' : 'var(--clavex-border)'}`,
                         }}
                       >
                         {t === 'react' ? 'React' : t === 'nextjs' ? 'Next.js' : 'Vanilla JS'}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </div>
@@ -595,26 +595,26 @@ export default function OnboardingWizard() {
                     ref={copyRef}
                     style={{
                       ...mono, fontSize: 11.5, lineHeight: 1.65,
-                      background: '#0D1F2D', color: '#C4DFF0',
+                      background: "var(--ui-nav)", color: "var(--ui-nav-text)",
                       padding: '18px 20px', borderRadius: 8, overflow: 'auto',
-                      border: '0.5px solid rgba(93,202,165,0.15)',
+                      border: "0.5px solid var(--ui-muted)",
                       maxHeight: 320, margin: 0,
                     }}
                   >
                     {snippet}
                   </pre>
-                  <button
+                  <Button variant="secondary"
                     onClick={() => { navigator.clipboard.writeText(snippet); toast.success('Copied!') }}
                     style={{
                       position: 'absolute', top: 10, right: 10,
                       padding: '4px 10px', borderRadius: 6, cursor: 'pointer',
-                      background: 'rgba(93,202,165,0.12)', border: '0.5px solid rgba(93,202,165,0.3)',
-                      display: 'flex', alignItems: 'center', gap: 5, color: 'var(--clavex-primary)',
+                      background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)",
+                      display: 'flex', alignItems: 'center', gap: 5, color: 'var(--ui-action)',
                       fontSize: 11, fontWeight: 600,
                     }}
                   >
                     <Copy size={12} /> Copy
-                  </button>
+                  </Button>
                 </div>
 
                 {client.client_id && (
@@ -624,7 +624,7 @@ export default function OnboardingWizard() {
                     <InfoPair label="issuer" value={issuer} />
                   </div>
                 )}
-              </div>
+              </Card>
 
               {/* Next steps */}
               <div style={{ marginTop: 20, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -634,7 +634,7 @@ export default function OnboardingWizard() {
                   { label: 'Set up identity providers', href: 'identity-providers', icon: '🌍' },
                   { label: 'View audit log', href: 'audit',            icon: '📋' },
                 ].map(l => (
-                  <button
+                  <Button variant="unstyled"
                     key={l.href}
                     onClick={() => navigate(`/admin/${orgSlug}/${l.href}`)}
                     style={{
@@ -648,8 +648,8 @@ export default function OnboardingWizard() {
                   >
                     <span style={{ fontSize: 20 }}>{l.icon}</span>
                     <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>{l.label}</span>
-                    <ExternalLink size={12} color="var(--clavex-neutral)" style={{ marginLeft: 'auto' }} />
-                  </button>
+                    <ExternalLink size={12} color="var(--ui-muted)" style={{ marginLeft: 'auto' }} />
+                  </Button>
                 ))}
               </div>
             </div>
@@ -706,7 +706,7 @@ function StepCard({ title, subtitle, icon, children }: {
         {icon}
         <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--clavex-ink)', margin: 0 }}>{title}</h2>
       </div>
-      <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginBottom: 22, marginLeft: 30 }}>
+      <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginBottom: 22, marginLeft: 30 }}>
         {subtitle}
       </p>
       {children}
@@ -718,13 +718,13 @@ function ReadOnly({ label, value, style }: { label: string; value: string; style
   return (
     <div style={style}>
       <label style={label14}>{label}</label>
-      <div style={{
+      <Card style={{
         padding: '9px 12px', borderRadius: 8,
-        background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)',
-        fontSize: 13, color: 'var(--clavex-neutral)', fontFamily: "'IBM Plex Mono', monospace",
+        background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)',
+        fontSize: 13, color: 'var(--ui-muted)', fontFamily: "'IBM Plex Mono', monospace",
       }}>
         {value}
-      </div>
+      </Card>
     </div>
   )
 }
@@ -733,19 +733,19 @@ function InfoPair({ label, value, secret }: { label: string; value: string; secr
   const [show, setShow] = useState(false)
   return (
     <div>
-      <div style={{ fontSize: 11, ...mono, color: 'var(--clavex-neutral)', marginBottom: 3 }}>{label}</div>
+      <div style={{ fontSize: 11, ...mono, color: 'var(--ui-muted)', marginBottom: 3 }}>{label}</div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <code style={{ ...mono, fontSize: 12, color: 'var(--clavex-primary)', background: 'rgba(93,202,165,0.08)', padding: '3px 8px', borderRadius: 5 }}>
+        <code style={{ ...mono, fontSize: 12, color: 'var(--ui-action)', background: "var(--ui-surface-muted)", padding: '3px 8px', borderRadius: 5 }}>
           {secret && !show ? '•'.repeat(Math.min(value.length, 20)) : value}
         </code>
         {secret && (
-          <button onClick={() => setShow(s => !s)} style={{ fontSize: 11, color: 'var(--clavex-neutral)', background: 'none', border: 'none', cursor: 'pointer' }}>
+          <Button variant="unstyled" onClick={() => setShow(s => !s)} style={{ fontSize: 11, color: 'var(--ui-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>
             {show ? 'hide' : 'show'}
-          </button>
+          </Button>
         )}
-        <button onClick={() => { navigator.clipboard.writeText(value); toast.success('Copied!') }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-neutral)', display: 'flex' }}>
+        <Button aria-label="Copy value" variant="unstyled" onClick={() => { navigator.clipboard.writeText(value); toast.success('Copied!') }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ui-muted)', display: 'flex' }}>
           <Copy size={12} />
-        </button>
+        </Button>
       </div>
     </div>
   )

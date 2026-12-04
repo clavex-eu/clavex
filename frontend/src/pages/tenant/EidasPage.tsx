@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Input, Select, Textarea, Button , Card } from '@/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { nationalConfigKey } from '@/lib/federationProviders'
 import { useState, useEffect } from 'react'
@@ -37,24 +39,16 @@ const EU_COUNTRIES = [
 ]
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: 24,
 }
 
-const label: React.CSSProperties = {
-  display: 'block',
-  fontSize: 12,
-  fontWeight: 600,
-  color: 'var(--clavex-ink-subtle)',
-  marginBottom: 4,
-  textTransform: 'uppercase',
-  letterSpacing: '0.06em',
-}
+
 
 const input: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -127,7 +121,7 @@ export default function EidasPage() {
 
   const importSigningCredential = async () => {
     if (!orgId || !cfg.updated_at || !cfg.sp_cert_pem || cfg.managed_signing_id ||
-      !window.confirm('Move this signing key into managed custody using its current certificate?')) return
+      !(await confirmAction('Move this signing key into managed custody using its current certificate?'))) return
     setImporting(true)
     try {
       const result = await api.post<EidasConfig>(`/organizations/${orgId}/eidas/credentials/import`, {
@@ -160,8 +154,8 @@ export default function EidasPage() {
 
   const field = (key: keyof EidasConfig, lbl: string, placeholder?: string) => (
     <div>
-      <label style={label}>{lbl}</label>
-      <input
+
+      <Input label={<>{lbl}</>}
         style={input}
         value={cfg[key] as string || ''}
         onChange={e => setCfg(p => ({ ...p, [key]: e.target.value }))}
@@ -184,10 +178,10 @@ export default function EidasPage() {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 28 }}>
         <div style={{
           width: 48, height: 48, borderRadius: 12,
-          background: 'linear-gradient(135deg, #003399 0%, #FFCC00 100%)',
+          background: "linear-gradient(135deg, var(--ui-info-text) 0%, var(--ui-warning-text) 100%)",
           display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
         }}>
-          <Globe size={22} color="#fff" />
+          <Globe size={22} color="var(--ui-muted)" />
         </div>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--clavex-ink)' }}>
@@ -201,8 +195,8 @@ export default function EidasPage() {
         {configured && (
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
             <span style={{
-              background: cfg.is_active ? 'rgba(93,202,165,0.12)' : 'rgba(239,68,68,0.12)',
-              color: cfg.is_active ? 'var(--clavex-primary)' : '#f87171',
+              background: cfg.is_active ? "var(--ui-muted)" : "var(--ui-danger-text)",
+              color: cfg.is_active ? 'var(--ui-action)' : "var(--ui-danger-text)",
               padding: '4px 10px', borderRadius: 20, fontSize: 12, fontWeight: 600,
             }}>
               {cfg.is_active ? <><CheckCircle size={11} style={{ marginRight: 4 }} />Active</> : <><XCircle size={11} style={{ marginRight: 4 }} />Inactive</>}
@@ -212,15 +206,15 @@ export default function EidasPage() {
       </div>
 
       {/* Country coverage pill cloud */}
-      <div style={{ ...card, marginBottom: 20 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-neutral)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+      <Card style={{ ...card, marginBottom: 20 }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ui-muted)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           Coverage — {EU_COUNTRIES.length} EU Member States
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {EU_COUNTRIES.map(c => (
             <span key={c} style={{
-              background: 'rgba(93,202,165,0.08)',
-              border: '1px solid rgba(93,202,165,0.15)',
+              background: "var(--ui-surface-muted)",
+              border: "1px solid var(--ui-muted)",
               color: 'var(--clavex-ink)',
               padding: '3px 10px',
               borderRadius: 20,
@@ -228,13 +222,13 @@ export default function EidasPage() {
             }}>{c}</span>
           ))}
         </div>
-      </div>
+      </Card>
 
       {/* Config form */}
       <form onSubmit={handleSave}>
-        <div style={{ ...card, marginBottom: 20 }}>
+        <Card style={{ ...card, marginBottom: 20 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 18 }}>
-            <Settings size={15} style={{ color: 'var(--clavex-primary)' }} />
+            <Settings size={15} style={{ color: 'var(--ui-action)' }} />
             <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--clavex-ink)' }}>SP Configuration</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
@@ -242,8 +236,8 @@ export default function EidasPage() {
             {field('eidas_node_url', 'eIDAS Node SSO URL', 'https://eidas.agid.gov.it/EidasNode/ServiceProvider')}
             {field('acs_url', 'Assertion Consumer Service URL', 'https://auth.example.com/acme/eidas/callback')}
             <div>
-              <label style={label}>Requested Level of Assurance</label>
-              <select
+
+              <Select label={<>Requested Level of Assurance</>}
                 style={{ ...input, cursor: 'pointer' }}
                 value={cfg.requested_loa}
                 onChange={e => setCfg(p => ({ ...p, requested_loa: e.target.value }))}
@@ -251,14 +245,14 @@ export default function EidasPage() {
                 {LOA_OPTIONS.map(o => (
                   <option key={o.value} value={o.value}>{o.label} — {o.desc}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
-        </div>
+        </Card>
 
-        <div style={{ ...card, marginBottom: 20 }}>
+        <Card style={{ ...card, marginBottom: 20 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 14 }}>
-            Organization Details <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--clavex-neutral)' }}>(embedded in SP metadata)</span>
+            Organization Details <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--ui-muted)' }}>(embedded in SP metadata)</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
             {field('org_name', 'Organization Name', 'Acme Corp')}
@@ -266,78 +260,78 @@ export default function EidasPage() {
             {field('org_url', 'Organization URL', 'https://www.example.com')}
             {field('contact_email', 'Technical Contact Email', 'security@example.com')}
           </div>
-        </div>
+        </Card>
 
-        <div style={{ ...card, marginBottom: 20 }}>
+        <Card style={{ ...card, marginBottom: 20 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 4 }}>
             eIDAS Node Certificate (IdP)
           </div>
-          <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginBottom: 12 }}>
+          <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginBottom: 12 }}>
             The signing certificate of the national eIDAS Connector/Node. Provided by the node operator and used to verify SAML response signatures. Leave blank when editing to keep the configured certificate.
           </p>
-          <textarea
+          <Textarea
             style={textarea}
             value={cfg.idp_cert_pem ?? ''}
             onChange={e => setCfg(p => ({ ...p, idp_cert_pem: e.target.value }))}
             placeholder="-----BEGIN CERTIFICATE-----&#10;MIIBkTCB...&#10;-----END CERTIFICATE-----"
           />
-        </div>
+        </Card>
 
-        <div style={{ ...card, marginBottom: 20 }}>
+        <Card style={{ ...card, marginBottom: 20 }}>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 4 }}>
             SP Signing Certificate
           </div>
-          <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginBottom: 12 }}>
+          <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginBottom: 12 }}>
             Clavex generates a 2048-bit RSA self-signed certificate on first save.
             Submit the downloaded SP metadata to the eIDAS node operator for registration.
           </p>
-          <textarea
+          <Textarea
             style={{ ...textarea, minHeight: 70 }}
             value={cfg.sp_cert_pem || ''}
             readOnly
             placeholder="Auto-generated on save (RSA 2048)"
           />
           {cfg.managed_signing_id ? <p className="mt-2 text-sm text-emerald-800">Managed signing credential</p> :
-            cfg.sp_cert_pem && cfg.updated_at && <button type="button" disabled={importing || saving}
+            cfg.sp_cert_pem && cfg.updated_at && <Button variant="primary" type="button" disabled={importing || saving}
               className="mt-2 rounded-md border border-gray-200 px-3 py-2 text-sm font-medium"
               onClick={() => void importSigningCredential()}>
               {importing ? 'Importing…' : 'Import current signing credential'}
-            </button>}
+            </Button>}
 
-        </div>
+        </Card>
 
-        <div style={{ ...card, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Shield size={15} style={{ color: cfg.is_active ? 'var(--clavex-primary)' : '#f87171' }} />
+        <Card style={{ ...card, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Shield size={15} style={{ color: cfg.is_active ? 'var(--ui-action)' : "var(--ui-danger-text)" }} />
           <span style={{ fontSize: 13, color: 'var(--clavex-ink)' }}>Enable eIDAS SSO for this organization</span>
           <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
             <div style={{
               width: 40, height: 22, borderRadius: 11,
-              background: cfg.is_active ? 'var(--clavex-primary)' : 'rgba(232,244,240,0.15)',
+              background: cfg.is_active ? 'var(--ui-action)' : "var(--ui-muted)",
               position: 'relative', transition: 'background 0.2s',
             }}>
               <div style={{
                 position: 'absolute',
                 top: 3, left: cfg.is_active ? 21 : 3,
                 width: 16, height: 16, borderRadius: '50%',
-                background: '#fff', transition: 'left 0.2s',
+                background: "var(--ui-surface)", transition: 'left 0.2s',
               }} />
             </div>
-            <input
+            <Input
               type="checkbox"
               style={{ display: 'none' }}
               checked={cfg.is_active}
               onChange={e => setCfg(p => ({ ...p, is_active: e.target.checked }))}
             />
           </label>
-        </div>
+        </Card>
 
         <div style={{ display: 'flex', gap: 10 }}>
-          <button
+          <Button variant="secondary"
             type="submit"
             disabled={saving}
             style={{
-              background: 'var(--clavex-primary)',
-              color: 'white',
+              background: 'var(--ui-action)',
+              color: "var(--ui-surface)",
               border: 'none',
               borderRadius: 8,
               padding: '10px 20px',
@@ -352,15 +346,15 @@ export default function EidasPage() {
           >
             <Save size={14} />
             {saving ? 'Saving…' : 'Save Configuration'}
-          </button>
+          </Button>
           {configured && (
-            <button
+            <Button variant="secondary"
               type="button"
               onClick={downloadMetadata}
               style={{
-                background: 'rgba(93,202,165,0.1)',
-                color: 'var(--clavex-primary)',
-                border: '1px solid rgba(93,202,165,0.25)',
+                background: "var(--ui-surface-muted)",
+                color: 'var(--ui-action)',
+                border: "1px solid var(--ui-muted)",
                 borderRadius: 8,
                 padding: '10px 20px',
                 fontSize: 13,
@@ -373,14 +367,14 @@ export default function EidasPage() {
             >
               <Download size={14} />
               Download SP Metadata XML
-            </button>
+            </Button>
           )}
         </div>
       </form>
 
       {/* Onboarding guide */}
-      <div style={{ ...card, marginTop: 24, borderColor: 'rgba(255,204,0,0.2)' }}>
-        <div style={{ fontSize: 13, fontWeight: 600, color: '#fbbf24', marginBottom: 10 }}>
+      <Card style={{ ...card, marginTop: 24, borderColor: "var(--ui-warning-text)" }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ui-warning-text)", marginBottom: 10 }}>
           Onboarding Steps
         </div>
         <ol style={{ margin: 0, paddingLeft: 18, color: 'var(--clavex-ink-muted)', fontSize: 12, lineHeight: 2 }}>
@@ -389,12 +383,12 @@ export default function EidasPage() {
           <li>Obtain the eIDAS node's IdP certificate PEM from the operator and paste it above.</li>
           <li>The operator registers your SP and provides the production SSO URL — update <em>eIDAS Node SSO URL</em>.</li>
           <li>Add an "eIDAS" button to your login page pointing to{' '}
-            <code style={{ background: 'rgba(255,255,255,0.05)', padding: '1px 4px', borderRadius: 3 }}>
+            <code style={{ background: "var(--ui-surface-muted)", padding: '1px 4px', borderRadius: 3 }}>
               /:org_slug/eidas/sso?login_session_id=…
             </code>
           </li>
         </ol>
-      </div>
+      </Card>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { Select, Button , DialogSurface } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api, { toArr } from '@/lib/api'
@@ -28,10 +29,10 @@ interface PresentationSession {
 }
 
 function StatusBadge({ revoked, suspended }: { revoked: boolean; suspended: boolean }) {
-  if (suspended) return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium" style={{ background: '#FEF3C7', color: '#92400E' }}><Clock size={10} /> Suspended</span>
+  if (suspended) return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium" style={{ background: "var(--ui-warning-surface)", color: "var(--ui-warning-text)" }}><Clock size={10} /> Suspended</span>
   return revoked ? (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium"
-      style={{ background: '#FCEBEB', color: '#A32D2D' }}>
+      style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger)" }}>
       <ShieldOff size={10} /> Revoked
     </span>
   ) : (
@@ -69,21 +70,19 @@ function RevokeModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.6)' }}>
-      <div className="rounded-xl p-6 w-full max-w-md" style={{ background: 'white', border: '0.5px solid var(--clavex-border)' }}>
+    <DialogSurface open title={<>Revoke Credential</>} onClose={onClose} size="md">
+      <div className="rounded-xl p-6 w-full max-w-md" style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)' }}>
         <h3 className="text-lg font-semibold mb-1" style={{ color: 'var(--clavex-ink)' }}>Revoke Credential</h3>
         <p className="text-sm mb-4" style={{ color: 'var(--clavex-ink-subtle)' }}>
-          Revocation is permanent. Use suspension for a temporary restriction. Credential type: <span className="font-mono text-xs" style={{ color: 'var(--clavex-primary)' }}>{cred.vct}</span>
+          Revocation is permanent. Use suspension for a temporary restriction. Credential type: <span className="font-mono text-xs" style={{ color: 'var(--ui-action)' }}>{cred.vct}</span>
         </p>
         <div className="mb-4">
-          <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--clavex-ink-muted)' }}>
-            Revocation reason <span style={{ color: 'var(--clavex-neutral)' }}>(optional)</span>
-          </label>
-          <select
+
+          <Select label={<>Revocation reason <span style={{ color: 'var(--ui-muted)' }}>(optional)</span></>}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             className="w-full rounded-lg px-3 py-2 text-sm"
-            style={{ background: 'white', color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border)' }}
+            style={{ background: "var(--ui-surface)", color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border)' }}
           >
             <option value="">— select reason —</option>
             <option value="keyCompromise">Key Compromise</option>
@@ -92,24 +91,24 @@ function RevokeModal({
             <option value="superseded">Superseded</option>
             <option value="cessationOfOperation">Cessation of Operation</option>
             <option value="privilegeWithdrawn">Privilege Withdrawn</option>
-          </select>
+          </Select>
         </div>
         <div className="flex gap-3 justify-end">
-          <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm" style={{ color: 'var(--clavex-ink-subtle)' }}>
+          <Button variant="secondary" onClick={onClose} className="px-4 py-2 rounded-lg text-sm" style={{ color: 'var(--clavex-ink-subtle)' }}>
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button variant="danger"
             onClick={submit}
             disabled={loading}
             className="px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2"
-            style={{ background: 'rgba(239,68,68,0.8)', color: '#fff' }}
+            style={{ background: "var(--ui-danger-surface)", color: "var(--ui-surface)" }}
           >
             {loading ? <RotateCcw size={14} className="animate-spin" /> : <ShieldOff size={14} />}
             Revoke
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -169,7 +168,7 @@ export default function CredentialStatusPage() {
   const presentedCount = sessions.filter((s) => s.status === 'verified').length
 
   const cardStyle = {
-    background: 'white',
+    background: "var(--ui-surface)",
     border: '0.5px solid var(--clavex-border)',
     borderRadius: 12,
     padding: '20px 24px',
@@ -187,9 +186,9 @@ export default function CredentialStatusPage() {
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-4">
         {[
-          { label: 'Valid', value: validCount, color: 'var(--clavex-primary)', icon: ShieldCheck },
-          { label: 'Revoked', value: revokedCount, color: '#f87171', icon: ShieldOff },
-          { label: 'Presented (VP)', value: presentedCount, color: '#a78bfa', icon: Eye },
+          { label: 'Valid', value: validCount, color: 'var(--ui-action)', icon: ShieldCheck },
+          { label: 'Revoked', value: revokedCount, color: 'var(--ui-danger-text)', icon: ShieldOff },
+          { label: 'Presented (VP)', value: presentedCount, color: 'var(--ui-accent-text)', icon: Eye },
         ].map(({ label, value, color, icon: Icon }) => (
           <div key={label} style={cardStyle}>
             <div className="flex items-center gap-3">
@@ -209,9 +208,9 @@ export default function CredentialStatusPage() {
         <div className="col-span-3" style={cardStyle}>
           <h2 className="text-sm font-semibold mb-3" style={{ color: 'var(--clavex-ink)' }}>Issued Credentials</h2>
           {loading ? (
-            <p className="text-xs py-4 text-center" style={{ color: 'var(--clavex-neutral)' }}>Loading…</p>
+            <p className="text-xs py-4 text-center" style={{ color: 'var(--ui-muted)' }}>Loading…</p>
           ) : creds.length === 0 ? (
-            <p className="text-xs py-4 text-center" style={{ color: 'var(--clavex-neutral)' }}>No credentials issued yet</p>
+            <p className="text-xs py-4 text-center" style={{ color: 'var(--ui-muted)' }}>No credentials issued yet</p>
           ) : (
             <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
               {creds.map((c) => (
@@ -220,8 +219,8 @@ export default function CredentialStatusPage() {
                   onClick={() => setSelected(c)}
                   className="flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors"
                   style={{
-                    background: selected?.id === c.id ? 'rgba(93,202,165,0.08)' : 'rgba(93,202,165,0.03)',
-                    border: `1px solid ${selected?.id === c.id ? 'rgba(93,202,165,0.25)' : 'rgba(93,202,165,0.07)'}`,
+                    background: selected?.id === c.id ? "var(--ui-muted)" : "var(--ui-muted)",
+                    border: `1px solid ${selected?.id === c.id ? "var(--ui-muted)" : "var(--ui-muted)"}`,
                   }}
                 >
                   <div className="flex-1 min-w-0">
@@ -229,7 +228,7 @@ export default function CredentialStatusPage() {
                       <span className="text-xs font-mono font-medium truncate" style={{ color: 'var(--clavex-ink)' }}>{c.vct}</span>
                       <StatusBadge revoked={c.is_revoked} suspended={c.is_suspended} />
                     </div>
-                    <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+                    <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--ui-muted)' }}>
                       <span className="flex items-center gap-1">
                         <Clock size={9} /> {new Date(c.issued_at).toLocaleDateString()}
                       </span>
@@ -242,27 +241,27 @@ export default function CredentialStatusPage() {
                   </div>
                   <div className="flex gap-1.5 flex-shrink-0">
                     {c.is_suspended ? (
-                      <button
+                      <Button variant="secondary"
                         onClick={(e) => { e.stopPropagation(); handleRestore(c) }}
                         className="px-2.5 py-1 rounded text-xs font-medium"
-                        style={{ background: 'rgba(93,202,165,0.12)', color: 'var(--clavex-primary)' }}
+                        style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}
                         title="Restore credential"
                       >
                         Restore
-                      </button>
+                      </Button>
                     ) : null}
                     {!c.is_revoked && !c.is_suspended && c.status_list_id && (
-                      <button onClick={(e) => { e.stopPropagation(); handleSuspend(c) }} className="px-2.5 py-1 rounded text-xs font-medium" style={{ background: '#FEF3C7', color: '#92400E' }}>Suspend</button>
+                      <Button variant="secondary" onClick={(e) => { e.stopPropagation(); handleSuspend(c) }} className="px-2.5 py-1 rounded text-xs font-medium" style={{ background: "var(--ui-warning-surface)", color: "var(--ui-warning-text)" }}>Suspend</Button>
                     )}
                     {!c.is_revoked && (
-                      <button
+                      <Button variant="danger"
                         onClick={(e) => { e.stopPropagation(); setRevokeTarget(c) }}
                         className="px-2.5 py-1 rounded text-xs font-medium"
-                        style={{ background: 'rgba(239,68,68,0.12)', color: '#f87171' }}
+                        style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)" }}
                         title="Revoke credential"
                       >
                         Revoke
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -280,23 +279,23 @@ export default function CredentialStatusPage() {
             </h2>
             {selected ? (
               <div className="space-y-2 text-xs" style={{ color: 'var(--clavex-ink-muted)' }}>
-                <div><span style={{ color: 'var(--clavex-neutral)' }}>ID:</span>
+                <div><span style={{ color: 'var(--ui-muted)' }}>ID:</span>
                   <span className="ml-2 font-mono text-[10px]">{selected.id}</span></div>
-                <div><span style={{ color: 'var(--clavex-neutral)' }}>VCT:</span>
-                  <span className="ml-2 font-mono" style={{ color: 'var(--clavex-primary)' }}>{selected.vct}</span></div>
-                <div><span style={{ color: 'var(--clavex-neutral)' }}>Issued:</span>
+                <div><span style={{ color: 'var(--ui-muted)' }}>VCT:</span>
+                  <span className="ml-2 font-mono" style={{ color: 'var(--ui-action)' }}>{selected.vct}</span></div>
+                <div><span style={{ color: 'var(--ui-muted)' }}>Issued:</span>
                   <span className="ml-2">{new Date(selected.issued_at).toLocaleString()}</span></div>
                 {selected.expires_at && (
-                  <div><span style={{ color: 'var(--clavex-neutral)' }}>Expires:</span>
+                  <div><span style={{ color: 'var(--ui-muted)' }}>Expires:</span>
                     <span className="ml-2">{new Date(selected.expires_at).toLocaleString()}</span></div>
                 )}
                 {selected.status_index !== undefined && (
-                  <div><span style={{ color: 'var(--clavex-neutral)' }}>Status slot:</span>
+                  <div><span style={{ color: 'var(--ui-muted)' }}>Status slot:</span>
                     <span className="ml-2 font-mono">#{selected.status_index}</span></div>
                 )}
                 {selected.is_revoked && (
-                  <div className="mt-2 p-2 rounded" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)' }}>
-                    <p className="flex items-center gap-1.5 font-medium" style={{ color: '#f87171' }}>
+                  <div className="mt-2 p-2 rounded" style={{ background: "var(--ui-danger-surface)", border: "1px solid var(--ui-danger-text)" }}>
+                    <p className="flex items-center gap-1.5 font-medium" style={{ color: "var(--ui-danger-text)" }}>
                       <AlertTriangle size={11} /> Revoked {selected.revoked_at ? new Date(selected.revoked_at).toLocaleDateString() : ''}
                     </p>
                     {selected.revocation_reason && (
@@ -304,15 +303,15 @@ export default function CredentialStatusPage() {
                     )}
                   </div>
                 )}
-                <div className="mt-2 pt-2" style={{ borderTop: '1px solid rgba(93,202,165,0.08)' }}>
-                  <span style={{ color: 'var(--clavex-neutral)' }}>SD-JWT hash:</span>
-                  <p className="font-mono text-[10px] mt-0.5 break-all" style={{ color: 'var(--clavex-neutral)' }}>
+                <div className="mt-2 pt-2" style={{ borderTop: "1px solid var(--ui-muted)" }}>
+                  <span style={{ color: 'var(--ui-muted)' }}>SD-JWT hash:</span>
+                  <p className="font-mono text-[10px] mt-0.5 break-all" style={{ color: 'var(--ui-muted)' }}>
                     {selected.sd_jwt_hash}
                   </p>
                 </div>
               </div>
             ) : (
-              <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+              <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>
                 Click a credential to inspect its details and status.
               </p>
             )}
@@ -322,32 +321,32 @@ export default function CredentialStatusPage() {
           <div style={{ ...cardStyle, flex: '1 1 0' }}>
             <h2 className="text-sm font-semibold mb-3" style={{ color: 'var(--clavex-ink)' }}>VP Presentation Log</h2>
             {sessions.length === 0 ? (
-              <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No presentations yet</p>
+              <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No presentations yet</p>
             ) : (
               <div className="space-y-2 max-h-[200px] overflow-y-auto pr-1">
                 {sessions.slice(0, 20).map((s) => (
                   <div key={s.id} className="flex items-center justify-between p-2 rounded"
-                    style={{ background: 'rgba(93,202,165,0.03)', border: '1px solid rgba(93,202,165,0.07)' }}>
+                    style={{ background: "var(--ui-surface-muted)", border: "1px solid var(--ui-muted)" }}>
                     <span className="text-xs font-mono truncate max-w-[120px]" style={{ color: 'var(--clavex-ink-subtle)' }}>
                       {s.request_id.slice(0, 12)}…
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px]" style={{ color: 'rgba(196,223,240,0.35)' }}>
+                      <span className="text-[10px]" style={{ color: "var(--ui-muted)" }}>
                         {new Date(s.created_at).toLocaleDateString()}
                       </span>
                       <span
                         className="text-[10px] px-1.5 py-0.5 rounded font-medium"
                         style={{
                           background: s.status === 'verified'
-                            ? 'rgba(93,202,165,0.15)'
+                            ? "var(--ui-muted)"
                             : s.status === 'failed'
-                              ? 'rgba(239,68,68,0.12)'
-                              : 'rgba(234,179,8,0.12)',
+                              ? "var(--ui-danger-text)"
+                              : "var(--ui-warning-text)",
                           color: s.status === 'verified'
-                            ? 'var(--clavex-primary)'
+                            ? 'var(--ui-action)'
                             : s.status === 'failed'
-                              ? '#f87171'
-                              : '#fbbf24',
+                              ? "var(--ui-danger-text)"
+                              : "var(--ui-warning-text)",
                         }}
                       >
                         {s.status}

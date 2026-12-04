@@ -1,3 +1,5 @@
+import { TabBar } from '@/components/ui/TabBar'
+import { Button, Select , Card } from '@/components/ui'
 import { apiOrigin } from '@/lib/runtimeConfig'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
@@ -47,20 +49,20 @@ const FILTERS = [
 // ── Event type → icon / colour ────────────────────────────────────────────────
 
 const EVENT_META: Record<string, { icon: React.ReactNode; color: string; label: string }> = {
-  'user.login':         { icon: <LogIn size={11} />,    color: '#22c55e', label: 'Login' },
-  'user.login.failed':  { icon: <TriangleAlert size={11} />, color: '#ef4444', label: 'Login failed' },
-  'token.issued':       { icon: <KeyRound size={11} />, color: '#3b82f6', label: 'Token issued' },
-  'token.revoked':      { icon: <KeyRound size={11} />, color: '#f59e0b', label: 'Token revoked' },
-  'user.created':       { icon: <UserPlus size={11} />, color: '#a855f7', label: 'User created' },
-  'session.revoked':    { icon: <LogOut size={11} />,   color: '#f59e0b', label: 'Session revoked' },
-  'mfa.success':        { icon: <Shield size={11} />,   color: '#22c55e', label: 'MFA success' },
-  'mfa.failed':         { icon: <Shield size={11} />,   color: '#ef4444', label: 'MFA failed' },
-  'password.reset':     { icon: <CheckCircle size={11} />, color: '#3b82f6', label: 'Password reset' },
+  'user.login':         { icon: <LogIn size={11} />,    color: 'var(--ui-success-text)', label: 'Login' },
+  'user.login.failed':  { icon: <TriangleAlert size={11} />, color: 'var(--ui-danger-text)', label: 'Login failed' },
+  'token.issued':       { icon: <KeyRound size={11} />, color: 'var(--ui-info-text)', label: 'Token issued' },
+  'token.revoked':      { icon: <KeyRound size={11} />, color: 'var(--ui-warning-text)', label: 'Token revoked' },
+  'user.created':       { icon: <UserPlus size={11} />, color: 'var(--ui-accent-text)', label: 'User created' },
+  'session.revoked':    { icon: <LogOut size={11} />,   color: 'var(--ui-warning-text)', label: 'Session revoked' },
+  'mfa.success':        { icon: <Shield size={11} />,   color: 'var(--ui-success-text)', label: 'MFA success' },
+  'mfa.failed':         { icon: <Shield size={11} />,   color: 'var(--ui-danger-text)', label: 'MFA failed' },
+  'password.reset':     { icon: <CheckCircle size={11} />, color: 'var(--ui-info-text)', label: 'Password reset' },
 }
 
 function eventMeta(action?: string) {
-  if (!action) return { icon: <Circle size={11} />, color: '#6b7280', label: 'Event' }
-  return EVENT_META[action] ?? { icon: <Circle size={11} />, color: '#6b7280', label: action }
+  if (!action) return { icon: <Circle size={11} />, color: 'var(--ui-muted)', label: 'Event' }
+  return EVENT_META[action] ?? { icon: <Circle size={11} />, color: 'var(--ui-muted)', label: action }
 }
 
 // ── Build WebSocket URL ───────────────────────────────────────────────────────
@@ -136,11 +138,11 @@ func main() {
 // ── Status badge ──────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG: Record<ConnectionStatus, { label: string; color: string; pulse: boolean }> = {
-  idle:         { label: 'Idle',         color: '#6b7280', pulse: false },
-  connecting:   { label: 'Connecting…',  color: '#f59e0b', pulse: true  },
-  connected:    { label: 'Live',         color: '#22c55e', pulse: true  },
-  disconnected: { label: 'Disconnected', color: '#f59e0b', pulse: false },
-  error:        { label: 'Error',        color: '#ef4444', pulse: false },
+  idle:         { label: 'Idle',         color: 'var(--ui-muted)', pulse: false },
+  connecting:   { label: 'Connecting…',  color: 'var(--ui-warning-text)', pulse: true  },
+  connected:    { label: 'Live',         color: 'var(--ui-success-text)', pulse: true  },
+  disconnected: { label: 'Disconnected', color: 'var(--ui-warning-text)', pulse: false },
+  error:        { label: 'Error',        color: 'var(--ui-danger-text)', pulse: false },
 }
 
 function StatusBadge({ status }: { status: ConnectionStatus }) {
@@ -163,7 +165,7 @@ function EventRow({ evt, onExpand }: { evt: StreamEvent; onExpand: (e: StreamEve
   const ts = evt.time ? new Date(evt.time).toLocaleTimeString('en-GB', { hour12: false }) : ''
 
   return (
-    <button onClick={() => onExpand(evt)}
+    <Button variant="secondary" onClick={() => onExpand(evt)}
       className="w-full flex items-center gap-3 px-3 py-2 text-left rounded-lg hover:bg-white/5 transition-colors text-xs"
       style={{ borderBottom: '1px solid var(--clavex-border)' }}>
 
@@ -190,7 +192,7 @@ function EventRow({ evt, onExpand }: { evt: StreamEvent; onExpand: (e: StreamEve
       <span className="flex-shrink-0 font-mono tabular-nums" style={{ color: 'var(--clavex-muted)' }}>
         {ts}
       </span>
-    </button>
+    </Button>
   )
 }
 
@@ -207,6 +209,7 @@ export default function StreamDev() {
   const [paused,    setPaused]    = useState(false)
   const wsRef    = useRef<WebSocket | null>(null)
   const listRef  = useRef<HTMLDivElement>(null)
+  const connectedUrl = useRef('')
 
   // Live connection: cookie-authenticated, no token in the URL.
   const wsUrl = slug ? buildWsUrl(slug, filter) : ''
@@ -225,10 +228,12 @@ export default function StreamDev() {
     setStatus('connecting')
     const ws = new WebSocket(wsUrl)
     wsRef.current = ws
+    connectedUrl.current = wsUrl
 
-    ws.onopen = () => setStatus('connected')
+    ws.onopen = () => { if (wsRef.current === ws) setStatus('connected') }
 
     ws.onmessage = (e) => {
+      if (wsRef.current !== ws) return
       try {
         const raw = JSON.parse(e.data as string)
         if (raw.type === 'heartbeat') return
@@ -237,9 +242,10 @@ export default function StreamDev() {
       } catch { /* ignore parse errors */ }
     }
 
-    ws.onerror = () => setStatus('error')
+    ws.onerror = () => { if (wsRef.current === ws) setStatus('error') }
 
     ws.onclose = (e) => {
+      if (wsRef.current !== ws) return
       setStatus(e.code === 1000 ? 'disconnected' : 'error')
       wsRef.current = null
     }
@@ -253,14 +259,18 @@ export default function StreamDev() {
 
   // Reconnect when filter changes while connected
   useEffect(() => {
-    if (status === 'connected') {
+    if (status === 'connected' && connectedUrl.current !== wsUrl) {
       disconnect()
-      setTimeout(connect, 100)
+      connect()
     }
-  }, [filter])
+  }, [connect, disconnect, status, wsUrl])
 
   // Cleanup on unmount
-  useEffect(() => () => { wsRef.current?.close() }, [])
+  useEffect(() => () => {
+    const ws = wsRef.current
+    wsRef.current = null
+    ws?.close()
+  }, [])
 
   const exportNDJSON = () => {
     const blob = new Blob(events.map(e => JSON.stringify(e) + '\n'), { type: 'application/x-ndjson' })
@@ -280,7 +290,7 @@ export default function StreamDev() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="flex items-center justify-center w-10 h-10 rounded-lg"
-            style={{ background: 'rgba(93,202,165,0.12)' }}>
+            style={{ background: "var(--ui-surface-muted)" }}>
             <Zap size={20} style={{ color: 'var(--clavex-accent)' }} />
           </div>
           <div>
@@ -299,63 +309,63 @@ export default function StreamDev() {
       <div className="flex items-center gap-2 flex-wrap">
         {status !== 'connected'
           ? (
-            <button onClick={connect}
+            <Button variant="primary" onClick={connect}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium"
-              style={{ background: 'var(--clavex-accent)', color: '#0d1f1a', cursor: 'pointer' }}>
+              style={{ background: 'var(--clavex-accent)', color: "var(--ui-nav)", cursor: 'pointer' }}>
               <Wifi size={14} /> Connect
-            </button>
+            </Button>
           ) : (
-            <button onClick={disconnect}
+            <Button variant="secondary" onClick={disconnect}
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium"
-              style={{ background: 'rgba(239,68,68,0.12)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)', cursor: 'pointer' }}>
+              style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)", border: "1px solid var(--ui-danger-text)", cursor: 'pointer' }}>
               <WifiOff size={14} /> Disconnect
-            </button>
+            </Button>
           )
         }
 
         {/* Filter */}
         <div className="relative flex items-center">
           <Filter size={12} className="absolute left-2.5" style={{ color: 'var(--clavex-muted)' }} />
-          <select value={filter} onChange={e => setFilter(e.target.value)}
+          <Select aria-label="Event type filter" value={filter} onChange={e => setFilter(e.target.value)}
             className="pl-7 pr-7 py-2 text-xs rounded-lg appearance-none"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-ink)', cursor: 'pointer' }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-ink)', cursor: 'pointer' }}>
             {FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-          </select>
+          </Select>
           <ChevronDown size={12} className="absolute right-2.5 pointer-events-none" style={{ color: 'var(--clavex-muted)' }} />
         </div>
 
         {/* Pause / resume */}
-        <button onClick={() => setPaused(p => !p)}
+        <Button variant="secondary" onClick={() => setPaused(p => !p)}
           className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs"
-          style={{ background: paused ? 'rgba(245,158,11,0.1)' : 'var(--clavex-surface)', border: `1px solid ${paused ? 'rgba(245,158,11,0.4)' : 'var(--clavex-border)'}`, color: paused ? '#f59e0b' : 'var(--clavex-muted)', cursor: 'pointer' }}>
+          style={{ background: paused ? "var(--ui-warning-text)" : 'var(--clavex-surface)', border: `1px solid ${paused ? "var(--ui-warning-text)" : 'var(--clavex-border)'}`, color: paused ? "var(--ui-warning-text)" : 'var(--clavex-muted)', cursor: 'pointer' }}>
           <Clock size={12} /> {paused ? 'Resume scroll' : 'Pause scroll'}
-        </button>
+        </Button>
 
         <div className="ml-auto flex items-center gap-2">
           <span className="text-xs" style={{ color: 'var(--clavex-muted)' }}>{events.length} event{events.length !== 1 ? 's' : ''}</span>
-          <button onClick={exportNDJSON} disabled={events.length === 0}
+          <Button variant="secondary" onClick={exportNDJSON} disabled={events.length === 0}
             title="Export as NDJSON"
             className="flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: events.length ? 'pointer' : 'not-allowed', opacity: events.length ? 1 : 0.5 }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: events.length ? 'pointer' : 'not-allowed', opacity: events.length ? 1 : 0.5 }}>
             <Download size={12} /> Export
-          </button>
-          <button onClick={() => setEvents([])}
+          </Button>
+          <Button variant="secondary" onClick={() => setEvents([])}
             title="Clear events"
             className="flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
             <Trash2 size={12} /> Clear
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Event feed */}
-      <div className="rounded-xl overflow-hidden"
+      <Card className="rounded-xl overflow-hidden"
         style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
 
         {/* Feed header */}
         <div className="flex items-center gap-2 px-3 py-2.5 border-b"
-          style={{ borderColor: 'var(--clavex-border)', background: 'var(--clavex-surface)' }}>
-          <Circle size={8} className="animate-pulse" style={{ color: status === 'connected' ? '#22c55e' : '#6b7280' }} />
+          style={{ borderColor: 'var(--clavex-border)', background: 'var(--ui-surface)' }}>
+          <Circle size={8} className="animate-pulse" style={{ color: status === 'connected' ? "var(--ui-success-text)" : "var(--ui-muted)" }} />
           <span className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>Live feed</span>
           <span className="ml-auto text-xs" style={{ color: 'var(--clavex-muted)' }}>latest 500 events in memory</span>
         </div>
@@ -377,67 +387,67 @@ export default function StreamDev() {
             ))
           )}
         </div>
-      </div>
+      </Card>
 
       {/* Expanded event detail */}
       {expanded && (
-        <div className="rounded-xl overflow-hidden"
+        <Card className="rounded-xl overflow-hidden"
           style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
           <div className="flex items-center justify-between px-3 py-2.5 border-b"
-            style={{ borderColor: 'var(--clavex-border)', background: 'var(--clavex-surface)' }}>
+            style={{ borderColor: 'var(--clavex-border)', background: 'var(--ui-surface)' }}>
             <span className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>Event detail — {expanded.id}</span>
             <div className="flex gap-2">
-              <button onClick={() => { navigator.clipboard.writeText(JSON.stringify(expanded, null, 2)); toast.success('Copied') }}
+              <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(JSON.stringify(expanded, null, 2)); toast.success('Copied') }}
                 className="flex items-center gap-1 text-xs px-2 py-1 rounded"
-                style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+                style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
                 <Copy size={11} /> Copy
-              </button>
-              <button onClick={() => setExpanded(null)}
+              </Button>
+              <Button aria-label="Remove item" variant="secondary" onClick={() => setExpanded(null)}
                 className="flex items-center text-xs px-2 py-1 rounded"
-                style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+                style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
                 <X size={11} />
-              </button>
+              </Button>
             </div>
           </div>
           <pre className="p-4 text-xs overflow-auto" style={{ color: 'var(--clavex-ink)', maxHeight: '200px', fontFamily: 'monospace' }}>
             {JSON.stringify(expanded, null, 2)}
           </pre>
-        </div>
+        </Card>
       )}
 
       {/* SDK Snippets */}
-      <div className="rounded-xl overflow-hidden"
+      <Card className="rounded-xl overflow-hidden"
         style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
         <div className="flex items-center justify-between px-3 py-2.5 border-b"
-          style={{ borderColor: 'var(--clavex-border)', background: 'var(--clavex-surface)' }}>
+          style={{ borderColor: 'var(--clavex-border)', background: 'var(--ui-surface)' }}>
           <div className="flex items-center gap-2">
             <Code2 size={14} style={{ color: 'var(--clavex-accent)' }} />
             <span className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>Connect from your code</span>
           </div>
-          <div className="flex gap-1">
+          <TabBar className="flex gap-1">
             {(['JavaScript', 'Python', 'Go'] as const).map(lang => (
-              <button key={lang} onClick={() => setActiveTab(lang)}
+              <Button role="tab" aria-selected={activeTab === lang} tabIndex={activeTab === lang ? 0 : -1} variant="unstyled" key={lang} onClick={() => setActiveTab(lang)}
                 className="text-xs px-2.5 py-1 rounded"
                 style={{
-                  background: activeTab === lang ? 'rgba(93,202,165,0.15)' : 'transparent',
-                  border: `1px solid ${activeTab === lang ? 'rgba(93,202,165,0.4)' : 'transparent'}`,
+                  background: activeTab === lang ? "var(--ui-muted)" : 'transparent',
+                  border: `1px solid ${activeTab === lang ? "var(--ui-muted)" : 'transparent'}`,
                   color: activeTab === lang ? 'var(--clavex-accent)' : 'var(--clavex-muted)',
                   cursor: 'pointer',
                 }}>
                 {lang}
-              </button>
+              </Button>
             ))}
-          </div>
-          <button onClick={() => { navigator.clipboard.writeText(snippets[activeTab]); toast.success('Copied') }}
+          </TabBar>
+          <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(snippets[activeTab]); toast.success('Copied') }}
             className="flex items-center gap-1 text-xs px-2.5 py-1 rounded"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
             <Copy size={11} /> Copy
-          </button>
+          </Button>
         </div>
         <pre className="p-4 text-xs overflow-x-auto" style={{ color: 'var(--clavex-ink)', fontFamily: 'monospace', lineHeight: '1.6' }}>
           {snippets[activeTab]}
         </pre>
-      </div>
+      </Card>
 
       {/* Info footer */}
       <div className="grid grid-cols-3 gap-3 text-xs" style={{ color: 'var(--clavex-muted)' }}>
@@ -446,13 +456,13 @@ export default function StreamDev() {
           { icon: <Shield size={12} />, title: 'Bearer JWT auth', body: 'Authenticate with your admin JWT via Authorization header or ?token= query param.' },
           { icon: <Filter size={12} />, title: 'Server-side filters', body: 'Use ?action=user.login to receive only the event types you care about.' },
         ].map((c, i) => (
-          <div key={i} className="rounded-lg p-3 space-y-1"
+          <Card key={i} className="rounded-lg p-3 space-y-1"
             style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
             <div className="flex items-center gap-1.5 font-medium" style={{ color: 'var(--clavex-ink)' }}>
               <span style={{ color: 'var(--clavex-accent)' }}>{c.icon}</span> {c.title}
             </div>
             <p className="leading-relaxed">{c.body}</p>
-          </div>
+          </Card>
         ))}
       </div>
     </div>

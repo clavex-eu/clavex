@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Copy, RefreshCw, Settings, KeyRound, GitMerge } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { toArr } from '@/lib/api'
-import { Badge, Button, Modal, Input, PageHeader, EmptyState, Spinner, ManagedBadge } from '@/components/ui'
+import { Badge, Button, Modal, Input, PageHeader, EmptyState, Spinner, ResourceIdentity , Select, Textarea , Card } from '@/components/ui'
 
 interface OIDCClient {
   client_id: string
@@ -110,7 +111,7 @@ function ClientBrandingTab({ orgId, clientId }: { orgId: string; clientId: strin
                 style={{ background: form[key] }}
               />
             )}
-            <input
+            <Input
               type={type}
               className="flex-1 border rounded-lg px-3 py-1.5 text-sm"
               placeholder={placeholder}
@@ -125,7 +126,7 @@ function ClientBrandingTab({ orgId, clientId }: { orgId: string; clientId: strin
           variant="secondary"
           size="sm"
           disabled={!data || remove.isPending}
-          onClick={() => { if (confirm('Reset to org branding defaults?')) remove.mutate() }}
+          onClick={async () => { if ((await confirmAction('Reset to org branding defaults?'))) remove.mutate() }}
         >
           Reset to defaults
         </Button>
@@ -141,22 +142,22 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   return (
     <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', gap: 12 }}>
       <span style={{ fontSize: 13, color: 'var(--clavex-ink)', fontWeight: 500 }}>{label}</span>
-      <button
+      <Button variant="secondary"
         type="button"
         onClick={() => onChange(!checked)}
         style={{
           width: 36, height: 20, borderRadius: 10, flexShrink: 0, border: 'none', cursor: 'pointer',
-          background: checked ? 'var(--clavex-primary)' : 'var(--clavex-border-subtle)',
+          background: checked ? 'var(--ui-action)' : 'var(--clavex-border-subtle)',
           position: 'relative', transition: 'background 150ms ease',
         }}
       >
         <span style={{
           position: 'absolute', top: 3, left: checked ? 19 : 3,
-          width: 14, height: 14, borderRadius: '50%', background: 'white',
+          width: 14, height: 14, borderRadius: '50%', background: "var(--ui-surface)",
           transition: 'left 150ms ease',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.15)',
+          boxShadow: "0 1px 3px var(--ui-text)",
         }} />
-      </button>
+      </Button>
     </label>
   )
 }
@@ -227,7 +228,7 @@ function MappersTab({ orgId, clientId }: { orgId: string; clientId: string }) {
             <div
               key={m.id}
               className="flex items-center justify-between rounded-lg px-3 py-2.5"
-              style={{ background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)' }}
+              style={{ background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)' }}
             >
               <div>
                 <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>{m.name}</p>
@@ -243,9 +244,9 @@ function MappersTab({ orgId, clientId }: { orgId: string; clientId: string }) {
                   {m.add_to_id_token && <Badge variant="blue" className="text-xs">ID</Badge>}
                   {m.add_to_userinfo && <Badge variant="green" className="text-xs">UI</Badge>}
                 </div>
-                <Button
+                <Button aria-label="Remove item"
                   variant="ghost" size="xs"
-                  onClick={() => { if (confirm(`Delete mapper ${m.name}?`)) deleteMapper.mutate(m.id) }}
+                  onClick={async () => { if ((await confirmAction(`Delete mapper ${m.name}?`))) deleteMapper.mutate(m.id) }}
                 >
                   <Trash2 className="h-3.5 w-3.5" style={{ color: 'var(--clavex-danger)' }} />
                 </Button>
@@ -262,14 +263,14 @@ function MappersTab({ orgId, clientId }: { orgId: string; clientId: string }) {
         >
           <Input label="Mapper name" value={mapperForm.name} onChange={(e) => setMapperForm((f) => ({ ...f, name: e.target.value }))} required autoFocus />
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 4 }}>Mapper type</label>
-            <select
+
+            <Select label={<>Mapper type</>}
               className="input-base"
               value={mapperForm.mapper_type}
               onChange={(e) => setMapperForm((f) => ({ ...f, mapper_type: e.target.value }))}
             >
               {Object.entries(MAPPER_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
+            </Select>
           </div>
           <Input
             label="Claim name (in token)"
@@ -293,7 +294,7 @@ function MappersTab({ orgId, clientId }: { orgId: string; clientId: string }) {
               onChange={(e) => setMapperForm((f) => ({ ...f, claim_value: e.target.value }))}
             />
           )}
-          <div style={{ background: 'var(--clavex-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '12px 14px' }}>
+          <div style={{ background: 'var(--ui-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '12px 14px' }}>
             <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--clavex-ink-muted)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: 8 }}>Include in</p>
             <div className="space-y-2">
               {([
@@ -302,11 +303,11 @@ function MappersTab({ orgId, clientId }: { orgId: string; clientId: string }) {
                 ['add_to_userinfo', 'UserInfo endpoint'],
               ] as const).map(([key, label]) => (
                 <label key={key} className="flex items-center gap-2 cursor-pointer text-sm" style={{ color: 'var(--clavex-ink-muted)' }}>
-                  <input
+                  <Input
                     type="checkbox"
                     checked={mapperForm[key]}
                     onChange={(e) => setMapperForm((f) => ({ ...f, [key]: e.target.checked }))}
-                    style={{ accentColor: 'var(--clavex-primary)' }}
+                    style={{ accentColor: 'var(--ui-action)' }}
                   />
                   {label}
                 </label>
@@ -399,20 +400,20 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
       />
 
       {isLoading ? <Spinner /> : clients.length === 0 ? (
-        <div style={{ background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)' }}>
+        <Card style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)' }}>
           <EmptyState icon={KeyRound} title="No clients yet" message="Register an OIDC client to start issuing tokens" />
-        </div>
+        </Card>
       ) : (
-        <div style={{ background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)', overflow: 'hidden' }}>
+        <Card style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)', overflow: 'hidden' }}>
           {/* Table header */}
           <div style={{
             display: 'grid', gridTemplateColumns: '1fr 80px 80px 80px 100px',
             padding: '10px 20px',
             borderBottom: '0.5px solid var(--clavex-surface)',
-            background: 'var(--clavex-surface)',
+            background: 'var(--ui-surface)',
           }}>
             {['Client', 'Type', 'MFA', 'Keycloak', ''].map((h) => (
-              <span key={h} style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase' }}>{h}</span>
+              <span key={h} style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase' }}>{h}</span>
             ))}
           </div>
 
@@ -438,13 +439,9 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
                 }}>
                   <KeyRound style={{ width: 14, height: 14, color: 'var(--clavex-700)' }} />
                 </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 13, lineHeight: 1.2 }}>{c.name}</p>
-                    <ManagedBadge managedBy={c.managed_by} managedRef={c.managed_ref} />
-                  </div>
-                  <p style={{ fontSize: 10, color: 'var(--clavex-neutral)', fontFamily: 'monospace', marginTop: 1 }} className="truncate">{c.client_id}</p>
-                </div>
+                <ResourceIdentity name={c.name} managedBy={c.managed_by} managedRef={c.managed_ref}>
+                  <span className="min-w-0 break-all font-mono text-xs">{c.client_id}</span>
+                </ResourceIdentity>
               </div>
 
               {/* Type col */}
@@ -469,16 +466,16 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
                 </Button>
                 {!isPublic(c) && (
                   <Button variant="ghost" size="xs" onClick={() => rotateSecret.mutate(c.client_id)} title="Rotate secret">
-                    <RefreshCw style={{ width: 14, height: 14, color: 'var(--clavex-neutral)' }} />
+                    <RefreshCw style={{ width: 14, height: 14, color: 'var(--ui-muted)' }} />
                   </Button>
                 )}
-                <Button variant="ghost" size="xs" onClick={() => { if (confirm(`Delete client ${c.name}?`)) deleteClient.mutate(c.client_id) }}>
+                <Button aria-label="Remove item" variant="ghost" size="xs" onClick={async () => { if ((await confirmAction(`Delete client ${c.name}?`))) deleteClient.mutate(c.client_id) }}>
                   <Trash2 style={{ width: 14, height: 14, color: 'var(--clavex-danger)' }} />
                 </Button>
               </div>
             </div>
           ))}
-        </div>
+        </Card>
       )}
 
       {/* Create client modal */}
@@ -511,12 +508,12 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
                 { value: false, label: 'Confidential (server / M2M)' },
               ].map(({ value, label }) => (
                 <label key={String(value)} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: 'var(--clavex-ink-muted)' }}>
-                  <input
+                  <Input
                     type="radio"
                     name="client_type"
                     checked={form.is_public === value}
                     onChange={() => setForm((f) => ({ ...f, is_public: value }))}
-                    style={{ accentColor: 'var(--clavex-primary)' }}
+                    style={{ accentColor: 'var(--ui-action)' }}
                   />
                   {label}
                 </label>
@@ -524,10 +521,8 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
             </div>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 4 }}>
-              Redirect URIs <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(one per line)</span>
-            </label>
-            <textarea
+
+            <Textarea label={<>Redirect URIs <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(one per line)</span></>}
               value={form.redirect_uris}
               onChange={(e) => setForm((f) => ({ ...f, redirect_uris: e.target.value }))}
               rows={3}
@@ -548,7 +543,7 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
         {/* Tabs */}
         <div style={{ display: 'flex', gap: 2, marginBottom: 16, borderBottom: '0.5px solid var(--clavex-border)', paddingBottom: 0 }}>
           {(['policies', 'uris', 'mappers', 'branding'] as const).map((tab) => (
-            <button
+            <Button variant="unstyled"
               key={tab}
               type="button"
               onClick={() => setEditTab(tab)}
@@ -556,16 +551,16 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
                 padding: '6px 14px',
                 fontSize: 13,
                 fontWeight: editTab === tab ? 600 : 400,
-                color: editTab === tab ? 'var(--clavex-primary)' : 'var(--clavex-ink-muted)',
+                color: editTab === tab ? 'var(--ui-action)' : 'var(--clavex-ink-muted)',
                 background: 'none',
                 border: 'none',
-                borderBottom: editTab === tab ? '2px solid var(--clavex-primary)' : '2px solid transparent',
+                borderBottom: editTab === tab ? '2px solid var(--ui-action)' : '2px solid transparent',
                 cursor: 'pointer',
                 marginBottom: -1,
               }}
             >
               {tab === 'mappers' ? 'Protocol Mappers' : tab === 'branding' ? 'Branding' : tab === 'uris' ? 'Redirect URIs' : 'Policies'}
-            </button>
+            </Button>
           ))}
         </div>
 
@@ -577,8 +572,8 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
             }}
             className="space-y-5"
           >
-            <div style={{ background: 'var(--clavex-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '14px 16px' }}>
-              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase', marginBottom: 12 }}>Authentication policies</p>
+            <div style={{ background: 'var(--ui-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '14px 16px' }}>
+              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase', marginBottom: 12 }}>Authentication policies</p>
               <div className="space-y-3">
                 <Toggle
                   checked={editForm.mfa_required}
@@ -593,8 +588,8 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
               </div>
             </div>
 
-            <div style={{ background: 'var(--clavex-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '14px 16px' }}>
-              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase', marginBottom: 4 }}>National eID login providers</p>
+            <div style={{ background: 'var(--ui-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '14px 16px' }}>
+              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase', marginBottom: 4 }}>National eID login providers</p>
               <p style={{ fontSize: 12, color: 'var(--clavex-ink-subtle)', marginBottom: 12 }}>
                 Select which national identity providers appear on the login page for this client.
                 Leave all unchecked to show every active provider (default).
@@ -616,7 +611,7 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
                   return (
                     <label key={value} className="flex items-center gap-2 cursor-pointer select-none"
                       style={{ fontSize: 13, color: 'var(--clavex-ink)' }}>
-                      <input type="checkbox" checked={checked}
+                      <Input type="checkbox" checked={checked}
                         onChange={(e) => setEditForm((f) => ({
                           ...f,
                           enabled_login_providers: e.target.checked
@@ -630,10 +625,10 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
               </div>
             </div>
 
-            <div style={{ background: 'var(--clavex-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '14px 16px' }}>
-              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase', marginBottom: 4 }}>Keycloak compatibility</p>
+            <div style={{ background: 'var(--ui-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '14px 16px' }}>
+              <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase', marginBottom: 4 }}>Keycloak compatibility</p>
               <p style={{ fontSize: 12, color: 'var(--clavex-ink-subtle)', marginBottom: 12 }}>
-                Adds <code style={{ background: '#F0FAF6', padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>realm_access</code> and <code style={{ background: '#F0FAF6', padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>resource_access</code> claims to access tokens. Enable for apps built against Keycloak.
+                Adds <code style={{ background: "var(--ui-canvas)", padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>realm_access</code> and <code style={{ background: "var(--ui-canvas)", padding: '1px 5px', borderRadius: 4, fontSize: 11 }}>resource_access</code> claims to access tokens. Enable for apps built against Keycloak.
               </p>
               <Toggle
                 checked={editForm.keycloak_compat}
@@ -664,10 +659,8 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
             className="space-y-4"
           >
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 4 }}>
-                Redirect URIs <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(one per line)</span>
-              </label>
-              <textarea
+
+              <Textarea label={<>Redirect URIs <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(one per line)</span></>}
                 value={uriForm.redirect_uris}
                 onChange={(e) => setUriForm((f) => ({ ...f, redirect_uris: e.target.value }))}
                 rows={5}
@@ -677,10 +670,8 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 4 }}>
-                Post-logout redirect URIs <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(one per line)</span>
-              </label>
-              <textarea
+
+              <Textarea label={<>Post-logout redirect URIs <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(one per line)</span></>}
                 value={uriForm.post_logout_redirect_uris}
                 onChange={(e) => setUriForm((f) => ({ ...f, post_logout_redirect_uris: e.target.value }))}
                 rows={3}
@@ -710,18 +701,18 @@ export default function ClientsPage({ orgId, breadcrumb }: Props) {
         onClose={() => { setNewSecret(null); setShowCreate(false); resetForm(); qc.invalidateQueries({ queryKey: ['clients', orgId] }) }}
       >
         <div className="space-y-4">
-          <div style={{ background: '#FAEEDA', border: '0.5px solid #BA7517', borderRadius: 'var(--clavex-radius-md)', padding: '10px 14px', fontSize: 13, color: '#854F0B' }}>
+          <div style={{ background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)", borderRadius: 'var(--clavex-radius-md)', padding: '10px 14px', fontSize: 13, color: "var(--ui-warning-text)" }}>
             This secret will <strong>not</strong> be shown again. Copy it now.
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '1px' }}>Client ID</label>
-            <code style={{ display: 'block', background: 'var(--clavex-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '10px 12px', fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>{newSecret?.clientId}</code>
+            <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--ui-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '1px' }}>Client ID</label>
+            <code style={{ display: 'block', background: 'var(--ui-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '10px 12px', fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>{newSecret?.clientId}</code>
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '1px' }}>Client Secret</label>
+            <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--ui-muted)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '1px' }}>Client Secret</label>
             <div className="flex items-center gap-2">
-              <code style={{ flex: 1, display: 'block', background: 'var(--clavex-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '10px 12px', fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>{newSecret?.secret}</code>
-              <Button variant="secondary" size="sm" onClick={() => { navigator.clipboard.writeText(newSecret?.secret ?? ''); toast.success('Copied!') }}>
+              <code style={{ flex: 1, display: 'block', background: 'var(--ui-surface)', borderRadius: 'var(--clavex-radius-md)', padding: '10px 12px', fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>{newSecret?.secret}</code>
+              <Button aria-label="Copy value" variant="secondary" size="sm" onClick={() => { navigator.clipboard.writeText(newSecret?.secret ?? ''); toast.success('Copied!') }}>
                 <Copy className="h-3.5 w-3.5" />
               </Button>
             </div>

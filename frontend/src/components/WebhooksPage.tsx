@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api, { toArr } from '@/lib/api'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, Pencil, Webhook, Copy, Check, History, RefreshCw, X } from 'lucide-react'
-import { ManagedBadge } from '@/components/ui'
+import { ResourceIdentity , Button, Input , DialogSurface } from '@/components/ui'
 
 interface WebhookEntry {
   id: string
@@ -43,9 +44,9 @@ function CopyButton({ text }: { text: string }) {
     setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <button onClick={copy} className="ml-2 text-gray-400 hover:text-gray-700">
+    <Button aria-label="Copy value" variant="secondary" onClick={copy} className="ml-2 text-gray-400 hover:text-gray-700">
       {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-    </button>
+    </Button>
   )
 }
 
@@ -101,7 +102,7 @@ function DeliveryDrawer({ orgId, webhook, onClose }: DeliveryDrawerProps) {
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex">
+    <DialogSurface open title={<>Delivery history</>} onClose={onClose} size="2xl" placement="right">
       {/* Backdrop */}
       <div className="flex-1 bg-black/40" onClick={onClose} />
 
@@ -114,16 +115,16 @@ function DeliveryDrawer({ orgId, webhook, onClose }: DeliveryDrawerProps) {
             <p className="text-xs text-gray-500 truncate mt-0.5">{webhook.url}</p>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button
+            <Button variant="secondary"
               onClick={() => refetch()}
               className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
               title="Refresh"
             >
               <RefreshCw className="h-4 w-4" />
-            </button>
-            <button onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100">
+            </Button>
+            <Button aria-label="Remove item" variant="secondary" onClick={onClose} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100">
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -137,7 +138,7 @@ function DeliveryDrawer({ orgId, webhook, onClose }: DeliveryDrawerProps) {
               <p className="text-xs text-gray-400 p-4">Nessuna consegna ancora.</p>
             ) : (
               deliveries.map(d => (
-                <button
+                <Button variant="unstyled"
                   key={d.id}
                   onClick={() => setSelected(d)}
                   className={`w-full text-left px-4 py-3 border-b text-xs hover:bg-gray-50 transition-colors ${selected?.id === d.id ? 'bg-indigo-50 border-l-2 border-l-indigo-500' : ''}`}
@@ -151,7 +152,7 @@ function DeliveryDrawer({ orgId, webhook, onClose }: DeliveryDrawerProps) {
                   {d.attempt > 1 && (
                     <p className="text-amber-600 mt-0.5">attempt {d.attempt}</p>
                   )}
-                </button>
+                </Button>
               ))
             )}
           </div>
@@ -174,16 +175,16 @@ function DeliveryDrawer({ orgId, webhook, onClose }: DeliveryDrawerProps) {
                     <span className="text-xs text-gray-500">{selected.duration_ms} ms</span>
                   )}
                   <div className="flex-1" />
-                  <button
+                  <Button variant="secondary"
                     onClick={() => retry.mutate(selected.id)}
                     disabled={retry.isPending}
                     className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg font-medium text-white disabled:opacity-50"
-                    style={{ background: 'var(--clavex-primary)' }}
+                    style={{ background: 'var(--ui-action)' }}
                     title="Resend this delivery"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     {retry.isPending ? 'Queuing…' : 'Retry'}
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Error */}
@@ -214,7 +215,7 @@ function DeliveryDrawer({ orgId, webhook, onClose }: DeliveryDrawerProps) {
           </div>
         </div>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -278,13 +279,13 @@ export default function WebhooksPage({ orgId }: Props) {
             Ricevi notifiche HTTP firmati con HMAC-SHA256 per eventi utente.
           </p>
         </div>
-        <button
+        <Button variant="primary"
           onClick={() => setShowCreate(true)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-white"
-          style={{ background: 'var(--clavex-primary)' }}
+          style={{ background: 'var(--ui-action)' }}
         >
           <Plus className="h-4 w-4" /> Nuovo webhook
-        </button>
+        </Button>
       </div>
 
       {/* Secret reveal banner */}
@@ -298,12 +299,12 @@ export default function WebhooksPage({ orgId }: Props) {
           <p className="text-xs text-amber-700 mt-2">
             Usa questo secret per verificare l'header <code>X-Clavex-Signature</code> dei payload in arrivo.
           </p>
-          <button
+          <Button variant="secondary"
             onClick={() => setNewSecret(null)}
             className="mt-3 text-xs text-amber-700 underline"
           >
             Ho salvato il secret
-          </button>
+          </Button>
         </div>
       )}
 
@@ -320,10 +321,7 @@ export default function WebhooksPage({ orgId }: Props) {
           {webhooks.map(wh => (
             <div key={wh.id} className="flex items-center gap-4 bg-white rounded-xl border border-gray-200 px-5 py-4">
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="text-sm font-medium text-gray-900 truncate">{wh.url}</p>
-                  <ManagedBadge managedBy={wh.managed_by} managedRef={wh.managed_ref} />
-                </div>
+                <ResourceIdentity name={wh.url} managedBy={wh.managed_by} managedRef={wh.managed_ref} />
                 <div className="flex flex-wrap gap-1.5 mt-1.5">
                   {wh.events.map(ev => (
                     <span key={ev} className="text-xs rounded-full px-2 py-0.5 bg-indigo-50 text-indigo-700 font-mono">{ev}</span>
@@ -334,25 +332,25 @@ export default function WebhooksPage({ orgId }: Props) {
                 {wh.is_active ? 'Attivo' : 'Disattivo'}
               </span>
               <div className="flex gap-2">
-                <button
+                <Button variant="secondary"
                   onClick={() => setDeliveriesFor(wh)}
                   className="text-gray-400 hover:text-indigo-600"
                   title="Delivery history"
                 >
                   <History className="h-4 w-4" />
-                </button>
-                <button
+                </Button>
+                <Button variant="secondary"
                   onClick={() => { setEditItem(wh); setEditForm({ url: wh.url, events: wh.events, is_active: wh.is_active }) }}
                   className="text-gray-400 hover:text-gray-700"
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => { if (confirm('Eliminare questo webhook?')) remove.mutate(wh.id) }}
+                </Button>
+                <Button aria-label="Remove item" variant="danger"
+                  onClick={async () => { if ((await confirmAction('Eliminare questo webhook?'))) remove.mutate(wh.id) }}
                   className="text-gray-400 hover:text-red-500"
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -370,11 +368,11 @@ export default function WebhooksPage({ orgId }: Props) {
 
       {/* Create modal */}
       {showCreate && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+        <DialogSurface open title={<>Nuovo webhook</>} onClose={() => setShowCreate(false)} size="md">
           <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
             <h2 className="text-base font-semibold mb-4">Nuovo webhook</h2>
-            <label className="block text-xs font-medium text-gray-600 mb-1">URL endpoint</label>
-            <input
+
+            <Input label={<>URL endpoint</>}
               className="w-full border rounded-lg px-3 py-2 text-sm mb-4"
               placeholder="https://example.com/webhooks/clavex"
               value={form.url}
@@ -384,7 +382,7 @@ export default function WebhooksPage({ orgId }: Props) {
             <div className="space-y-2 mb-5">
               {ALL_EVENTS.map(ev => (
                 <label key={ev} className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input
+                  <Input
                     type="checkbox"
                     checked={form.events.includes(ev)}
                     onChange={() => setForm(f => ({ ...f, events: toggleEvent(f.events, ev) }))}
@@ -394,27 +392,27 @@ export default function WebhooksPage({ orgId }: Props) {
               ))}
             </div>
             <div className="flex gap-3 justify-end">
-              <button onClick={() => setShowCreate(false)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Annulla</button>
-              <button
+              <Button variant="primary" onClick={() => setShowCreate(false)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Annulla</Button>
+              <Button variant="primary"
                 disabled={!form.url || form.events.length === 0 || create.isPending}
                 onClick={() => create.mutate(form)}
                 className="px-4 py-1.5 rounded-lg text-sm text-white disabled:opacity-50"
-                style={{ background: 'var(--clavex-primary)' }}
+                style={{ background: 'var(--ui-action)' }}
               >
                 {create.isPending ? 'Creando…' : 'Crea'}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
+        </DialogSurface>
       )}
 
       {/* Edit modal */}
       {editItem && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+        <DialogSurface open title={<>Modifica webhook</>} onClose={() => setEditItem(null)} size="md">
           <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl">
             <h2 className="text-base font-semibold mb-4">Modifica webhook</h2>
-            <label className="block text-xs font-medium text-gray-600 mb-1">URL endpoint</label>
-            <input
+
+            <Input label={<>URL endpoint</>}
               className="w-full border rounded-lg px-3 py-2 text-sm mb-4"
               value={editForm.url}
               onChange={e => setEditForm(f => ({ ...f, url: e.target.value }))}
@@ -423,7 +421,7 @@ export default function WebhooksPage({ orgId }: Props) {
             <div className="space-y-2 mb-4">
               {ALL_EVENTS.map(ev => (
                 <label key={ev} className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input
+                  <Input
                     type="checkbox"
                     checked={editForm.events.includes(ev)}
                     onChange={() => setEditForm(f => ({ ...f, events: toggleEvent(f.events, ev) }))}
@@ -433,7 +431,7 @@ export default function WebhooksPage({ orgId }: Props) {
               ))}
             </div>
             <label className="flex items-center gap-2 text-sm cursor-pointer mb-5">
-              <input
+              <Input
                 type="checkbox"
                 checked={editForm.is_active}
                 onChange={e => setEditForm(f => ({ ...f, is_active: e.target.checked }))}
@@ -441,18 +439,18 @@ export default function WebhooksPage({ orgId }: Props) {
               Attivo
             </label>
             <div className="flex gap-3 justify-end">
-              <button onClick={() => setEditItem(null)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Annulla</button>
-              <button
+              <Button variant="secondary" onClick={() => setEditItem(null)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Annulla</Button>
+              <Button variant="secondary"
                 disabled={!editForm.url || editForm.events.length === 0 || update.isPending}
                 onClick={() => update.mutate({ id: editItem.id, body: editForm })}
                 className="px-4 py-1.5 rounded-lg text-sm text-white disabled:opacity-50"
-                style={{ background: 'var(--clavex-primary)' }}
+                style={{ background: 'var(--ui-action)' }}
               >
                 {update.isPending ? 'Salvando…' : 'Salva'}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
+        </DialogSurface>
       )}
     </div>
   )

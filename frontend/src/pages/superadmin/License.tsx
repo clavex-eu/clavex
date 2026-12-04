@@ -33,21 +33,21 @@ function CopyText({ value }: { value: string }) {
     setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <div style={{
+    <Card style={{
       display: 'flex', alignItems: 'center', gap: 8,
-      background: 'white', border: '0.5px solid var(--clavex-border)',
+      background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
       borderRadius: 'var(--clavex-radius-md)', padding: '8px 12px',
     }}>
       <span style={{ flex: 1, fontFamily: 'monospace', fontSize: 13, color: 'var(--clavex-ink)', wordBreak: 'break-all' }}>
         {value}
       </span>
-      <button onClick={copy} title="Copy" style={{
+      <Button variant="unstyled" onClick={copy} title="Copy" style={{
         background: 'none', border: 'none', cursor: 'pointer',
-        color: copied ? '#0F6E56' : 'var(--clavex-neutral)', padding: 4, flexShrink: 0,
+        color: copied ? "var(--ui-success-text)" : 'var(--ui-muted)', padding: 4, flexShrink: 0,
       }}>
         {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-      </button>
-    </div>
+      </Button>
+    </Card>
   )
 }
 
@@ -117,30 +117,30 @@ export default function LicensePage() {
       {lic?.auth_blocked && (
         <div style={{
           display: 'flex', alignItems: 'flex-start', gap: 12,
-          background: '#FCEBEB', border: '0.5px solid #E9B5B5',
+          background: "var(--ui-danger-surface)", border: "0.5px solid var(--ui-danger-surface)",
           borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px', marginBottom: 12,
         }}>
-          <AlertTriangle style={{ width: 15, height: 15, color: '#A32D2D', marginTop: 1, flexShrink: 0 }} />
+          <AlertTriangle style={{ width: 15, height: 15, color: "var(--ui-danger)", marginTop: 1, flexShrink: 0 }} />
           <div>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#A32D2D' }}>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-danger)" }}>
               Authentication blocked — license grace period expired
             </p>
-            <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>{lic.warning_message}</p>
+            <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>{lic.warning_message}</p>
           </div>
         </div>
       )}
       {lic?.installation_mismatch && (
         <div style={{
           display: 'flex', alignItems: 'flex-start', gap: 12,
-          background: '#FCEBEB', border: '0.5px solid #E9B5B5',
+          background: "var(--ui-danger-surface)", border: "0.5px solid var(--ui-danger-surface)",
           borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px', marginBottom: 12,
         }}>
-          <AlertTriangle style={{ width: 15, height: 15, color: '#A32D2D', marginTop: 1, flexShrink: 0 }} />
+          <AlertTriangle style={{ width: 15, height: 15, color: "var(--ui-danger)", marginTop: 1, flexShrink: 0 }} />
           <div>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#A32D2D' }}>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-danger)" }}>
               License bound to a different installation — reverted to community tier
             </p>
-            <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>
+            <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>
               {lic.warning_message || 'The license is bound to a different installation. Re-issue it for the Installation ID shown below.'}
             </p>
           </div>
@@ -149,30 +149,30 @@ export default function LicensePage() {
       {lic?.exceeds_limit && !lic.auth_blocked && (
         <div style={{
           display: 'flex', alignItems: 'flex-start', gap: 12,
-          background: '#FAEEDA', border: '0.5px solid #E8C97C',
+          background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)",
           borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px', marginBottom: 12,
         }}>
-          <AlertTriangle style={{ width: 15, height: 15, color: '#854F0B', marginTop: 1, flexShrink: 0 }} />
+          <AlertTriangle style={{ width: 15, height: 15, color: "var(--ui-warning-text)", marginTop: 1, flexShrink: 0 }} />
           <div>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#854F0B' }}>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-warning-text)" }}>
               License org limit exceeded — grace period active
             </p>
-            <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>{lic.warning_message}</p>
+            <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>{lic.warning_message}</p>
           </div>
         </div>
       )}
       {lic?.license_expiring_soon && !lic.exceeds_limit && (
         <div style={{
           display: 'flex', alignItems: 'flex-start', gap: 12,
-          background: '#FAEEDA', border: '0.5px solid #E8C97C',
+          background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)",
           borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px', marginBottom: 12,
         }}>
-          <Clock style={{ width: 15, height: 15, color: '#854F0B', marginTop: 1, flexShrink: 0 }} />
+          <Clock style={{ width: 15, height: 15, color: "var(--ui-warning-text)", marginTop: 1, flexShrink: 0 }} />
           <div>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#854F0B' }}>License expiring soon</p>
-            <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-warning-text)" }}>License expiring soon</p>
+            <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>
               Expires {expiresLabel()}.{' '}
-              <a href="mailto:support@clavex.eu" style={{ color: '#854F0B' }}>Contact support</a> to renew.
+              <a href="mailto:support@clavex.eu" style={{ color: "var(--ui-warning-text)" }}>Contact support</a> to renew.
             </p>
           </div>
         </div>
@@ -180,9 +180,9 @@ export default function LicensePage() {
 
       {/* License info card */}
       {lic && (
-        <div style={{
+        <Card style={{
           display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap',
-          background: 'white', border: '0.5px solid var(--clavex-border)',
+          background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
           borderRadius: 'var(--clavex-radius-lg)', padding: '16px 20px', marginBottom: 16,
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -194,7 +194,7 @@ export default function LicensePage() {
               <ShieldCheck style={{ width: 16, height: 16, color: 'var(--clavex-700)' }} />
             </div>
             <div>
-              <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Plan</p>
+              <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Plan</p>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {tierBadge()}
                 {lic.valid
@@ -204,45 +204,45 @@ export default function LicensePage() {
             </div>
           </div>
 
-          <div style={{ width: 1, height: 32, background: 'var(--clavex-surface)', flexShrink: 0 }} />
+          <div style={{ width: 1, height: 32, background: 'var(--ui-surface)', flexShrink: 0 }} />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Building2 style={{ width: 15, height: 15, color: 'var(--clavex-neutral)' }} />
+            <Building2 style={{ width: 15, height: 15, color: 'var(--ui-muted)' }} />
             <div>
-              <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Organizations</p>
-              <p style={{ fontSize: 14, fontWeight: 700, color: lic.exceeds_limit ? '#A32D2D' : 'var(--clavex-ink)' }}>
+              <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Organizations</p>
+              <p style={{ fontSize: 14, fontWeight: 700, color: lic.exceeds_limit ? "var(--ui-danger)" : 'var(--clavex-ink)' }}>
                 {lic.current_org_count} / {lic.org_limit === 9999 ? '∞' : lic.org_limit}
               </p>
             </div>
           </div>
 
-          <div style={{ width: 1, height: 32, background: 'var(--clavex-surface)', flexShrink: 0 }} />
+          <div style={{ width: 1, height: 32, background: 'var(--ui-surface)', flexShrink: 0 }} />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Clock style={{ width: 15, height: 15, color: 'var(--clavex-neutral)' }} />
+            <Clock style={{ width: 15, height: 15, color: 'var(--ui-muted)' }} />
             <div>
-              <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Expires</p>
-              <p style={{ fontSize: 14, fontWeight: 700, color: lic.license_expiring_soon ? '#854F0B' : 'var(--clavex-ink)' }}>
+              <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Expires</p>
+              <p style={{ fontSize: 14, fontWeight: 700, color: lic.license_expiring_soon ? "var(--ui-warning-text)" : 'var(--clavex-ink)' }}>
                 {expiresLabel()}
               </p>
             </div>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Installation ID */}
-      <div style={{
-        background: 'white', border: '0.5px solid var(--clavex-border)',
+      <Card style={{
+        background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
         borderRadius: 'var(--clavex-radius-lg)', padding: '20px', marginBottom: 16,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <Key style={{ width: 15, height: 15, color: 'var(--clavex-neutral)' }} />
+          <Key style={{ width: 15, height: 15, color: 'var(--ui-muted)' }} />
           <p style={{ fontWeight: 600, fontSize: 14, color: 'var(--clavex-ink)' }}>Installation ID</p>
         </div>
-        <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginBottom: 12 }}>
+        <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginBottom: 12 }}>
           Copy this ID and paste it into the{' '}
           <a href="https://clavex.eu/license" target="_blank" rel="noreferrer"
-            style={{ color: 'var(--clavex-primary)', textDecoration: 'none' }}>
+            style={{ color: 'var(--ui-action)', textDecoration: 'underline' }}>
             Clavex license portal
           </a>{' '}
           to bind your license to this installation.
@@ -250,14 +250,14 @@ export default function LicensePage() {
         {installId
           ? <CopyText value={installId} />
           : <div style={{ height: 38, background: 'var(--clavex-50)', borderRadius: 6 }} />}
-      </div>
+      </Card>
 
       {/* Upload section */}
       <Card className="p-5">
         <p style={{ fontWeight: 600, fontSize: 14, color: 'var(--clavex-ink)', marginBottom: 4 }}>
           Activate license
         </p>
-        <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginBottom: 16 }}>
+        <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginBottom: 16 }}>
           Paste the license JWT you received by email. The license is validated and hot-loaded
           instantly — no restart required.
         </p>

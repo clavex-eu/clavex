@@ -1,8 +1,13 @@
+import { AdminPageFrame } from '@/components/ui/AdminPageFrame'
+import { Button, Select } from '@/components/ui'
 import { Outlet, NavLink, useNavigate, useParams, useLocation } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
 import { doLogout } from '@/lib/logout'
-import { Users, Shield, KeyRound, Palette, FileText, LogOut, LayoutDashboard, ArrowLeft, Network, FolderOpen, Activity, Settings2, Globe, Layers, ShieldCheck, ShieldAlert, Award, BadgeCheck, BarChart2, FlaskConical, Webhook, Share2, ScrollText, Radio, Brain, SlidersHorizontal, QrCode, Rocket, ScanLine, Zap, Database, ClipboardCheck, GitBranch, ShieldOff, Sparkles, Bot, Cpu, Share, ArrowRightLeft, MailCheck, Gauge, LayoutTemplate, UserPlus, PieChart, Antenna, Store, RotateCw } from 'lucide-react'
+import { Users, Shield, KeyRound, Palette, FileText, LogOut, LayoutDashboard, ArrowLeft, Network, FolderOpen, Activity, Settings2, Globe, Layers, ShieldCheck, ShieldAlert, Award, BadgeCheck, BarChart2, FlaskConical, Webhook, Share2, ScrollText, Radio, Brain, SlidersHorizontal, QrCode, Rocket, ScanLine, Zap, Database, ClipboardCheck, GitBranch, ShieldOff, Sparkles, Bot, Cpu, Share, ArrowRightLeft, MailCheck, Gauge, LayoutTemplate, UserPlus, PieChart, Antenna, Router, Store, RotateCw, type LucideIcon } from 'lucide-react'
 import { ClavexLogo } from '@/components/logo/ClavexLogo'
+
+type NavItem = { to: string; icon: LucideIcon; label: string; end?: boolean }
+type NavGroup = { label: string; items: NavItem[] }
 
 export default function TenantLayout() {
   const { orgSlug } = useParams<{ orgSlug: string }>()
@@ -11,7 +16,7 @@ export default function TenantLayout() {
   const { pathname } = useLocation()
   const base = `/admin/${orgSlug}`
 
-  const navGroups = [
+  const navGroups: NavGroup[] = [
     {
       label: 'Get Started',
       items: [
@@ -101,6 +106,7 @@ export default function TenantLayout() {
         { to: `${base}/policy-simulate`,       icon: FlaskConical,     label: 'Policy Dry-Run'     },
         { to: `${base}/policy-batch-simulate`, icon: BarChart2,        label: 'Batch Simulate'     },
         { to: `${base}/pam`,                   icon: KeyRound,         label: 'Privileged Access'  },
+        { to: `${base}/device-ca`,             icon: Router,           label: 'Device CA'          },
         { to: `${base}/grants`,                icon: ScrollText,       label: 'Consent Grants'     },
       ],
     },
@@ -131,31 +137,32 @@ export default function TenantLayout() {
         { to: `${base}/stream`,          icon: Zap,            label: 'Clavex Stream'     },
         { to: `${base}/webhooks`,        icon: Webhook,        label: 'Webhooks'          },
         { to: `${base}/sessions`,        icon: Activity,       label: 'Sessions'          },
+        { to: `${base}/custom-domains`,  icon: Globe,          label: 'Custom Domains'    },
       ],
     },
   ]
 
   return (
-    <div className="flex h-screen" style={{ background: 'var(--clavex-surface)' }}>
+    <div className="flex h-screen" style={{ background: 'var(--ui-canvas)' }}>
       <aside
         className="hidden w-56 lg:flex flex-col flex-shrink-0"
-        style={{ background: 'var(--clavex-dark)', borderRight: '0.5px solid rgba(93,202,165,0.15)' }}
+        style={{ background: 'var(--clavex-dark)', borderRight: "0.5px solid var(--ui-nav-muted)" }}
       >
         {/* Logo */}
-        <div className="h-16 flex items-center px-5" style={{ borderBottom: '0.5px solid rgba(93,202,165,0.12)' }}>
+        <div className="h-16 flex items-center px-5" style={{ borderBottom: "0.5px solid var(--ui-nav-muted)" }}>
           <ClavexLogo variant="dark" size={0.55} />
         </div>
 
         {/* Realm indicator */}
-        <div className="px-4 py-3" style={{ borderBottom: '0.5px solid rgba(93,202,165,0.08)' }}>
+        <div className="px-4 py-3" style={{ borderBottom: "0.5px solid var(--ui-nav-muted)" }}>
           <div className="flex items-center gap-2">
             <span
               className="block h-1.5 w-1.5 rounded-full flex-shrink-0"
               style={{ background: 'var(--clavex-primary)' }}
             />
-            <span style={{ fontSize: 12, fontWeight: 600, color: '#C4DFF0' }} className="truncate">{orgSlug}</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: "var(--ui-nav-text)" }} className="truncate">{orgSlug}</span>
           </div>
-          <p style={{ fontSize: 10, color: 'rgba(196, 223, 240, 0.35)', marginTop: 2 }}>Active Space</p>
+          <p style={{ fontSize: 10, color: "var(--ui-nav-muted)", marginTop: 2 }}>Active Space</p>
         </div>
 
         {/* Nav */}
@@ -164,7 +171,7 @@ export default function TenantLayout() {
             <div key={group.label}>
               <p style={{
                 fontSize: 10, fontWeight: 700, letterSpacing: '1.5px',
-                color: 'rgba(196, 223, 240, 0.35)',
+                color: "var(--ui-nav-muted)",
                 padding: '4px 12px',
                 textTransform: 'uppercase',
               }}>{group.label}</p>
@@ -186,16 +193,16 @@ export default function TenantLayout() {
         </nav>
 
         {/* Footer */}
-        <div className="p-4" style={{ borderTop: '0.5px solid rgba(93,202,165,0.12)' }}>
+        <div className="p-4" style={{ borderTop: "0.5px solid var(--ui-nav-muted)" }}>
           {isSuperAdmin && (
-            <button
+            <Button variant="unstyled"
               onClick={() => navigate('/admin/orgs')}
-              style={{ color: 'rgba(196, 223, 240, 0.45)', fontSize: 12 }}
+              style={{ color: "var(--ui-nav-muted)", fontSize: 12 }}
               className="flex items-center gap-2 w-full px-2 py-1.5 rounded-lg hover:text-[#9FE1CB] transition-colors mb-3"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               All Spaces
-            </button>
+            </Button>
           )}
           <div className="flex items-center gap-3">
             <div
@@ -207,38 +214,36 @@ export default function TenantLayout() {
               </span>
             </div>
             <div className="flex-1 min-w-0">
-              <p style={{ fontSize: 12, fontWeight: 500, color: '#C4DFF0' }} className="truncate">{email}</p>
-              <p style={{ fontSize: 10, color: 'rgba(196, 223, 240, 0.4)' }}>Admin</p>
+              <p style={{ fontSize: 12, fontWeight: 500, color: "var(--ui-nav-text)" }} className="truncate">{email}</p>
+              <p style={{ fontSize: 10, color: "var(--ui-nav-muted)" }}>Admin</p>
             </div>
-            <button
+            <Button variant="unstyled"
               onClick={async () => { await doLogout(); navigate('/login') }}
-              style={{ color: 'rgba(196, 223, 240, 0.35)', padding: 4, borderRadius: 6 }}
+              style={{ color: "var(--ui-nav-muted)", padding: 4, borderRadius: 6 }}
               className="hover:text-red-400 transition-colors"
               title="Sign out"
             >
               <LogOut className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         </div>
       </aside>
 
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <header className="lg:hidden p-4" style={{ background: 'var(--clavex-dark)' }}>
+        <header className="ui-dark-navigation lg:hidden p-4" style={{ background: 'var(--clavex-dark)' }}>
           <div className="flex items-center justify-between gap-4 mb-3">
             <ClavexLogo variant="dark" size={0.55} />
-            <button
+            <Button variant="unstyled"
               type="button"
               aria-label="Sign out"
               className="p-2 rounded-lg text-white focus-visible:outline-2 focus-visible:outline-offset-2"
               onClick={async () => { await doLogout(); navigate('/login') }}
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
+            </Button>
           </div>
-          <label htmlFor="tenant-mobile-navigation" className="block text-xs text-white mb-1">
-            Navigate in {orgSlug}
-          </label>
-          <select
+
+          <Select label={<>Navigate in {orgSlug}</>}
             id="tenant-mobile-navigation"
             className="w-full min-w-0 rounded-lg p-2 text-sm bg-white text-slate-900"
             value={navGroups.flatMap(group => group.items).find(item => item.to === pathname || (item.to.endsWith('/euroid') && pathname.startsWith(item.to + '/')))?.to ?? ''}
@@ -251,10 +256,10 @@ export default function TenantLayout() {
                 {group.items.map(item => <option key={item.to} value={item.to}>{item.label}</option>)}
               </optgroup>
             ))}
-          </select>
+          </Select>
         </header>
         <div className="max-w-6xl mx-auto p-4 sm:p-8">
-          <Outlet />
+          <AdminPageFrame><Outlet /></AdminPageFrame>
         </div>
       </main>
     </div>

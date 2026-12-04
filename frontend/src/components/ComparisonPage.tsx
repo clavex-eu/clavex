@@ -1,3 +1,4 @@
+import { Button , TableContainer } from '@/components/ui'
 import { useState, useMemo } from 'react'
 import { Link } from 'react-router'
 
@@ -149,15 +150,15 @@ const PROVIDERS = ['clavex', 'authentik', 'clerk', 'fusionauth', 'okta', 'keyclo
 type Provider = typeof PROVIDERS[number]
 
 const PROVIDER_META: Record<Provider, { label: string; tagline: string; color: string; bg: string; border: string }> = {
-  clavex:    { label: 'Clavex',     tagline: 'This project',         color: '#1D9E75', bg: 'bg-brand-500/8',  border: 'border-brand-500/30' },
-  authentik:  { label: 'Authentik',  tagline: 'Python / self-hosted', color: '#fd4b2d', bg: 'bg-red-500/5',    border: 'border-red-500/20' },
-  clerk:      { label: 'Clerk',      tagline: 'Cloud / SaaS',         color: '#6c47ff', bg: 'bg-violet-500/5', border: 'border-violet-500/20' },
-  fusionauth: { label: 'FusionAuth', tagline: 'Java / hybrid',        color: '#d97706', bg: 'bg-amber-500/5',  border: 'border-amber-500/20' },
-  okta:       { label: 'Okta',       tagline: 'Enterprise / cloud',   color: '#007dc1', bg: 'bg-sky-500/5',    border: 'border-sky-500/20' },
-  keycloak:   { label: 'Keycloak',   tagline: 'Java / self-hosted',   color: '#4a5568', bg: 'bg-slate-500/5',  border: 'border-slate-500/20' },
-  auth0:      { label: 'Auth0',      tagline: 'Okta / cloud',         color: '#eb5424', bg: 'bg-orange-500/5', border: 'border-orange-500/20' },
-  descope:    { label: 'Descope',    tagline: 'Cloud / no-code',      color: '#7c3aed', bg: 'bg-purple-500/5', border: 'border-purple-500/20' },
-  kratos:     { label: 'Ory Kratos', tagline: 'Go / self-hosted',     color: '#0f766e', bg: 'bg-teal-500/5',   border: 'border-teal-500/20' },
+  clavex:    { label: 'Clavex',     tagline: 'This project',         color: 'var(--ui-success-text)', bg: 'bg-brand-500/8',  border: 'border-brand-500/30' },
+  authentik:  { label: 'Authentik',  tagline: 'Python / self-hosted', color: 'var(--ui-danger-text)', bg: 'bg-red-500/5',    border: 'border-red-500/20' },
+  clerk:      { label: 'Clerk',      tagline: 'Cloud / SaaS',         color: 'var(--ui-info-text)', bg: 'bg-violet-500/5', border: 'border-violet-500/20' },
+  fusionauth: { label: 'FusionAuth', tagline: 'Java / hybrid',        color: 'var(--ui-warning-text)', bg: 'bg-amber-500/5',  border: 'border-amber-500/20' },
+  okta:       { label: 'Okta',       tagline: 'Enterprise / cloud',   color: 'var(--ui-info-text)', bg: 'bg-sky-500/5',    border: 'border-sky-500/20' },
+  keycloak:   { label: 'Keycloak',   tagline: 'Java / self-hosted',   color: 'var(--ui-info-text)', bg: 'bg-slate-500/5',  border: 'border-slate-500/20' },
+  auth0:      { label: 'Auth0',      tagline: 'Okta / cloud',         color: 'var(--ui-danger-text)', bg: 'bg-orange-500/5', border: 'border-orange-500/20' },
+  descope:    { label: 'Descope',    tagline: 'Cloud / no-code',      color: 'var(--ui-accent-text)', bg: 'bg-purple-500/5', border: 'border-purple-500/20' },
+  kratos:     { label: 'Ory Kratos', tagline: 'Go / self-hosted',     color: 'var(--ui-info-text)', bg: 'bg-teal-500/5',   border: 'border-teal-500/20' },
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -296,7 +297,7 @@ function HeadToHeadCard({ competitor }: { competitor: Exclude<Provider, 'clavex'
           Identical feature support across all {total / 2} features.
         </p>
       ) : (
-        <table className="w-full text-sm border-collapse">
+        <TableContainer label="Comparison Page table"><table className="w-full text-sm border-collapse">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50/70">
               <th className="text-left px-4 py-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider w-8">#</th>
@@ -338,7 +339,7 @@ function HeadToHeadCard({ competitor }: { competitor: Exclude<Provider, 'clavex'
               )
             })}
           </tbody>
-        </table>
+        </table></TableContainer>
       )}
 
       {/* Footer note */}
@@ -346,7 +347,7 @@ function HeadToHeadCard({ competitor }: { competitor: Exclude<Provider, 'clavex'
         <span className="text-[11px] text-slate-400">
           Showing {diff.length} of {allFeatures.length} features where they differ
         </span>
-        <span className="text-[11px] font-semibold" style={{ color: w_overall(eScore, cScore) === 'clavex' ? '#1D9E75' : w_overall(eScore, cScore) === 'competitor' ? meta.color : '#94a3b8' }}>
+        <span className="text-[11px] font-semibold" style={{ color: w_overall(eScore, cScore) === 'clavex' ? "var(--ui-success-text)" : w_overall(eScore, cScore) === 'competitor' ? meta.color : "var(--ui-info-text)" }}>
           {w_overall(eScore, cScore) === 'clavex' ? '✦ Clavex leads' : w_overall(eScore, cScore) === 'competitor' ? `${meta.label} leads` : 'Tied'}
         </span>
       </div>
@@ -435,28 +436,28 @@ export default function ComparisonPage() {
           <div className="flex items-center justify-between mt-6 flex-wrap gap-3">
             {/* View toggle */}
             <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs font-medium">
-              <button
+              <Button variant="secondary"
                 onClick={() => setView('matrix')}
                 className={`px-4 py-1.5 transition-colors ${
                   view === 'matrix' ? 'bg-brand-500 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 ⊞ Full matrix
-              </button>
-              <button
+              </Button>
+              <Button variant="secondary"
                 onClick={() => setView('h2h')}
                 className={`px-4 py-1.5 border-l border-slate-200 transition-colors ${
                   view === 'h2h' ? 'bg-brand-500 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 ⊟ Head-to-head
-              </button>
+              </Button>
             </div>
 
             {/* Category pills — only relevant in matrix view */}
             {view === 'matrix' && (
               <div className="flex gap-2 flex-wrap">
-                <button
+                <Button variant="unstyled"
                   onClick={() => setActiveCategory(null)}
                   className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                     activeCategory === null
@@ -465,9 +466,9 @@ export default function ComparisonPage() {
                   }`}
                 >
                   All categories
-                </button>
+                </Button>
                 {CATEGORIES.map((c) => (
-                  <button
+                  <Button variant="unstyled"
                     key={c.name}
                     onClick={() => setActiveCategory(c.name === activeCategory ? null : c.name)}
                     className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
@@ -477,7 +478,7 @@ export default function ComparisonPage() {
                     }`}
                   >
                     {c.icon} {c.name}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -489,7 +490,7 @@ export default function ComparisonPage() {
       {view === 'matrix' && (
         <div className="max-w-7xl mx-auto px-4 py-6">
           <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-card bg-white">
-            <table className="w-full border-collapse text-sm">
+            <TableContainer label="Comparison Page table"><table className="w-full border-collapse text-sm">
               {/* Column headers */}
               <thead>
                 <tr className="border-b border-slate-200">
@@ -585,7 +586,7 @@ export default function ComparisonPage() {
                   })}
                 </tr>
               </tfoot>
-            </table>
+            </table></TableContainer>
           </div>
 
           {/* Legend */}

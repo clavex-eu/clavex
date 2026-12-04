@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { Badge, Button, Card, Input, PageHeader, Select, Spinner } from '@/components/ui'
+import { Badge, Button, Card, Input, PageHeader, Select, Spinner , Textarea } from '@/components/ui'
 import type { FederationCredential } from '@/components/FederationCredentials'
 import api from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
@@ -40,7 +40,7 @@ type Authority = {
     tenant?: Settings
   }
   bootstrap_preview: Settings
-  shared_anchors: Anchor[]
+  shared_anchors: Anchor[] | null
 }
 type Subordinate = { entity_id: string; name: string; status: string }
 
@@ -121,7 +121,7 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
   const keys = credentials.data?.filter(key => key.state === 'ready' && key.purpose === 'openid-federation-signing') ?? []
   const assign = <K extends keyof Settings>(key: K, value: Settings[K]) => setSettings(previous => ({ ...previous, [key]: value }))
   return <section className="space-y-4" aria-label="OpenID Federation">
-    <Card>
+    <Card className="p-5 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">OpenID Federation {orgId ? 'organization settings' : 'shared infrastructure'}</h2>
         <Badge variant={editable ? 'green' : 'yellow'}>{editable ? `PostgreSQL · revision ${data.authority.platform_revision}.${data.authority.tenant_revision}` : 'Startup configuration'}</Badge>
@@ -130,24 +130,24 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
       {orgId && !current && editable && <p className="mb-3 text-sm">This organization inherits the platform settings. Saving creates an organization-specific configuration.</p>}
       <fieldset disabled={!editable || save.isPending} className="space-y-4 disabled:opacity-75">
         <div className="grid gap-3 sm:grid-cols-2">
-          <label><input type="checkbox" checked={settings.enabled} onChange={e => assign('enabled', e.target.checked)} /> Enabled</label>
-          <label><input type="checkbox" checked={settings.trust_anchor_mode} onChange={e => assign('trust_anchor_mode', e.target.checked)} /> Publish as Trust Anchor</label>
+          <label><Input type="checkbox" checked={settings.enabled} onChange={e => assign('enabled', e.target.checked)} /> Enabled</label>
+          <label><Input type="checkbox" checked={settings.trust_anchor_mode} onChange={e => assign('trust_anchor_mode', e.target.checked)} /> Publish as Trust Anchor</label>
           {!settings.trust_anchor_mode && <>
-            <label><input type="checkbox" checked={settings.automatic_registration} onChange={e => assign('automatic_registration', e.target.checked)} /> Automatic client registration</label>
-            <label><input type="checkbox" checked={settings.explicit_registration} onChange={e => assign('explicit_registration', e.target.checked)} /> Explicit client registration</label>
+            <label><Input type="checkbox" checked={settings.automatic_registration} onChange={e => assign('automatic_registration', e.target.checked)} /> Automatic client registration</label>
+            <label><Input type="checkbox" checked={settings.explicit_registration} onChange={e => assign('explicit_registration', e.target.checked)} /> Explicit client registration</label>
           </>}
         </div>
         {settings.trust_anchor_mode ? <Input label="Trust Anchor Entity ID" aria-label="Trust Anchor Entity ID" value={settings.trust_anchor_entity_id ?? ''}
           onChange={e => assign('trust_anchor_entity_id', e.target.value)} /> :
           <label className="block text-sm">Authority hints, one HTTPS Entity ID per line
-            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={hints} onChange={e => setHints(e.target.value)} />
+            <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={hints} onChange={e => setHints(e.target.value)} />
           </label>}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm">Required Trust Marks for incoming RPs
-            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={rpMarks} onChange={e => setRPMarks(e.target.value)} />
+            <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={rpMarks} onChange={e => setRPMarks(e.target.value)} />
           </label>
           <label className="block text-sm">Required Trust Marks for upstream OPs
-            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={opMarks} onChange={e => setOPMarks(e.target.value)} />
+            <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={opMarks} onChange={e => setOPMarks(e.target.value)} />
           </label>
         </div>
         <p className="text-sm text-gray-600">Enter one HTTPS Trust Mark type per line. Platform requirements also apply to organizations. Each required mark needs a fresh signed active status.</p>
@@ -160,40 +160,40 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
         {orgId && <div className="space-y-3 rounded border p-3">
           <h3 className="font-medium">Wallet Federation</h3>
           <label className="block text-sm">
-            <input type="checkbox" className="mr-2" checked={walletEnabled}
+            <Input type="checkbox" className="mr-2" checked={walletEnabled}
               onChange={e => setWalletEnabled(e.target.checked)} />
             Enable experimental draft 06
           </label>
           {walletEnabled && <>
             <p className="text-sm text-gray-600">Use leaf mode and a managed federation signing credential. The anchor must already be trusted by this organization.</p>
-            <Input label="Wallet Federation trust anchor" value={walletAnchor} onChange={e => setWalletAnchor(e.target.value)} />
+            <Input label="Wallet Federation trust anchor" aria-label="Wallet Federation trust anchor" value={walletAnchor} onChange={e => setWalletAnchor(e.target.value)} />
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm">Wallet Provider Entity IDs
-                <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={walletProviders} onChange={e => setWalletProviders(e.target.value)} />
+                <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={walletProviders} onChange={e => setWalletProviders(e.target.value)} />
               </label>
               <label className="block text-sm">Credential Issuer Entity IDs
-                <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={walletIssuers} onChange={e => setWalletIssuers(e.target.value)} />
+                <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={walletIssuers} onChange={e => setWalletIssuers(e.target.value)} />
               </label>
             </div>
             <label className="block text-sm">Issuance credential types (VCT)
-              <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={issuanceTypes} onChange={e => setIssuanceTypes(e.target.value)} />
+              <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={2} value={issuanceTypes} onChange={e => setIssuanceTypes(e.target.value)} />
             </label>
             <label className="block text-sm">Approved verifier DCQL queries (JSON array)
-              <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={4} value={verifierQueries} onChange={e => setVerifierQueries(e.target.value)} />
+              <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={4} value={verifierQueries} onChange={e => setVerifierQueries(e.target.value)} />
             </label>
             <label className="block text-sm">Required Trust Marks by federation role (JSON object)
-              <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={walletMarks} onChange={e => setWalletMarks(e.target.value)} />
+              <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={walletMarks} onChange={e => setWalletMarks(e.target.value)} />
             </label>
           </>}
         </div>}
         {orgId && <div className="space-y-3 rounded border p-3">
           <h3 className="font-medium">Optional federation endpoints</h3>
           <label className="block text-sm">Resolve subjects, one exact HTTPS Entity ID per line
-            <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={resolveSubjects} onChange={e => setResolveSubjects(e.target.value)} />
+            <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={3} value={resolveSubjects} onChange={e => setResolveSubjects(e.target.value)} />
           </label>
           <p className="text-sm text-gray-600">Only listed subjects can be resolved through the public endpoint. Leave empty to keep Resolve disabled.</p>
           <label className="block text-sm">
-            <input type="checkbox" className="mr-2" checked={settings.historical_keys ?? false}
+            <Input type="checkbox" className="mr-2" checked={settings.historical_keys ?? false}
               disabled={!settings.signing_credential_id && !settings.historical_keys} onChange={e => assign('historical_keys', e.target.checked)} />
             Publish managed signing key history
           </label>
@@ -201,8 +201,8 @@ function AuthorityEditor({ data, path, owner, base, orgId, reload }: {
         </div>}
         <div className="space-y-2">
           <h3 className="font-medium">Trust anchors</h3>
-          {orgId && data.shared_anchors.map(anchor => <label className="flex flex-wrap items-center gap-2 text-sm" key={anchor.entity_id}>
-            <input type="checkbox" checked={chosen.includes(anchor.entity_id)} disabled={anchor.disabled}
+          {orgId && (data.shared_anchors ?? []).map(anchor => <label className="flex flex-wrap items-center gap-2 text-sm" key={anchor.entity_id}>
+            <Input type="checkbox" checked={chosen.includes(anchor.entity_id)} disabled={anchor.disabled}
               onChange={e => assign('shared_anchors', e.target.checked ? [...chosen, anchor.entity_id] : chosen.filter(id => id !== anchor.entity_id))} />
             <span className="break-all">{anchor.entity_id}</span>
             <Badge>{anchor.disabled ? 'Platform disabled' : anchor.mode === 'pinned' ? 'Platform pinned' : 'Platform HTTPS bootstrap'}</Badge>
@@ -249,7 +249,7 @@ function Subordinates({ base }: { base: string }) {
   const [type, setType] = useState('')
   const [draft, setDraft] = useState('{}')
   const [editing, setEditing] = useState(false)
-  const query = useQuery({ queryKey: [path], queryFn: async () => (await api.get<{ subordinates: Subordinate[] }>(path, { params: { status: 'all' } })).data })
+  const query = useQuery({ queryKey: [path], queryFn: async () => (await api.get<{ subordinates: Subordinate[] | null }>(path, { params: { status: 'all' } })).data })
   const action = useMutation({
     mutationFn: async (operation: 'save' | 'revoke' | 'issue' | 'type' | 'revoke-mark') => {
       switch (operation) {
@@ -267,9 +267,9 @@ function Subordinates({ base }: { base: string }) {
     },
     onSuccess: () => { void qc.invalidateQueries({ queryKey: [path] }) },
   })
-  return <Card className="space-y-3">
+  return <Card className="space-y-3 p-5 sm:p-6">
     <h2 className="font-semibold">Subordinates and Trust Marks</h2>
-    {query.data?.subordinates.map(sub => <div key={sub.entity_id} className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm">
+    {(query.data?.subordinates ?? []).map(sub => <div key={sub.entity_id} className="flex flex-wrap items-center gap-2 border-b pb-2 text-sm">
       <span className="min-w-0 flex-1 break-all">{sub.name || sub.entity_id}</span><Badge>{sub.status}</Badge>
       <Button variant="secondary" onClick={async () => {
         setEntity(sub.entity_id)
@@ -281,7 +281,7 @@ function Subordinates({ base }: { base: string }) {
     </div>)}
     <Input label="Subordinate Entity ID" aria-label="Subordinate Entity ID" value={entity} readOnly={editing} onChange={e => setEntity(e.target.value)} />
     <label className="block text-sm">Subordinate registration JSON, including metadata policy and constraints
-      <textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={5} value={draft} onChange={e => setDraft(e.target.value)} />
+      <Textarea className="mt-1 block w-full rounded border p-2 font-mono" rows={5} value={draft} onChange={e => setDraft(e.target.value)} />
     </label>
     <div className="flex flex-wrap gap-2">
       <Button disabled={!entity || action.isPending} onClick={() => action.mutate('save')}>Save subordinate</Button>

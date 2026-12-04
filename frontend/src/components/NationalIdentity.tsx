@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
 import type { FederationCredential } from '@/components/FederationCredentials'
-import { Button, Card, Input, Select } from '@/components/ui'
+import { Button, Card, Input, Select , Textarea } from '@/components/ui'
 import { FederationSelfServiceControl, FederatedIdentityAudit, FederatedIdentityLifecycle,
   type Binding, type Enrollment, type IdentityAuditEntry } from '@/components/FederatedIdentityLifecycle'
 
@@ -166,7 +167,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
           <option value="RS256">RS256</option><option value="PS256">PS256</option><option value="ES256">ES256</option>
         </Select>
         <label className="block text-sm">Trusted public signing key (PEM)
-          <textarea className="mt-1 w-full rounded-md border border-gray-300 p-2 font-mono" rows={5}
+          <Textarea className="mt-1 w-full rounded-md border border-gray-300 p-2 font-mono" rows={5}
             value={value.public_key_pem ?? ''} onChange={event => update({ public_key_pem: event.target.value })} />
         </label>
         <Input aria-label="Required authentication context" label="Required authentication context" value={registrationAssurance || value.required_acr || ''} readOnly={!!registrationAssurance}
@@ -174,22 +175,22 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
       </>}
       {isBundID && <Input aria-label="IdP signing certificate SHA-256" label="IdP signing certificate SHA-256" value={value.idp_signing_sha256 ?? ''}
         onChange={event => update({ idp_signing_sha256: event.target.value.trim().toLowerCase() })} />}
-      {isEnterprise && !isOAuth && <label className="block text-sm"><input type="checkbox" className="mr-2" checked={!!value.map_roles}
+      {isEnterprise && !isOAuth && <label className="block text-sm"><Input type="checkbox" className="mr-2" checked={!!value.map_roles}
         onChange={event => update({ map_roles: event.target.checked })} />
         Apply configured application role mappings to verified ID token claims
       </label>}
       <FederationSelfServiceControl enabled={!!value.self_service_linking}
         onChange={self_service_linking => update({ self_service_linking })} />
-      {attributeSupported && <label className="block text-sm"><input type="checkbox" className="mr-2" checked={!!value.verified_attribute_matching}
+      {attributeSupported && <label className="block text-sm"><Input type="checkbox" className="mr-2" checked={!!value.verified_attribute_matching}
         onChange={event => update({ verified_attribute_matching: event.target.checked })} />
         Allow verified fiscal-number matching
         <span className="ml-6 mt-1 block text-gray-600">An administrator must authorize matching for each verified enrollment.</span>
       </label>}
-      <Button disabled={save.isPending || (!!policy.data.id && !draft) || (!isSPID && !value.issuer?.trim()) || (isBroker && !isOAuth && !federation && !value.public_key_pem?.trim()) || (!!federation && (!federation.anchor || !federation.signing_credential_id)) || (isBundID && !/^[0-9a-f]{64}$/.test(value.idp_signing_sha256 ?? ''))} onClick={() => {
+      <Button disabled={save.isPending || (!!policy.data.id && !draft) || (!isSPID && !value.issuer?.trim()) || (isBroker && !isOAuth && !federation && !value.public_key_pem?.trim()) || (!!federation && (!federation.anchor || !federation.signing_credential_id)) || (isBundID && !/^[0-9a-f]{64}$/.test(value.idp_signing_sha256 ?? ''))} onClick={async () => {
         if (value.policy === 'jit' && policy.data.policy !== 'jit' &&
-          !window.confirm('Enable new user provisioning? Enroll existing users before changing policy.')) return
+          !(await confirmAction('Enable new user provisioning? Enroll existing users before changing policy.'))) return
         if (value.policy === 'binding-only' && policy.data.policy !== 'binding-only' &&
-          !window.confirm(`Require managed bindings for ${label} sign-in? Check that existing users have enrolled first.`)) return
+          !(await confirmAction(`Require managed bindings for ${label} sign-in? Check that existing users have enrolled first.`))) return
         save.mutate(value)
       }}>{policy.data.id ? 'Apply revision' : 'Configure identity management'}</Button>
     </Card>
@@ -211,7 +212,7 @@ export default function NationalIdentity({ orgId, scheme, section, registrationI
       launch={launch && launch.start_url.startsWith('https://') && <form action={launch.start_url} method="post"
         className="flex flex-wrap items-end gap-2" target="_blank" rel="noopener noreferrer"
         onSubmit={() => window.setTimeout(() => setLaunch(undefined), 0)}>
-        <input type="hidden" name="challenge" value={launch.challenge} />
+        <Input type="hidden" name="challenge" value={launch.challenge} />
         {isSPID && <Select name="idp_id" label="SPID identity provider" required value={issuer} onChange={event => setIssuer(event.target.value)}>
           <option value="">Select an identity provider</option>
           {idps.data?.map(item => <option value={item.id} key={item.id}>{item.display_name}{item.is_test ? ' (test)' : ''}</option>)}

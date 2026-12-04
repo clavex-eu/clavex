@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
 import { Activity, RefreshCw } from 'lucide-react'
-import { Badge, Button, Card, PageHeader, Spinner } from '@/components/ui'
+import { Badge, Button, Card, PageHeader, Spinner , TableContainer } from '@/components/ui'
 
 interface ClientLifecycleItem {
   client_id: string
@@ -82,9 +82,9 @@ export default function LifecycleReportPage() {
         <div className="flex items-center gap-3 px-6 py-4" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
           <div
             className="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0"
-            style={{ background: 'rgba(93,202,165,0.12)' }}
+            style={{ background: "var(--ui-surface-muted)" }}
           >
-            <Activity size={16} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <Activity size={16} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
           </div>
           <div>
             <p className="text-sm font-semibold">OIDC Clients</p>
@@ -96,9 +96,9 @@ export default function LifecycleReportPage() {
           <p className="text-sm text-center py-10" style={{ color: 'var(--clavex-ink-subtle)' }}>No client data available.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <TableContainer label="Lifecycle Report table"><table className="w-full text-sm">
               <thead>
-                <tr style={{ background: 'var(--clavex-surface)' }}>
+                <tr style={{ background: 'var(--ui-surface)' }}>
                   <th className="text-left px-5 py-2.5 text-xs font-semibold">Client</th>
                   <th className="text-left px-5 py-2.5 text-xs font-semibold">Status</th>
                   <th className="text-left px-5 py-2.5 text-xs font-semibold">Staleness</th>
@@ -128,7 +128,7 @@ export default function LifecycleReportPage() {
                       <td className="px-5 py-3">
                         <div className="flex flex-wrap gap-1">
                           {c.grant_types.map((g) => (
-                            <span key={g} className="text-[10px] rounded px-1.5 py-0.5 font-mono" style={{ background: 'var(--clavex-surface)', color: 'var(--clavex-ink-subtle)' }}>{g}</span>
+                            <span key={g} className="text-[10px] rounded px-1.5 py-0.5 font-mono" style={{ background: 'var(--ui-surface)', color: 'var(--clavex-ink-subtle)' }}>{g}</span>
                           ))}
                         </div>
                       </td>
@@ -137,7 +137,7 @@ export default function LifecycleReportPage() {
                   )
                 })}
               </tbody>
-            </table>
+            </table></TableContainer>
           </div>
         )}
       </Card>
@@ -147,9 +147,9 @@ export default function LifecycleReportPage() {
         <div className="flex items-center gap-3 px-6 py-4" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
           <div
             className="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0"
-            style={{ background: 'rgba(93,202,165,0.12)' }}
+            style={{ background: "var(--ui-surface-muted)" }}
           >
-            <Activity size={16} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <Activity size={16} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
           </div>
           <div>
             <p className="text-sm font-semibold">Groups</p>
@@ -161,9 +161,9 @@ export default function LifecycleReportPage() {
           <p className="text-sm text-center py-10" style={{ color: 'var(--clavex-ink-subtle)' }}>No group data available.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <TableContainer label="Lifecycle Report table"><table className="w-full text-sm">
               <thead>
-                <tr style={{ background: 'var(--clavex-surface)' }}>
+                <tr style={{ background: 'var(--ui-surface)' }}>
                   <th className="text-left px-5 py-2.5 text-xs font-semibold">Group</th>
                   <th className="text-left px-5 py-2.5 text-xs font-semibold">Members</th>
                   <th className="text-left px-5 py-2.5 text-xs font-semibold">Staleness</th>
@@ -192,7 +192,7 @@ export default function LifecycleReportPage() {
                   )
                 })}
               </tbody>
-            </table>
+            </table></TableContainer>
           </div>
         )}
       </Card>

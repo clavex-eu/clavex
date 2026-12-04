@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { Plus, Users, KeyRound, Palette, FileText, Building2, ChevronRight } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { toArr } from '@/lib/api'
-import { Badge, Button, Modal, Input, PageHeader, EmptyState, Spinner } from '@/components/ui'
+import { Badge, Button, Modal, Input, PageHeader, EmptyState, Spinner , Card } from '@/components/ui'
 
 interface Org { id: string; name: string; slug: string; is_active: boolean; created_at: string }
 
@@ -40,19 +40,19 @@ export default function OrgsPage() {
       />
 
       {isLoading ? <Spinner /> : orgs.length === 0 ? (
-        <div style={{
-          background: 'white',
+        <Card style={{
+          background: "var(--ui-surface)",
           border: '0.5px solid var(--clavex-border)',
           borderRadius: 'var(--clavex-radius-lg)',
         }}>
           <EmptyState icon={Building2} title="No organizations yet" message="Create your first organization to get started" />
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
           {orgs.map((org) => (
             <Link key={org.id} to={`/admin/orgs/${org.id}`} style={{ textDecoration: 'none' }}>
-              <div style={{
-                background: 'white',
+              <Card style={{
+                background: "var(--ui-surface)",
                 border: '0.5px solid var(--clavex-border)',
                 borderRadius: 'var(--clavex-radius-lg)',
                 padding: '18px 20px',
@@ -64,7 +64,7 @@ export default function OrgsPage() {
               }}
                 onMouseEnter={(e) => {
                   const el = e.currentTarget
-                  el.style.borderColor = 'var(--clavex-primary)'
+                  el.style.borderColor = 'var(--ui-action)'
                   el.style.boxShadow = '0 2px 12px rgba(29,158,117,0.08)'
                 }}
                 onMouseLeave={(e) => {
@@ -89,7 +89,7 @@ export default function OrgsPage() {
                     <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 14, lineHeight: 1.2 }}>
                       {org.name}
                     </p>
-                    <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', fontFamily: 'monospace', marginTop: 2 }}>
+                    <p style={{ fontSize: 11, color: 'var(--ui-muted)', fontFamily: 'monospace', marginTop: 2 }}>
                       {org.slug}
                     </p>
                   </div>
@@ -112,14 +112,14 @@ export default function OrgsPage() {
                       { Icon: FileText, label: 'Audit' },
                     ].map(({ Icon, label }) => (
                       <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <Icon style={{ width: 13, height: 13, color: 'var(--clavex-400)' }} />
-                        <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{label}</span>
+                        <Icon style={{ width: 13, height: 13, color: 'var(--ui-action)' }} />
+                        <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{label}</span>
                       </div>
                     ))}
                   </div>
                   <ChevronRight style={{ width: 15, height: 15, color: 'var(--clavex-border)' }} />
                 </div>
-              </div>
+              </Card>
             </Link>
           ))}
         </div>

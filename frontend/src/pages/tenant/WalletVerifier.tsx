@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
-import { Button } from '@/components/ui'
+import { Button , Input, Textarea , Card , TableContainer } from '@/components/ui'
 import WalletTrust from './WalletTrust'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -415,26 +415,21 @@ function BatchVerifyTab({ orgId }: { orgId: string }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 900 }}>
       {/* Info banner */}
-      <div style={{ background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)',
-        borderRadius: 12, padding: '14px 18px', fontSize: 13, color: 'var(--clavex-neutral)' }}>
+      <Card style={{ background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)',
+        borderRadius: 12, padding: '14px 18px', fontSize: 13, color: 'var(--ui-muted)' }}>
         <strong style={{ color: 'var(--clavex-text)' }}>Batch VP verification</strong> — upload a list of VP tokens
         (one per line, CSV or plain text). The server verifies up to 100 presentations in parallel and returns a
         per-token result. Designed for PA use cases: verify qualifications of multiple candidates at once.
-      </div>
+      </Card>
 
       {/* Step 1 — Upload tokens */}
-      <div style={{ background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: 20 }}>
-        <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
+      <Card style={{ background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: 20 }}>
+        <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
           1 — Upload tokens
         </p>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px',
-          border: '0.5px dashed var(--clavex-border)', borderRadius: 8, cursor: 'pointer',
-          fontSize: 13, color: 'var(--clavex-neutral)', marginBottom: 12 }}>
-          <UploadCloud size={16} />
-          Choose CSV / TXT file (one VP token per line)
-          <input type="file" accept=".csv,.txt" onChange={handleFile} style={{ display: 'none' }} />
-        </label>
-        <textarea
+
+        <Textarea label={<><UploadCloud size={16} />Choose CSV / TXT file (one VP token per line)
+          <Input type="file" accept=".csv,.txt" onChange={handleFile} style={{ display: 'none' }} /></>}
           value={rawText}
           onChange={e => { setRawText(e.target.value); parseInput(e.target.value) }}
           style={{ width: '100%', minHeight: 100, resize: 'vertical', padding: '8px 12px',
@@ -442,33 +437,33 @@ function BatchVerifyTab({ orgId }: { orgId: string }) {
             border: '0.5px solid var(--clavex-border)',
             background: 'var(--clavex-bg)', color: 'var(--clavex-text)' }}
           placeholder="…or paste tokens directly here, one per line" />
-        {parseError && <p style={{ fontSize: 12, color: '#dc2626', marginTop: 6 }}>{parseError}</p>}
+        {parseError && <p style={{ fontSize: 12, color: "var(--ui-danger-text)", marginTop: 6 }}>{parseError}</p>}
         {tokens.length > 0 && !parseError && (
-          <p style={{ fontSize: 12, color: '#16a34a', marginTop: 6 }}>
+          <p style={{ fontSize: 12, color: "var(--ui-success-text)", marginTop: 6 }}>
             ✓ {tokens.length} token{tokens.length !== 1 ? 's' : ''} ready
           </p>
         )}
-      </div>
+      </Card>
 
       {/* Step 2 — Credential type */}
-      <div style={{ background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: 20 }}>
-        <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
+      <Card style={{ background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: 20 }}>
+        <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 12 }}>
           2 — Credential type
         </p>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {PRESETS.map(p => (
-            <button key={p.id} onClick={() => setPreset(p)}
+            <Button variant="secondary" key={p.id} onClick={() => setPreset(p)}
               style={{ padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600,
                 border: '0.5px solid',
-                borderColor: preset.id === p.id ? 'var(--clavex-primary)' : 'var(--clavex-border)',
-                background: preset.id === p.id ? 'var(--clavex-primary)' : 'transparent',
-                color: preset.id === p.id ? '#fff' : 'var(--clavex-text)',
+                borderColor: preset.id === p.id ? 'var(--ui-action)' : 'var(--clavex-border)',
+                background: preset.id === p.id ? 'var(--ui-action)' : 'transparent',
+                color: preset.id === p.id ? "var(--ui-surface)" : 'var(--clavex-text)',
                 cursor: 'pointer' }}>
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
-      </div>
+      </Card>
 
       {/* Verify button */}
       <div>
@@ -481,31 +476,31 @@ function BatchVerifyTab({ orgId }: { orgId: string }) {
 
       {/* Results */}
       {results && (
-        <div style={{ background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: 20 }}>
+        <Card style={{ background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: 20 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
             <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0 }}>Results</h3>
-            <span style={{ padding: '2px 10px', borderRadius: 99, background: '#16a34a18', color: '#16a34a', fontSize: 12, fontWeight: 700 }}>
+            <span style={{ padding: '2px 10px', borderRadius: 99, background: "var(--ui-success-surface)", color: "var(--ui-success-text)", fontSize: 12, fontWeight: 700 }}>
               {verifiedCount} verified
             </span>
-            <span style={{ padding: '2px 10px', borderRadius: 99, background: '#dc262618', color: '#dc2626', fontSize: 12, fontWeight: 700 }}>
+            <span style={{ padding: '2px 10px', borderRadius: 99, background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)", fontSize: 12, fontWeight: 700 }}>
               {failedCount} failed
             </span>
-            <span style={{ padding: '2px 10px', borderRadius: 99, background: '#6b728018', color: '#6b7280', fontSize: 12, fontWeight: 700 }}>
+            <span style={{ padding: '2px 10px', borderRadius: 99, background: "var(--ui-surface-muted)", color: "var(--ui-muted)", fontSize: 12, fontWeight: 700 }}>
               {results.length} total
             </span>
             <div style={{ flex: 1 }} />
-            <button onClick={exportCSV}
+            <Button variant="unstyled" onClick={exportCSV}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px',
                 borderRadius: 8, fontSize: 12, fontWeight: 600,
                 border: '0.5px solid var(--clavex-border)', background: 'transparent',
                 color: 'var(--clavex-text)', cursor: 'pointer' }}>
               <FileDown size={13} /> Export CSV
-            </button>
+            </Button>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <TableContainer label="Wallet Verifier table"><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
-                <tr style={{ color: 'var(--clavex-neutral)', textAlign: 'left' }}>
+                <tr style={{ color: 'var(--ui-muted)', textAlign: 'left' }}>
                   <th style={{ padding: '6px 10px', fontWeight: 600 }}>#</th>
                   <th style={{ padding: '6px 10px', fontWeight: 600 }}>Status</th>
                   <th style={{ padding: '6px 10px', fontWeight: 600 }}>Subject</th>
@@ -515,13 +510,13 @@ function BatchVerifyTab({ orgId }: { orgId: string }) {
               <tbody>
                 {results.map((r, i) => (
                   <tr key={r.id} style={{ borderTop: '0.5px solid var(--clavex-border)',
-                    background: r.verified ? '#16a34a04' : '#dc262604' }}>
-                    <td style={{ padding: '8px 10px', color: 'var(--clavex-neutral)' }}>{i + 1}</td>
+                    background: r.verified ? "var(--ui-success-text)" : "var(--ui-danger-text)" }}>
+                    <td style={{ padding: '8px 10px', color: 'var(--ui-muted)' }}>{i + 1}</td>
                     <td style={{ padding: '8px 10px' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5,
                         padding: '2px 8px', borderRadius: 99, fontSize: 11, fontWeight: 700,
-                        background: r.verified ? '#16a34a18' : '#dc262618',
-                        color: r.verified ? '#16a34a' : '#dc2626' }}>
+                        background: r.verified ? "var(--ui-success-text)" : "var(--ui-danger-text)",
+                        color: r.verified ? "var(--ui-success-text)" : "var(--ui-danger-text)" }}>
                         {r.verified ? <CheckCircle2 size={11} /> : <XCircle size={11} />}
                         {r.verified ? 'verified' : 'failed'}
                       </span>
@@ -529,15 +524,15 @@ function BatchVerifyTab({ orgId }: { orgId: string }) {
                     <td style={{ padding: '8px 10px' }}>
                       {r.claims ? formatName(r.claims as Record<string, unknown>) : '—'}
                     </td>
-                    <td style={{ padding: '8px 10px', color: '#dc2626', fontFamily: 'monospace', fontSize: 11 }}>
+                    <td style={{ padding: '8px 10px', color: "var(--ui-danger-text)", fontFamily: 'monospace', fontSize: 11 }}>
                       {r.error ?? ''}
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></TableContainer>
           </div>
-        </div>
+        </Card>
       )}
     </div>
   )
@@ -688,13 +683,13 @@ export default function WalletVerifier() {
 
       {/* Header */}
       <div style={{ marginBottom: 28 }}>
-        <p style={{ ...mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--clavex-primary)', marginBottom: 8 }}>
+        <p style={{ ...mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--ui-action)', marginBottom: 8 }}>
           ◈ OID4VP · eIDAS 2.0
         </p>
         <h1 style={{ fontSize: 24, fontWeight: 300, color: 'var(--clavex-ink)', letterSpacing: '-0.02em', margin: 0 }}>
           Wallet <strong style={{ fontWeight: 700 }}>Credential Verifier</strong>
         </h1>
-        <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginTop: 6 }}>
+        <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginTop: 6 }}>
           Display a Presentation Request QR code — the citizen scans with IT-Wallet or EUDIW. Verified identity appears in real time.
         </p>
       </div>
@@ -706,14 +701,14 @@ export default function WalletVerifier() {
           { id: 'batch',   label: 'Batch Verify',   icon: <Layers size={14} /> },
           { id: 'trust',   label: 'Issuer trust',   icon: <Shield size={14} /> },
         ] as const).map(t => (
-          <button key={t.id} type="button" aria-pressed={mainTab === t.id} onClick={() => setMainTab(t.id)}
+          <Button variant="unstyled" key={t.id} type="button" aria-pressed={mainTab === t.id} onClick={() => setMainTab(t.id)}
             style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '8px 18px',
               background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600,
-              color: mainTab === t.id ? 'var(--clavex-primary)' : 'var(--clavex-neutral)',
-              borderBottom: mainTab === t.id ? '2px solid var(--clavex-primary)' : '2px solid transparent',
+              color: mainTab === t.id ? 'var(--ui-action)' : 'var(--ui-muted)',
+              borderBottom: mainTab === t.id ? '2px solid var(--ui-action)' : '2px solid transparent',
               marginBottom: -1 }}>
             {t.icon}{t.label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -728,16 +723,16 @@ export default function WalletVerifier() {
 
           {/* Preset selector */}
           {!activeSession && !result && (
-            <div style={card({ padding: 20 })}>
-              <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 14 }}>
+            <Card style={card({ padding: 20 })}>
+              <p style={{ fontSize: 12, fontWeight: 700, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 14 }}>
                 Credential type
               </p>
-              <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginBottom: 14, lineHeight: 1.5 }}>
+              <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginBottom: 14, lineHeight: 1.5 }}>
                 Choose the format stored in the wallet. MSO mdoc and SD-JWT VC are separate credential formats.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {PRESETS.map(p => (
-                  <button
+                  <Button variant="secondary"
                     key={p.id}
                     type="button"
                     aria-pressed={preset.id === p.id}
@@ -745,41 +740,40 @@ export default function WalletVerifier() {
                     style={{
                       display: 'flex', alignItems: 'center', gap: 10,
                       padding: '10px 12px', borderRadius: 8, cursor: 'pointer', textAlign: 'left',
-                      background: preset.id === p.id ? 'rgba(93,202,165,0.08)' : 'transparent',
-                      border: `0.5px solid ${preset.id === p.id ? 'rgba(93,202,165,0.4)' : 'var(--clavex-border)'}`,
+                      background: preset.id === p.id ? "var(--ui-muted)" : 'transparent',
+                      border: `0.5px solid ${preset.id === p.id ? "var(--ui-muted)" : 'var(--clavex-border)'}`,
                       transition: 'all 0.15s',
                     }}
                   >
                     <span style={{ fontSize: 20, flexShrink: 0 }}>{p.icon}</span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>{p.label}</div>
-                      <div style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 2, lineHeight: 1.4 }}>{p.description}</div>
+                      <div style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 2, lineHeight: 1.4 }}>{p.description}</div>
                     </div>
-                    {preset.id === p.id && <CheckCircle2 size={14} color="var(--clavex-primary)" style={{ flexShrink: 0 }} />}
-                  </button>
+                    {preset.id === p.id && <CheckCircle2 size={14} color="var(--ui-action)" style={{ flexShrink: 0 }} />}
+                  </Button>
                 ))}
               </div>
 
               {/* Custom JSON editor */}
               {preset.id === 'custom' && (
                 <div style={{ marginTop: 14 }}>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 6 }}>
-                    Presentation Exchange v2 definition
-                  </label>
-                  <textarea
+
+                  <Textarea label={<>Presentation Exchange v2 definition
+                  </>}
                     value={customJSON}
                     onChange={e => { setCustomJSON(e.target.value); setJSONError('') }}
                     placeholder={'{\n  "id": "my-request",\n  "input_descriptors": [...]\n}'}
                     rows={8}
                     style={{
                       width: '100%', ...mono, fontSize: 11.5, lineHeight: 1.6,
-                      background: '#0D1F2D', color: '#C4DFF0', borderRadius: 8,
-                      border: `0.5px solid ${jsonError ? '#E24B4A' : 'rgba(93,202,165,0.2)'}`,
+                      background: "var(--ui-nav)", color: "var(--ui-nav-text)", borderRadius: 8,
+                      border: `0.5px solid ${jsonError ? "var(--ui-danger)" : "var(--ui-muted)"}`,
                       padding: 12, resize: 'vertical', outline: 'none', boxSizing: 'border-box',
                     }}
                   />
                   {jsonError && (
-                    <p style={{ fontSize: 11, color: '#E24B4A', marginTop: 4 }}>{jsonError}</p>
+                    <p style={{ fontSize: 11, color: "var(--ui-danger)", marginTop: 4 }}>{jsonError}</p>
                   )}
                 </div>
               )}
@@ -787,18 +781,18 @@ export default function WalletVerifier() {
               {/* GDPR Analysis — live preview, updates as the user picks a preset */}
               {liveGdprWarnings.length > 0 ? (
                 <div style={{
-                  background: '#fef3c720', border: '1px solid #f59e0b60',
+                  background: "var(--ui-warning-surface)", border: "1px solid var(--ui-warning-text)",
                   borderRadius: 10, padding: '12px 14px', marginTop: 14,
                 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                    <AlertTriangle size={13} color="#d97706" />
-                    <span style={{ fontSize: 11, fontWeight: 700, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                    <AlertTriangle size={13} color="var(--ui-warning-text)" />
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ui-warning-text)", textTransform: 'uppercase', letterSpacing: '0.08em' }}>
                       GDPR Analysis
                     </span>
                     <span style={{
                       marginLeft: 'auto', fontSize: 10, fontWeight: 700,
-                      background: liveGdprWarnings.some(w => w.sensitivity === 'high') ? '#dc262618' : '#f59e0b18',
-                      color: liveGdprWarnings.some(w => w.sensitivity === 'high') ? '#dc2626' : '#d97706',
+                      background: liveGdprWarnings.some(w => w.sensitivity === 'high') ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
+                      color: liveGdprWarnings.some(w => w.sensitivity === 'high') ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
                       padding: '2px 8px', borderRadius: 99,
                     }}>
                       {liveGdprWarnings.length} warning{liveGdprWarnings.length !== 1 ? 's' : ''}
@@ -807,25 +801,25 @@ export default function WalletVerifier() {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                     {liveGdprWarnings.map((w, i) => (
                       <div key={i} style={{
-                        background: w.sensitivity === 'high' ? '#fef2f220' : '#fffbeb30',
-                        border: `0.5px solid ${w.sensitivity === 'high' ? '#fca5a580' : '#fcd34d80'}`,
+                        background: w.sensitivity === 'high' ? "var(--ui-danger-surface)" : "var(--ui-warning-surface)",
+                        border: `0.5px solid ${w.sensitivity === 'high' ? "var(--ui-danger-surface)" : "var(--ui-warning-text)"}`,
                         borderRadius: 7, padding: '7px 10px',
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                          <code style={{ fontSize: 11, fontFamily: 'monospace', fontWeight: 700, color: w.sensitivity === 'high' ? '#dc2626' : '#d97706' }}>
+                          <code style={{ fontSize: 11, fontFamily: 'monospace', fontWeight: 700, color: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)" }}>
                             {w.claim_path.split('.').pop()}
                           </code>
                           <span style={{
                             padding: '1px 6px', borderRadius: 99, fontSize: 9, fontWeight: 700,
-                            background: w.sensitivity === 'high' ? '#dc262618' : '#f59e0b18',
-                            color: w.sensitivity === 'high' ? '#dc2626' : '#d97706',
+                            background: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
+                            color: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
                           }}>
                             {w.sensitivity} · {w.article}
                           </span>
                         </div>
-                        <p style={{ fontSize: 10.5, color: '#6b7280', margin: 0, lineHeight: 1.4 }}>{w.message}</p>
+                        <p style={{ fontSize: 10.5, color: "var(--ui-muted)", margin: 0, lineHeight: 1.4 }}>{w.message}</p>
                         {w.alternative && (
-                          <p style={{ fontSize: 10.5, color: '#16a34a', margin: '3px 0 0', fontWeight: 600 }}>
+                          <p style={{ fontSize: 10.5, color: "var(--ui-success-text)", margin: '3px 0 0', fontWeight: 600 }}>
                             ✓ Use instead: {w.alternative}
                           </p>
                         )}
@@ -837,9 +831,9 @@ export default function WalletVerifier() {
                 <div style={{
                   display: 'flex', alignItems: 'center', gap: 7, marginTop: 14,
                   padding: '8px 12px', borderRadius: 8, fontSize: 11, fontWeight: 600,
-                  background: '#f0fdf420', border: '0.5px solid #16a34a40', color: '#16a34a',
+                  background: "var(--ui-success-surface)", border: "0.5px solid var(--ui-success-text)", color: "var(--ui-success-text)",
                 }}>
-                  <Shield size={12} color="#16a34a" />
+                  <Shield size={12} color="var(--ui-success-text)" />
                   GDPR Art.5(1)(c) — data minimisation OK
                 </div>
               ) : null}
@@ -855,20 +849,19 @@ export default function WalletVerifier() {
 
               {/* Conformance testing section */}
               <div style={{ marginTop: 12 }}>
-                <button
+                <Button variant="unstyled"
                   onClick={() => setShowConformance(v => !v)}
                   style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none',
-                    cursor: 'pointer', fontSize: 11, color: 'var(--clavex-neutral)', padding: '4px 0' }}
+                    cursor: 'pointer', fontSize: 11, color: 'var(--ui-muted)', padding: '4px 0' }}
                 >
                   {showConformance ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
                   Conformance testing
-                </button>
+                </Button>
                 {showConformance && (
                   <div style={{ marginTop: 8 }}>
-                    <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--clavex-neutral)', marginBottom: 4 }}>
-                      Wallet authorization endpoint
-                    </label>
-                    <input
+
+                    <Input label={<>Wallet authorization endpoint
+                    </>}
                       type="url"
                       value={conformanceEndpoint}
                       onChange={e => setConformanceEndpoint(e.target.value)}
@@ -876,11 +869,11 @@ export default function WalletVerifier() {
                       style={{
                         width: '100%', boxSizing: 'border-box',
                         ...mono, fontSize: 10.5, padding: '8px 10px',
-                        background: 'var(--clavex-surface)', color: 'var(--clavex-text)',
+                        background: 'var(--ui-surface)', color: 'var(--clavex-text)',
                         border: '0.5px solid var(--clavex-border)', borderRadius: 6, outline: 'none',
                       }}
                     />
-                    <p style={{ fontSize: 10, color: 'var(--clavex-neutral)', marginTop: 4, lineHeight: 1.5 }}>
+                    <p style={{ fontSize: 10, color: 'var(--ui-muted)', marginTop: 4, lineHeight: 1.5 }}>
                       When set, the response will include an <code>authorization_url</code> with
                       request parameters inline (url_query). Use instead of the QR code
                       to point the conformance suite wallet at Clavex.
@@ -888,51 +881,51 @@ export default function WalletVerifier() {
                   </div>
                 )}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* GDPR Art.5(1)(c) data minimization warnings */}
           {gdprWarnings.length > 0 && (
             <div style={{
-              background: '#fef3c720',
-              border: '1px solid #f59e0b60',
+              background: "var(--ui-warning-surface)",
+              border: "1px solid var(--ui-warning-text)",
               borderRadius: 10,
               padding: '12px 16px',
               marginBottom: 4,
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <AlertTriangle size={15} color="#d97706" />
-                <span style={{ fontSize: 13, fontWeight: 700, color: '#92400e' }}>
+                <AlertTriangle size={15} color="var(--ui-warning-text)" />
+                <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ui-warning-text)" }}>
                   GDPR Art.5(1)(c) — Data Minimisation Warnings
                 </span>
               </div>
-              <p style={{ fontSize: 12, color: '#92400e', margin: '0 0 10px 0' }}>
+              <p style={{ fontSize: 12, color: "var(--ui-warning-text)", margin: '0 0 10px 0' }}>
                 This presentation request includes claims that may exceed what is necessary for the stated purpose.
                 Review each item before deploying to production.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {gdprWarnings.map((w, i) => (
                   <div key={i} style={{
-                    background: w.sensitivity === 'high' ? '#fef2f2' : '#fffbeb',
-                    border: `1px solid ${w.sensitivity === 'high' ? '#fca5a560' : '#fcd34d60'}`,
+                    background: w.sensitivity === 'high' ? "var(--ui-danger-surface)" : "var(--ui-warning-surface)",
+                    border: `1px solid ${w.sensitivity === 'high' ? "var(--ui-danger-surface)" : "var(--ui-warning-text)"}`,
                     borderRadius: 7,
                     padding: '8px 12px',
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                      <code style={{ fontSize: 11, fontFamily: 'monospace', color: w.sensitivity === 'high' ? '#dc2626' : '#d97706', fontWeight: 700 }}>
+                      <code style={{ fontSize: 11, fontFamily: 'monospace', color: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)", fontWeight: 700 }}>
                         {w.claim_path}
                       </code>
                       <span style={{
                         padding: '1px 7px', borderRadius: 99, fontSize: 10, fontWeight: 700,
-                        background: w.sensitivity === 'high' ? '#dc262618' : '#f59e0b18',
-                        color: w.sensitivity === 'high' ? '#dc2626' : '#d97706',
+                        background: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
+                        color: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
                       }}>
                         {w.sensitivity} · {w.article}
                       </span>
                     </div>
-                    <p style={{ fontSize: 11, color: '#6b7280', margin: 0 }}>{w.message}</p>
+                    <p style={{ fontSize: 11, color: "var(--ui-muted)", margin: 0 }}>{w.message}</p>
                     {w.alternative && (
-                      <p style={{ fontSize: 11, color: '#16a34a', margin: '4px 0 0' }}>
+                      <p style={{ fontSize: 11, color: "var(--ui-success-text)", margin: '4px 0 0' }}>
                         ✓ Privacy-preserving alternative: <strong>{w.alternative}</strong>
                       </p>
                     )}
@@ -944,23 +937,23 @@ export default function WalletVerifier() {
 
           {/* QR code display */}
           {activeSession && qrUrl && (
-            <div style={card({ padding: 24, textAlign: 'center' })}>
+            <Card style={card({ padding: 24, textAlign: 'center' })}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, textAlign: 'left' }}>
                 <div>
                   <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', margin: 0 }}>Scan with IT-Wallet</p>
-                  <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 2 }}>or any EUDIW-compatible wallet</p>
+                  <p style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 2 }}>or any EUDIW-compatible wallet</p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: secsLeft > 30 ? 'var(--clavex-primary)' : '#F5C842', animation: 'pulse 1.5s infinite' }} />
-                  <span style={{ ...mono, fontSize: 11, color: secsLeft > 30 ? 'var(--clavex-primary)' : '#F5C842' }}>
+                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: secsLeft > 30 ? 'var(--ui-action)' : "var(--ui-warning-text)", animation: 'pulse 1.5s infinite' }} />
+                  <span style={{ ...mono, fontSize: 11, color: secsLeft > 30 ? 'var(--ui-action)' : "var(--ui-warning-text)" }}>
                     {secsLeft}s
                   </span>
                 </div>
               </div>
 
               {/* QR image from backend */}
-              <div style={{
-                background: '#fff', borderRadius: 12, padding: 16, display: 'inline-block',
+              <Card style={{
+                background: "var(--ui-surface)", borderRadius: 12, padding: 16, display: 'inline-block',
                 border: '0.5px solid var(--clavex-border)', position: 'relative',
               }}>
                 <img
@@ -975,7 +968,7 @@ export default function WalletVerifier() {
                   <div key={c} style={{
                     position: 'absolute',
                     width: 20, height: 20,
-                    border: `2px solid var(--clavex-primary)`,
+                    border: `2px solid var(--ui-action)`,
                     borderRadius: 3,
                     ...(c === 'tl' ? { top: 8, left: 8, borderRight: 'none', borderBottom: 'none' } : {}),
                     ...(c === 'tr' ? { top: 8, right: 8, borderLeft: 'none', borderBottom: 'none' } : {}),
@@ -983,52 +976,52 @@ export default function WalletVerifier() {
                     ...(c === 'br' ? { bottom: 8, right: 8, borderLeft: 'none', borderTop: 'none' } : {}),
                   }} />
                 ))}
-              </div>
+              </Card>
 
               {/* Scanning indicator */}
               <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                <Loader2 size={14} color="var(--clavex-primary)" style={{ animation: 'spin 1s linear infinite' }} />
-                <span style={{ fontSize: 12, color: 'var(--clavex-neutral)' }}>Waiting for wallet response…</span>
+                <Loader2 size={14} color="var(--ui-action)" style={{ animation: 'spin 1s linear infinite' }} />
+                <span style={{ fontSize: 12, color: 'var(--ui-muted)' }}>Waiting for wallet response…</span>
               </div>
 
               {/* Conformance: authorization_url */}
               {activeSession.authorization_url && (
-                <div style={{ marginTop: 16, textAlign: 'left', background: 'var(--clavex-surface)',
+                <Card style={{ marginTop: 16, textAlign: 'left', background: 'var(--ui-surface)',
                   border: '0.5px solid var(--clavex-border)', borderRadius: 8, padding: '12px 14px' }}>
-                  <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--clavex-neutral)',
+                  <p style={{ fontSize: 11, fontWeight: 700, color: 'var(--ui-muted)',
                     textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
                     Conformance URL
                   </p>
-                  <p style={{ fontSize: 10, color: 'var(--clavex-neutral)', marginBottom: 8, lineHeight: 1.5 }}>
+                  <p style={{ fontSize: 10, color: 'var(--ui-muted)', marginBottom: 8, lineHeight: 1.5 }}>
                     Open this URL in the conformance suite browser instead of scanning the QR:
                   </p>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                    <code style={{ ...mono, fontSize: 9, color: 'var(--clavex-primary)', wordBreak: 'break-all',
+                    <code style={{ ...mono, fontSize: 9, color: 'var(--ui-action)', wordBreak: 'break-all',
                       flex: 1, lineHeight: 1.6 }}>
                       {activeSession.authorization_url}
                     </code>
-                    <button
+                    <Button variant="unstyled"
                       onClick={() => {
                         navigator.clipboard.writeText(activeSession.authorization_url!)
                         toast.success('Copied!')
                       }}
                       style={{ flexShrink: 0, background: 'none', border: '0.5px solid var(--clavex-border)',
                         borderRadius: 6, padding: '4px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4,
-                        fontSize: 11, color: 'var(--clavex-neutral)' }}
+                        fontSize: 11, color: 'var(--ui-muted)' }}
                     >
                       <Copy size={11} /> Copy
-                    </button>
+                    </Button>
                   </div>
-                </div>
+                </Card>
               )}
 
-              <button
+              <Button variant="unstyled"
                 onClick={handleReset}
-                style={{ marginTop: 14, fontSize: 12, color: 'var(--clavex-neutral)', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, margin: '14px auto 0' }}
+                style={{ marginTop: 14, fontSize: 12, color: 'var(--ui-muted)', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, margin: '14px auto 0' }}
               >
                 <RefreshCw size={12} /> Cancel &amp; start over
-              </button>
-            </div>
+              </Button>
+            </Card>
           )}
 
           {/* Reset after result */}
@@ -1044,35 +1037,35 @@ export default function WalletVerifier() {
 
           {/* Idle state */}
           {!activeSession && !result && (
-            <div style={card({ padding: 48, textAlign: 'center' })}>
-              <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
-                <QrCode size={28} color="var(--clavex-neutral)" />
-              </div>
+            <Card style={card({ padding: 48, textAlign: 'center' })}>
+              <Card style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
+                <QrCode size={28} color="var(--ui-muted)" />
+              </Card>
               <p style={{ fontSize: 16, fontWeight: 600, color: 'var(--clavex-ink)', margin: '0 0 8px' }}>
                 Ready to verify
               </p>
-              <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', maxWidth: 320, margin: '0 auto' }}>
+              <p style={{ fontSize: 13, color: 'var(--ui-muted)', maxWidth: 320, margin: '0 auto' }}>
                 Select a credential type and click <strong>Generate QR</strong>. The citizen scans with their wallet — verified identity appears here in real time.
               </p>
-            </div>
+            </Card>
           )}
 
           {/* Scanning / pending state */}
           {activeSession && (
-            <div style={card({ padding: 40, textAlign: 'center', border: '0.5px solid rgba(93,202,165,0.3)' })}>
-              <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(93,202,165,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
-                <ScanLine size={28} color="var(--clavex-primary)" />
+            <Card style={card({ padding: 40, textAlign: 'center', border: "0.5px solid var(--ui-muted)" })}>
+              <div style={{ width: 64, height: 64, borderRadius: '50%', background: "var(--ui-surface-muted)", display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 20px' }}>
+                <ScanLine size={28} color="var(--ui-action)" />
               </div>
               <p style={{ fontSize: 18, fontWeight: 600, color: 'var(--clavex-ink)', margin: '0 0 8px' }}>
                 Waiting for wallet…
               </p>
-              <p style={{ fontSize: 13, color: 'var(--clavex-neutral)' }}>
+              <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>
                 Show the QR code to the citizen. The identity verification result will appear here automatically.
               </p>
-              <div style={{ marginTop: 24, ...mono, fontSize: 11, color: 'var(--clavex-neutral)' }}>
+              <div style={{ marginTop: 24, ...mono, fontSize: 11, color: 'var(--ui-muted)' }}>
                 request_id: {activeSession.request_id.slice(0, 16)}…
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Verified result */}
@@ -1082,24 +1075,24 @@ export default function WalletVerifier() {
 
           {/* Failed result */}
           {result?.status === 'failed' && (
-            <div style={card({ padding: 32, border: '0.5px solid rgba(226,75,74,0.4)' })}>
+            <Card style={card({ padding: 32, border: "0.5px solid var(--ui-danger-text)" })}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 20 }}>
-                <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'rgba(226,75,74,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <XCircle size={24} color="#E24B4A" />
+                <div style={{ width: 48, height: 48, borderRadius: '50%', background: "var(--ui-danger-surface)", display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <XCircle size={24} color="var(--ui-danger-text)" />
                 </div>
                 <div>
-                  <p style={{ fontSize: 18, fontWeight: 700, color: '#E24B4A', margin: 0 }}>Verification failed</p>
-                  <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginTop: 4 }}>
+                  <p style={{ fontSize: 18, fontWeight: 700, color: "var(--ui-danger)", margin: 0 }}>Verification failed</p>
+                  <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginTop: 4 }}>
                     The wallet rejected the request, the VP token was invalid, or the session timed out.
                   </p>
                 </div>
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Session history */}
-          <div style={card({ overflow: 'hidden' })}>
-            <button
+          <Card style={card({ overflow: 'hidden' })}>
+            <Button  variant="unstyled"
               onClick={() => setShowHistory(h => !h)}
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1107,28 +1100,28 @@ export default function WalletVerifier() {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <History size={14} color="var(--clavex-neutral)" />
+                <History size={14} color="var(--ui-muted)" />
                 <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>Session history</span>
                 {sessions.length > 0 && (
-                  <span style={{ ...mono, fontSize: 11, padding: '1px 7px', borderRadius: 10, background: 'var(--clavex-surface)', color: 'var(--clavex-neutral)', border: '0.5px solid var(--clavex-border)' }}>
+                  <span style={{ ...mono, fontSize: 11, padding: '1px 7px', borderRadius: 10, background: 'var(--ui-surface)', color: 'var(--ui-muted)', border: '0.5px solid var(--clavex-border)' }}>
                     {sessions.length}
                   </span>
                 )}
               </div>
-              {showHistory ? <ChevronUp size={14} color="var(--clavex-neutral)" /> : <ChevronDown size={14} color="var(--clavex-neutral)" />}
-            </button>
+              {showHistory ? <ChevronUp size={14} color="var(--ui-muted)" /> : <ChevronDown size={14} color="var(--ui-muted)" />}
+            </Button>
 
             {showHistory && (
               <div style={{ borderTop: '0.5px solid var(--clavex-border)' }}>
                 {sessions.length === 0
                   ? (
-                    <div style={{ padding: '24px 20px', textAlign: 'center', fontSize: 13, color: 'var(--clavex-neutral)' }}>
+                    <div style={{ padding: '24px 20px', textAlign: 'center', fontSize: 13, color: 'var(--ui-muted)' }}>
                       No sessions yet in this organisation.
                     </div>
                   )
                   : sessions.map((s, i) => (
                     <div key={s.id} style={{ borderBottom: i < sessions.length - 1 ? '0.5px solid var(--clavex-border)' : 'none' }}>
-                      <button
+                      <Button  variant="unstyled"
                         onClick={() => setExpandedSession(expandedSession === s.id ? null : s.id)}
                         style={{
                           display: 'flex', alignItems: 'center', gap: 12, width: '100%',
@@ -1144,12 +1137,12 @@ export default function WalletVerifier() {
                               : 'Pending…'
                             }
                           </div>
-                          <div style={{ ...mono, fontSize: 10, color: 'var(--clavex-neutral)', marginTop: 2 }}>
+                          <div style={{ ...mono, fontSize: 10, color: 'var(--ui-muted)', marginTop: 2 }}>
                             {new Date(s.created_at).toLocaleString()} · {s.request_id.slice(0, 12)}…
                           </div>
                         </div>
-                        {expandedSession === s.id ? <ChevronUp size={12} color="var(--clavex-neutral)" /> : <ChevronDown size={12} color="var(--clavex-neutral)" />}
-                      </button>
+                        {expandedSession === s.id ? <ChevronUp size={12} color="var(--ui-muted)" /> : <ChevronDown size={12} color="var(--ui-muted)" />}
+                      </Button>
                       {expandedSession === s.id && s.vp_claims && (
                         <div style={{ padding: '0 20px 16px' }}>
                           <ClaimGrid claims={s.vp_claims} />
@@ -1160,7 +1153,7 @@ export default function WalletVerifier() {
                 }
               </div>
             )}
-          </div>
+          </Card>
         </div>
       </div>
       )}
@@ -1179,17 +1172,17 @@ function VerifiedResult({ claims, requestId }: { claims: Record<string, unknown>
   const name = formatName(claims)
   return (
     <div style={{
-      background: 'rgba(22,163,74,0.04)',
-      border: '0.5px solid rgba(22,163,74,0.35)',
+      background: "var(--ui-success-surface)",
+      border: "0.5px solid var(--ui-success-text)",
       borderRadius: 12, padding: 28,
     }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 28 }}>
-        <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(22,163,74,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <CheckCircle2 size={28} color="#16a34a" />
+        <div style={{ width: 56, height: 56, borderRadius: '50%', background: "var(--ui-success-surface)", display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <CheckCircle2 size={28} color="var(--ui-success-text)" />
         </div>
         <div>
-          <div style={{ fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: '0.15em', textTransform: 'uppercase', color: '#16a34a', marginBottom: 4 }}>
+          <div style={{ fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", letterSpacing: '0.15em', textTransform: 'uppercase', color: "var(--ui-success-text)", marginBottom: 4 }}>
             ✓ Presentazione verificata
           </div>
           <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--clavex-ink)', letterSpacing: '-0.01em' }}>
@@ -1202,19 +1195,19 @@ function VerifiedResult({ claims, requestId }: { claims: Record<string, unknown>
       <ClaimGrid claims={claims} />
 
       {/* Footer */}
-      <div style={{ marginTop: 20, paddingTop: 16, borderTop: '0.5px solid rgba(22,163,74,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: 'rgba(22,163,74,0.7)' }}>
+      <div style={{ marginTop: 20, paddingTop: 16, borderTop: "0.5px solid var(--ui-success-text)", display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ui-success-text)" }}>
           OID4VP · eIDAS 2.0 · {new Date().toLocaleString()}
         </span>
-        <button
+        <Button variant="unstyled"
           onClick={() => { navigator.clipboard.writeText(JSON.stringify(claims, null, 2)); toast.success('Claims copied') }}
-          style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: '#16a34a', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}
+          style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, color: "var(--ui-success-text)", background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}
         >
           <Copy size={12} /> Copy JSON
-        </button>
+        </Button>
       </div>
 
-      <div style={{ marginTop: 10, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: 'var(--clavex-neutral)' }}>
+      <div style={{ marginTop: 10, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: 'var(--ui-muted)' }}>
         request_id: {requestId}
       </div>
     </div>
@@ -1229,7 +1222,7 @@ function ClaimGrid({ claims, nested = false }: { claims: Record<string, unknown>
     return <div className="space-y-4">{presentations.map((entry: Record<string, unknown>, index: number) => (
       <section key={`${String(entry.query_id)}-${index}`} className="rounded-lg p-4" style={{ border: '0.5px solid var(--clavex-border)' }} aria-label={`Credential ${index + 1}`}>
         <h3 className="font-semibold text-sm mb-1">{String(entry.query_id)} · Credential {Number(entry.instance) + 1}</h3>
-        <p className="text-xs mb-3 break-all" style={{ color: 'var(--clavex-neutral)' }}>{String(entry.format)} · {String(entry.issuer)} · {String(entry.credential_status || 'Status not assessed')}</p>
+        <p className="text-xs mb-3 break-all" style={{ color: 'var(--ui-muted)' }}>{String(entry.format)} · {String(entry.issuer)} · {String(entry.credential_status || 'Status not assessed')}</p>
         <ClaimGrid claims={(entry.claims ?? {}) as Record<string, unknown>} nested />
       </section>
     ))}</div>
@@ -1249,20 +1242,20 @@ function ClaimGrid({ claims, nested = false }: { claims: Record<string, unknown>
             ? JSON.stringify(val)
             : String(val ?? '—')
         return (
-          <div key={key} style={{
-            background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)',
+          <Card key={key} style={{
+            background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)',
             borderRadius: 8, padding: '12px 14px',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-              <Icon size={12} color="var(--clavex-neutral)" />
-              <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--clavex-neutral)' }}>
+              <Icon size={12} color="var(--ui-muted)" />
+              <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--ui-muted)' }}>
                 {label}
               </span>
             </div>
             <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--clavex-ink)', wordBreak: 'break-word' }}>
               {display}
             </div>
-          </div>
+          </Card>
         )
       })}
     </div>
@@ -1272,7 +1265,7 @@ function ClaimGrid({ claims, nested = false }: { claims: Record<string, unknown>
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 function StatusDot({ status }: { status: string }) {
-  const color = status === 'verified' ? '#16a34a' : status === 'failed' ? '#E24B4A' : '#F5C842'
+  const color = status === 'verified' ? "var(--ui-success-text)" : status === 'failed' ? "var(--ui-danger)" : "var(--ui-warning-text)"
   const Icon = status === 'verified' ? CheckCircle2 : status === 'failed' ? XCircle : Clock
   return <Icon size={14} color={color} style={{ flexShrink: 0 }} />
 }

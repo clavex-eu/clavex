@@ -67,7 +67,7 @@ function EuroDirectory({ orgId, base, scheme, section }: { orgId: string; base: 
       rows.some(row => row.status !== 'Mounted' && (!key.startsWith('saml-') || row.tab === 'saml') && (!key.startsWith('broker-') || row.tab === 'broker')))
     return (
       <div className="space-y-5">
-        <Link to={base} className="inline-flex items-center gap-2 text-sm text-gray-700"><ArrowLeft size={15} /> EuroID</Link>
+        <Link to={base} className="inline-flex items-center gap-2 text-sm text-gray-700 underline"><ArrowLeft size={15} /> EuroID</Link>
         <PageHeader title={entry.name} subtitle={`${entry.territory} · ${entry.protocol} · ${entry.ownership}`} />
         <nav aria-label={`${entry.name} sections`} className="flex flex-wrap gap-2 border-b border-gray-200">
           {tabs.map(([key, label]) => <NavLink key={key} end to={`${base}/${entry.id}${key === 'overview' ? '' : '/' + key}`}

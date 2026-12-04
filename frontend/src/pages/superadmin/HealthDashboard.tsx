@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
-import { Badge, Button, Card, Modal, PageHeader, Spinner } from '@/components/ui'
+import { Badge, Button, Card, Modal, PageHeader, Spinner , TableContainer } from '@/components/ui'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -110,13 +110,13 @@ function WorkerCard({ w }: { w: WorkerStatus }) {
   const ok = w.status === 'ok'
   const never = w.status === 'never'
   const Icon = ok ? CheckCircle2 : never ? Clock : XCircle
-  const iconColor = ok ? '#0F6E56' : never ? '#854F0B' : '#A32D2D'
+  const iconColor = ok ? "var(--ui-success-text)" : never ? "var(--ui-warning-text)" : "var(--ui-danger)"
   const entryCount = w.extra?.entry_count
   const pendingCount = w.extra?.pending_count
 
   return (
-    <div style={{
-      background: 'white',
+    <Card style={{
+      background: "var(--ui-surface)",
       border: '0.5px solid var(--clavex-border)',
       borderRadius: 'var(--clavex-radius-lg)',
       padding: '16px 20px',
@@ -124,18 +124,18 @@ function WorkerCard({ w }: { w: WorkerStatus }) {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
         <div style={{
           width: 36, height: 36, borderRadius: 8, flexShrink: 0,
-          background: ok ? '#E1F5EE' : never ? '#FAEEDA' : '#FCEBEB',
+          background: ok ? "var(--ui-success-surface)" : never ? "var(--ui-warning-surface)" : "var(--ui-danger-surface)",
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}>
           <Icon style={{ width: 16, height: 16, color: iconColor }} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <p style={{ fontWeight: 600, fontSize: 13, color: 'var(--clavex-ink)' }}>{w.name}</p>
-          <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginTop: 2 }}>
+          <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginTop: 2 }}>
             {w.last_run_at ? `Last run ${fmtTime(w.last_run_at)}` : 'Never run'}
           </p>
           {w.detail && (
-            <p style={{ fontSize: 11, color: '#A32D2D', marginTop: 4, wordBreak: 'break-word' }}>{w.detail}</p>
+            <p style={{ fontSize: 11, color: "var(--ui-danger)", marginTop: 4, wordBreak: 'break-word' }}>{w.detail}</p>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
             {entryCount !== undefined && (
@@ -150,8 +150,8 @@ function WorkerCard({ w }: { w: WorkerStatus }) {
             {pendingCount !== undefined && pendingCount > 0 && (
               <span style={{
                 fontSize: 11, fontWeight: 600,
-                background: '#FAEEDA', borderRadius: 6,
-                padding: '2px 8px', color: '#854F0B',
+                background: "var(--ui-warning-surface)", borderRadius: 6,
+                padding: '2px 8px', color: "var(--ui-warning-text)",
               }}>
                 {pendingCount} pending
               </span>
@@ -159,7 +159,7 @@ function WorkerCard({ w }: { w: WorkerStatus }) {
           </div>
         </div>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -173,8 +173,8 @@ function SummaryCard({
   color?: string
 }) {
   return (
-    <div style={{
-      background: 'white',
+    <Card style={{
+      background: "var(--ui-surface)",
       border: '0.5px solid var(--clavex-border)',
       borderRadius: 'var(--clavex-radius-lg)',
       padding: '16px 20px',
@@ -187,15 +187,15 @@ function SummaryCard({
         }}>
           <Icon style={{ width: 15, height: 15, color: color ?? 'var(--clavex-700)' }} />
         </div>
-        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-neutral)', letterSpacing: '0.3px' }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ui-muted)', letterSpacing: '0.3px' }}>
           {label}
         </span>
       </div>
       <p style={{ fontSize: 22, fontWeight: 700, color: 'var(--clavex-ink)', letterSpacing: '-0.5px' }}>
         {fmtNum(Number(value))}
       </p>
-      {sub && <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 3 }}>{sub}</p>}
-    </div>
+      {sub && <p style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 3 }}>{sub}</p>}
+    </Card>
   )
 }
 
@@ -281,22 +281,22 @@ export default function HealthDashboardPage() {
       {newKid && (
         <div style={{
           display: 'flex', alignItems: 'flex-start', gap: 12,
-          background: '#E1F5EE', border: '0.5px solid #0F6E56',
+          background: "var(--ui-success-surface)", border: "0.5px solid var(--ui-success-text)",
           borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px', marginBottom: 12,
         }}>
-          <CheckCircle2 style={{ width: 15, height: 15, color: '#0F6E56', marginTop: 1, flexShrink: 0 }} />
+          <CheckCircle2 style={{ width: 15, height: 15, color: "var(--ui-success-text)", marginTop: 1, flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#0F6E56' }}>Signing key rotated successfully</p>
-            <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>
-              New key ID: <code style={{ fontFamily: 'monospace', background: 'rgba(0,0,0,.06)', padding: '1px 6px', borderRadius: 4 }}>{newKid}</code>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-success-text)" }}>Signing key rotated successfully</p>
+            <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>
+              New key ID: <code style={{ fontFamily: 'monospace', background: "var(--ui-surface-muted)", padding: '1px 6px', borderRadius: 4 }}>{newKid}</code>
               {' '}· The previous key remains in JWKS for 24 h so existing tokens continue to verify.
             </p>
           </div>
-          <button
+          <Button variant="unstyled"
             onClick={() => setNewKid(null)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0F6E56', fontSize: 18, lineHeight: 1, padding: 2 }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: "var(--ui-success-text)", fontSize: 18, lineHeight: 1, padding: 2 }}
             aria-label="Dismiss"
-          >×</button>
+          >×</Button>
         </div>
       )}
 
@@ -304,22 +304,22 @@ export default function HealthDashboardPage() {
       {newEncKid && (
         <div style={{
           display: 'flex', alignItems: 'flex-start', gap: 12,
-          background: '#E1F5EE', border: '0.5px solid #0F6E56',
+          background: "var(--ui-success-surface)", border: "0.5px solid var(--ui-success-text)",
           borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px', marginBottom: 12,
         }}>
-          <CheckCircle2 style={{ width: 15, height: 15, color: '#0F6E56', marginTop: 1, flexShrink: 0 }} />
+          <CheckCircle2 style={{ width: 15, height: 15, color: "var(--ui-success-text)", marginTop: 1, flexShrink: 0 }} />
           <div style={{ flex: 1 }}>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#0F6E56' }}>Encryption key rotated successfully</p>
-            <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>
-              New key ID: <code style={{ fontFamily: 'monospace', background: 'rgba(0,0,0,.06)', padding: '1px 6px', borderRadius: 4 }}>{newEncKid}</code>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-success-text)" }}>Encryption key rotated successfully</p>
+            <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>
+              New key ID: <code style={{ fontFamily: 'monospace', background: "var(--ui-surface-muted)", padding: '1px 6px', borderRadius: 4 }}>{newEncKid}</code>
               {' '}· The previous key is retained for 24 h so request objects already encrypted to it still decrypt.
             </p>
           </div>
-          <button
+          <Button variant="unstyled"
             onClick={() => setNewEncKid(null)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#0F6E56', fontSize: 18, lineHeight: 1, padding: 2 }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: "var(--ui-success-text)", fontSize: 18, lineHeight: 1, padding: 2 }}
             aria-label="Dismiss"
-          >×</button>
+          >×</Button>
         </div>
       )}
 
@@ -330,16 +330,16 @@ export default function HealthDashboardPage() {
           {lic.auth_blocked && (
             <div style={{
               display: 'flex', alignItems: 'flex-start', gap: 12,
-              background: '#FCEBEB', border: '0.5px solid #E9B5B5',
+              background: "var(--ui-danger-surface)", border: "0.5px solid var(--ui-danger-surface)",
               borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px',
               marginBottom: 8,
             }}>
-              <XCircle style={{ width: 15, height: 15, color: '#A32D2D', marginTop: 1, flexShrink: 0 }} />
+              <XCircle style={{ width: 15, height: 15, color: "var(--ui-danger)", marginTop: 1, flexShrink: 0 }} />
               <div>
-                <p style={{ fontWeight: 700, fontSize: 13, color: '#A32D2D' }}>
+                <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-danger)" }}>
                   Authentication blocked — license grace period expired
                 </p>
-                <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>{lic.warning_message}</p>
+                <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>{lic.warning_message}</p>
               </div>
             </div>
           )}
@@ -347,16 +347,16 @@ export default function HealthDashboardPage() {
           {lic.exceeds_limit && !lic.auth_blocked && (
             <div style={{
               display: 'flex', alignItems: 'flex-start', gap: 12,
-              background: '#FAEEDA', border: '0.5px solid #E8C97C',
+              background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)",
               borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px',
               marginBottom: 8,
             }}>
-              <AlertTriangle style={{ width: 15, height: 15, color: '#854F0B', marginTop: 1, flexShrink: 0 }} />
+              <AlertTriangle style={{ width: 15, height: 15, color: "var(--ui-warning-text)", marginTop: 1, flexShrink: 0 }} />
               <div>
-                <p style={{ fontWeight: 700, fontSize: 13, color: '#854F0B' }}>
+                <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-warning-text)" }}>
                   License org limit exceeded — grace period active
                 </p>
-                <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>{lic.warning_message}</p>
+                <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>{lic.warning_message}</p>
               </div>
             </div>
           )}
@@ -364,47 +364,47 @@ export default function HealthDashboardPage() {
           {lic.license_expiring_soon && !lic.exceeds_limit && (
             <div style={{
               display: 'flex', alignItems: 'flex-start', gap: 12,
-              background: '#FAEEDA', border: '0.5px solid #E8C97C',
+              background: "var(--ui-warning-surface)", border: "0.5px solid var(--ui-warning-text)",
               borderRadius: 'var(--clavex-radius-md)', padding: '12px 16px',
               marginBottom: 8,
             }}>
-              <Clock style={{ width: 15, height: 15, color: '#854F0B', marginTop: 1, flexShrink: 0 }} />
+              <Clock style={{ width: 15, height: 15, color: "var(--ui-warning-text)", marginTop: 1, flexShrink: 0 }} />
               <div>
-                <p style={{ fontWeight: 700, fontSize: 13, color: '#854F0B' }}>
+                <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-warning-text)" }}>
                   License expiring soon
                 </p>
-                <p style={{ fontSize: 12, color: '#5F5E5A', marginTop: 2 }}>
+                <p style={{ fontSize: 12, color: "var(--ui-muted)", marginTop: 2 }}>
                   Expires {lic.license_expires_at ? new Date(lic.license_expires_at).toLocaleDateString() : '—'}.
-                  {' '}Contact <a href="mailto:support@clavex.eu" style={{ color: '#854F0B' }}>support@clavex.eu</a> to renew.
+                  {' '}Contact <a href="mailto:support@clavex.eu" style={{ color: "var(--ui-warning-text)" }}>support@clavex.eu</a> to renew.
                 </p>
               </div>
             </div>
           )}
           {/* License info card */}
-          <div style={{
+          <Card style={{
             display: 'flex', alignItems: 'center', gap: 12,
-            background: 'white', border: '0.5px solid var(--clavex-border)',
+            background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
             borderRadius: 'var(--clavex-radius-md)', padding: '10px 16px',
           }}>
             <div style={{
               width: 30, height: 30, borderRadius: 8, flexShrink: 0,
-              background: lic.auth_blocked ? '#FCEBEB' : lic.exceeds_limit ? '#FAEEDA' : 'var(--clavex-50)',
+              background: lic.auth_blocked ? "var(--ui-danger-surface)" : lic.exceeds_limit ? "var(--ui-warning-surface)" : 'var(--clavex-50)',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}>
               <Key style={{
                 width: 14, height: 14,
-                color: lic.auth_blocked ? '#A32D2D' : lic.exceeds_limit ? '#854F0B' : 'var(--clavex-700)',
+                color: lic.auth_blocked ? "var(--ui-danger)" : lic.exceeds_limit ? "var(--ui-warning-text)" : 'var(--clavex-700)',
               }} />
             </div>
             <div style={{ flex: 1 }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--clavex-ink)', textTransform: 'capitalize' }}>
                 {lic.tier === 'community' ? 'Community edition' : `${lic.tier} license`}
               </span>
-              <span style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginLeft: 12 }}>
+              <span style={{ fontSize: 12, color: 'var(--ui-muted)', marginLeft: 12 }}>
                 {lic.current_org_count} / {lic.org_limit} org{lic.org_limit !== 1 ? 's' : ''}
               </span>
               {lic.license_expires_at && (
-                <span style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginLeft: 12 }}>
+                <span style={{ fontSize: 12, color: 'var(--ui-muted)', marginLeft: 12 }}>
                   · expires {new Date(lic.license_expires_at).toLocaleDateString()}
                 </span>
               )}
@@ -412,7 +412,7 @@ export default function HealthDashboardPage() {
             <Badge variant={lic.auth_blocked ? 'red' : lic.exceeds_limit ? 'yellow' : 'green'}>
               {lic.auth_blocked ? 'Blocked' : lic.exceeds_limit ? 'Over limit' : 'OK'}
             </Badge>
-          </div>
+          </Card>
         </div>
       )}
 
@@ -422,24 +422,24 @@ export default function HealthDashboardPage() {
           {d.alerts.map((a, i) => (
             <div key={i} style={{
               display: 'flex', alignItems: 'flex-start', gap: 12,
-              background: a.type === 'high_failure_rate' ? '#FAEEDA' : '#FCEBEB',
-              border: `0.5px solid ${a.type === 'high_failure_rate' ? '#E8C97C' : '#E9B5B5'}`,
+              background: a.type === 'high_failure_rate' ? "var(--ui-warning-surface)" : "var(--ui-danger-surface)",
+              border: `0.5px solid ${a.type === 'high_failure_rate' ? "var(--ui-warning-text)" : "var(--ui-danger-surface)"}`,
               borderRadius: 'var(--clavex-radius-md)',
               padding: '10px 14px',
               marginBottom: 8,
             }}>
               <AlertTriangle style={{
                 width: 15, height: 15, flexShrink: 0, marginTop: 1,
-                color: a.type === 'high_failure_rate' ? '#854F0B' : '#A32D2D',
+                color: a.type === 'high_failure_rate' ? "var(--ui-warning-text)" : "var(--ui-danger)",
               }} />
               <div>
                 <span style={{
                   fontSize: 12, fontWeight: 700,
-                  color: a.type === 'high_failure_rate' ? '#854F0B' : '#A32D2D',
+                  color: a.type === 'high_failure_rate' ? "var(--ui-warning-text)" : "var(--ui-danger)",
                 }}>
                   {a.org_name}
                 </span>
-                <span style={{ fontSize: 12, color: '#5F5E5A', marginLeft: 8 }}>{a.detail}</span>
+                <span style={{ fontSize: 12, color: "var(--ui-muted)", marginLeft: 8 }}>{a.detail}</span>
               </div>
             </div>
           ))}
@@ -455,9 +455,9 @@ export default function HealthDashboardPage() {
         <SummaryCard icon={Building2} label="TOTAL ORGS"    value={d.totals.org_count}
           sub={`${d.totals.active_org_count} active`} />
         <SummaryCard icon={Users}     label="DAU TODAY"     value={d.totals.dau_total}
-          sub="distinct authenticated users" color="#185FA5" />
+          sub="distinct authenticated users" color="var(--ui-info-text)" />
         <SummaryCard icon={Activity}  label="LOGINS TODAY"  value={d.totals.logins_today}
-          sub="all organizations" color="#0F6E56" />
+          sub="all organizations" color="var(--ui-success-text)" />
         <SummaryCard icon={ShieldAlert} label="FAILURES TODAY" value={d.totals.failed_logins_today}
           sub={`${failurePct}% failure rate`}
           color={Number(failurePct) > 10 ? '#A32D2D' : '#5F5E5A'} />
@@ -466,7 +466,7 @@ export default function HealthDashboardPage() {
       {/* ── Workers ──────────────────────────────────────────────────────────── */}
       <p style={{
         fontSize: 11, fontWeight: 700, letterSpacing: '1.2px',
-        color: 'var(--clavex-neutral)', textTransform: 'uppercase', marginBottom: 10,
+        color: 'var(--ui-muted)', textTransform: 'uppercase', marginBottom: 10,
       }}>Background Workers</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12, marginBottom: 28 }}>
         {d.workers.map((w) => <WorkerCard key={w.name} w={w} />)}
@@ -475,18 +475,18 @@ export default function HealthDashboardPage() {
       {/* ── Org table ────────────────────────────────────────────────────────── */}
       <p style={{
         fontSize: 11, fontWeight: 700, letterSpacing: '1.2px',
-        color: 'var(--clavex-neutral)', textTransform: 'uppercase', marginBottom: 10,
+        color: 'var(--ui-muted)', textTransform: 'uppercase', marginBottom: 10,
       }}>Organizations</p>
       <Card>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <TableContainer label="Health Dashboard table"><table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
                 {['Organization', 'Status', 'Users', 'MAU', 'DAU', 'Logins today', 'Failures', 'Anomaly'].map((h) => (
                   <th key={h} style={{
                     padding: '10px 16px', textAlign: 'left',
                     fontSize: 11, fontWeight: 700, letterSpacing: '0.5px',
-                    color: 'var(--clavex-neutral)', whiteSpace: 'nowrap',
+                    color: 'var(--ui-muted)', whiteSpace: 'nowrap',
                   }}>{h}</th>
                 ))}
               </tr>
@@ -502,7 +502,7 @@ export default function HealthDashboardPage() {
                   }}>
                     <td style={{ padding: '11px 16px' }}>
                       <p style={{ fontWeight: 600, fontSize: 13, color: 'var(--clavex-ink)' }}>{org.name}</p>
-                      <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 1, fontFamily: 'monospace' }}>
+                      <p style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 1, fontFamily: 'monospace' }}>
                         {org.slug}
                       </p>
                     </td>
@@ -527,15 +527,15 @@ export default function HealthDashboardPage() {
                       {org.failed_logins_today > 0 ? (
                         <span style={{
                           fontSize: 12, fontWeight: 700,
-                          color: org.anomaly_score < 70 ? '#A32D2D' : 'var(--clavex-ink)',
+                          color: org.anomaly_score < 70 ? "var(--ui-danger)" : 'var(--clavex-ink)',
                         }}>
                           {fmtNum(org.failed_logins_today)}
-                          <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)', marginLeft: 4 }}>
+                          <span style={{ fontWeight: 400, color: 'var(--ui-muted)', marginLeft: 4 }}>
                             ({failPct}%)
                           </span>
                         </span>
                       ) : (
-                        <span style={{ fontSize: 13, color: 'var(--clavex-neutral)' }}>—</span>
+                        <span style={{ fontSize: 13, color: 'var(--ui-muted)' }}>—</span>
                       )}
                     </td>
                     <td style={{ padding: '11px 16px' }}>
@@ -546,28 +546,28 @@ export default function HealthDashboardPage() {
               })}
               {d.orgs.length === 0 && (
                 <tr>
-                  <td colSpan={8} style={{ padding: '32px 16px', textAlign: 'center', fontSize: 13, color: 'var(--clavex-neutral)' }}>
+                  <td colSpan={8} style={{ padding: '32px 16px', textAlign: 'center', fontSize: 13, color: 'var(--ui-muted)' }}>
                     No organizations found
                   </td>
                 </tr>
               )}
             </tbody>
-          </table>
+          </table></TableContainer>
         </div>
       </Card>
 
       {/* ── DB info footer ────────────────────────────────────────────────────── */}
-      <div style={{
+      <Card style={{
         marginTop: 20, padding: '10px 14px',
-        background: 'white', border: '0.5px solid var(--clavex-border)',
+        background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
         borderRadius: 'var(--clavex-radius-md)',
         display: 'flex', alignItems: 'center', gap: 8,
       }}>
-        <Database style={{ width: 13, height: 13, color: 'var(--clavex-neutral)' }} />
-        <span style={{ fontSize: 12, color: 'var(--clavex-neutral)', fontFamily: 'monospace' }}>
+        <Database style={{ width: 13, height: 13, color: 'var(--ui-muted)' }} />
+        <span style={{ fontSize: 12, color: 'var(--ui-muted)', fontFamily: 'monospace' }}>
           {d.db_version}
         </span>
-      </div>
+      </Card>
 
       {/* ── Rotate signing key confirmation modal ────────────────────────── */}
       <Modal
@@ -583,7 +583,7 @@ export default function HealthDashboardPage() {
           <Button
             onClick={() => rotateKeyM.mutate()}
             loading={rotateKeyM.isPending}
-            style={{ background: '#A32D2D', borderColor: '#A32D2D' }}
+            style={{ background: "var(--ui-danger)", borderColor: "var(--ui-danger)" }}
           >
             <RotateCcw className="h-4 w-4" />
             Rotate Now
@@ -605,7 +605,7 @@ export default function HealthDashboardPage() {
           <Button
             onClick={() => rotateEncKeyM.mutate()}
             loading={rotateEncKeyM.isPending}
-            style={{ background: '#A32D2D', borderColor: '#A32D2D' }}
+            style={{ background: "var(--ui-danger)", borderColor: "var(--ui-danger)" }}
           >
             <RotateCcw className="h-4 w-4" />
             Rotate Now

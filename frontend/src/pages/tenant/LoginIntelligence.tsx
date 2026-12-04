@@ -1,9 +1,10 @@
+import { Button , Card , TableContainer } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api, { toArr } from '@/lib/api'
 import toast from 'react-hot-toast'
 import { AlertTriangle, MapPin, RefreshCw, ShieldAlert, TrendingUp, Wifi, User, Clock } from 'lucide-react'
-import world from '@/data/world-110m'
+import world, { type CountryGeo } from '@/data/world-110m'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -62,7 +63,7 @@ function heatColor(ratio: number) {
 // ── Common styles ─────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -93,16 +94,16 @@ function CountryHeatmap({ data }: { data: CountryCount[] }) {
           const ratio = count / maxCount
           return (
             <div key={cc} className="relative group rounded-lg flex flex-col items-center justify-center py-2 cursor-default"
-              style={{ background: count ? heatColor(ratio) : 'rgba(0,0,0,0.03)', transition: 'background 0.2s' }}>
+              style={{ background: count ? heatColor(ratio) : "var(--ui-surface-muted)", transition: 'background 0.2s' }}>
               <span className="text-lg leading-none">{flagEmoji(cc)}</span>
-              <span className="text-[10px] font-mono mt-0.5" style={{ color: count ? 'white' : 'var(--clavex-neutral)' }}>
+              <span className="text-[10px] font-mono mt-0.5" style={{ color: 'var(--ui-text)' }}>
                 {cc}
               </span>
               {/* Tooltip */}
               {count > 0 && (
                 <div className="absolute bottom-full mb-1 hidden group-hover:block z-20 pointer-events-none">
                   <div className="rounded px-2 py-1 text-xs whitespace-nowrap shadow-lg"
-                    style={{ background: 'var(--clavex-ink)', color: 'white' }}>
+                    style={{ background: 'var(--clavex-ink)', color: "var(--ui-surface)" }}>
                     {count} logins
                   </div>
                 </div>
@@ -111,7 +112,7 @@ function CountryHeatmap({ data }: { data: CountryCount[] }) {
           )
         })}
       </div>
-      <p className="text-[11px] mt-2" style={{ color: 'var(--clavex-neutral)' }}>
+      <p className="text-[11px] mt-2" style={{ color: 'var(--ui-muted)' }}>
         Darker = more logins · hover a cell for count
       </p>
     </div>
@@ -135,9 +136,9 @@ function projectRing(ring: number[][]): string {
   return d + 'Z'
 }
 
-function countryPath(geo: { t: string; c: number[][][] | number[][][][] }): string {
-  if (geo.t === 'Polygon') return (geo.c as number[][][]).map(projectRing).join('')
-  return (geo.c as number[][][][]).map((poly) => poly.map(projectRing).join('')).join('')
+function countryPath(geo: CountryGeo): string {
+  if (geo.t === 'Polygon') return geo.c.map(projectRing).join('')
+  return geo.c.map((poly) => poly.map(projectRing).join('')).join('')
 }
 
 function WorldChoropleth({ data }: { data: CountryCount[] }) {
@@ -164,7 +165,7 @@ function WorldChoropleth({ data }: { data: CountryCount[] }) {
           )
         })}
       </svg>
-      <p className="text-[11px] mt-2" style={{ color: 'var(--clavex-neutral)' }}>
+      <p className="text-[11px] mt-2" style={{ color: 'var(--ui-muted)' }}>
         Countries shaded by login volume · hover a country for its count
       </p>
     </div>
@@ -183,7 +184,7 @@ function AnomalyFeed({ alerts, recentLogins }: { alerts: ImpossibleTravelAlert[]
       text: `Impossible travel detected`,
       sub: `${a.email} · ${flagEmoji(a.country1)} ${a.country1} → ${flagEmoji(a.country2)} ${a.country2}`,
       ts: a.occurred_at,
-      color: '#f87171',
+      color: 'var(--ui-danger-text)',
     })
   }
 
@@ -194,7 +195,7 @@ function AnomalyFeed({ alerts, recentLogins }: { alerts: ImpossibleTravelAlert[]
         text: `Login attempt from datacenter ASN`,
         sub: `${l.ip_address} · ${l.asn_org} · ${flagEmoji(l.country_code)}`,
         ts: l.created_at,
-        color: '#fbbf24',
+        color: 'var(--ui-warning-text)',
       })
     }
     if (l.risk_score && l.risk_score >= 70) {
@@ -203,7 +204,7 @@ function AnomalyFeed({ alerts, recentLogins }: { alerts: ImpossibleTravelAlert[]
         text: `High-risk login (score ${l.risk_score})`,
         sub: `${l.email ?? 'unknown'} · ${l.ip_address} · ${flagEmoji(l.country_code)} ${l.city ?? ''}`,
         ts: l.created_at,
-        color: '#f87171',
+        color: 'var(--ui-danger-text)',
       })
     }
   }
@@ -212,7 +213,7 @@ function AnomalyFeed({ alerts, recentLogins }: { alerts: ImpossibleTravelAlert[]
 
   if (items.length === 0) {
     return (
-      <div className="text-center py-8" style={{ color: 'var(--clavex-neutral)' }}>
+      <div className="text-center py-8" style={{ color: 'var(--ui-muted)' }}>
         <ShieldAlert size={24} className="mx-auto mb-2 opacity-30" />
         <p className="text-sm">No anomalies detected in the last 24 hours</p>
       </div>
@@ -229,7 +230,7 @@ function AnomalyFeed({ alerts, recentLogins }: { alerts: ImpossibleTravelAlert[]
             <p className="text-sm font-semibold" style={{ color: 'var(--clavex-ink)' }}>{item.text}</p>
             <p className="text-xs truncate mt-0.5" style={{ color: 'var(--clavex-ink-subtle)' }}>{item.sub}</p>
           </div>
-          <span className="text-xs flex-shrink-0 ml-auto" style={{ color: 'var(--clavex-neutral)' }}>{relTime(item.ts)}</span>
+          <span className="text-xs flex-shrink-0 ml-auto" style={{ color: 'var(--ui-muted)' }}>{relTime(item.ts)}</span>
         </div>
       ))}
     </div>
@@ -239,7 +240,7 @@ function AnomalyFeed({ alerts, recentLogins }: { alerts: ImpossibleTravelAlert[]
 // ── Sparkline ─────────────────────────────────────────────────────────────────
 
 function Sparkline({ data }: { data: HourlyBucket[] }) {
-  if (!data.length) return <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No data</p>
+  if (!data.length) return <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No data</p>
   const maxLogins = Math.max(...data.map((d) => d.logins), 1)
   const H = 56
 
@@ -253,14 +254,14 @@ function Sparkline({ data }: { data: HourlyBucket[] }) {
           <div key={i} className="flex-1 flex flex-col items-center justify-end group relative" style={{ height: H }}>
             <div className="absolute bottom-full mb-1 hidden group-hover:block z-10 pointer-events-none">
               <div className="rounded px-2 py-1 text-[10px] whitespace-nowrap shadow"
-                style={{ background: 'var(--clavex-ink)', color: 'white' }}>
+                style={{ background: 'var(--clavex-ink)', color: "var(--ui-surface)" }}>
                 {hour} · {d.logins}↑ {d.failures}✗
               </div>
             </div>
             {d.failures > 0 && (
-              <div style={{ width: '100%', height: failH, background: 'rgba(239,68,68,0.5)', borderRadius: '2px 2px 0 0' }} />
+              <div style={{ width: '100%', height: failH, background: "var(--ui-danger-surface)", borderRadius: '2px 2px 0 0' }} />
             )}
-            <div style={{ width: '100%', height: Math.max(loginH - failH, 2), background: 'rgba(93,202,165,0.45)', borderRadius: '2px 2px 0 0' }} />
+            <div style={{ width: '100%', height: Math.max(loginH - failH, 2), background: "var(--ui-surface-muted)", borderRadius: '2px 2px 0 0' }} />
           </div>
         )
       })}
@@ -327,122 +328,122 @@ export default function LoginIntelligencePage() {
           <h1 className="text-2xl font-bold" style={{ color: 'var(--clavex-ink)' }}>Login Intelligence</h1>
           <p className="text-sm mt-1" style={{ color: 'var(--clavex-ink-subtle)' }}>
             Geographic heatmap · anomaly signals · failed IP feed
-            {updatedAt && <span className="ml-2" style={{ color: 'var(--clavex-neutral)' }}>· Updated {updatedAt.toLocaleTimeString()}</span>}
+            {updatedAt && <span className="ml-2" style={{ color: 'var(--ui-muted)' }}>· Updated {updatedAt.toLocaleTimeString()}</span>}
           </p>
         </div>
-        <button onClick={load} disabled={loading}
+        <Button variant="secondary" onClick={load} disabled={loading}
           className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm"
-          style={{ background: 'rgba(93,202,165,0.1)', color: 'var(--clavex-primary)' }}>
+          style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}>
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
-        </button>
+        </Button>
       </div>
 
       {loading && !summary ? (
         <div className="flex items-center justify-center py-24">
-          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--clavex-primary)' }} />
+          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
         </div>
       ) : (
         <>
           {/* KPI strip */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              { icon: TrendingUp, label: 'Total logins', value: totalLogins.toLocaleString(), color: 'var(--clavex-primary)' },
-              { icon: ShieldAlert, label: 'Failed logins', value: totalFailed.toLocaleString(), color: '#f87171' },
-              { icon: Wifi, label: 'Unique IPs', value: uniqueIPs.toLocaleString(), color: '#a78bfa' },
-              { icon: AlertTriangle, label: 'Anomalies', value: (summary?.impossible_travel_alerts.length ?? 0).toLocaleString(), color: '#fbbf24' },
+              { icon: TrendingUp, label: 'Total logins', value: totalLogins.toLocaleString(), color: 'var(--ui-action)' },
+              { icon: ShieldAlert, label: 'Failed logins', value: totalFailed.toLocaleString(), color: 'var(--ui-danger-text)' },
+              { icon: Wifi, label: 'Unique IPs', value: uniqueIPs.toLocaleString(), color: 'var(--ui-accent-text)' },
+              { icon: AlertTriangle, label: 'Anomalies', value: (summary?.impossible_travel_alerts.length ?? 0).toLocaleString(), color: 'var(--ui-warning-text)' },
             ].map(({ icon: Icon, label, value, color }) => (
-              <div key={label} style={card} className="flex items-center gap-3">
+              <Card key={label} style={card} className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"
                   style={{ background: `${color}18` }}>
                   <Icon size={16} style={{ color }} />
                 </div>
                 <div>
                   <p className="text-xl font-bold" style={{ color: 'var(--clavex-ink)' }}>{value}</p>
-                  <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>{label}</p>
+                  <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>{label}</p>
                 </div>
-              </div>
+              </Card>
             ))}
           </div>
 
           {/* World map */}
-          <div style={card}>
+          <Card style={card}>
             <h2 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-              <MapPin size={14} style={{ color: 'var(--clavex-primary)' }} /> Geographic distribution
+              <MapPin size={14} style={{ color: 'var(--ui-action)' }} /> Geographic distribution
             </h2>
             <WorldChoropleth data={summary?.country_breakdown ?? []} />
-          </div>
+          </Card>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             {/* Geographic heatmap */}
-            <div style={card}>
+            <Card style={card}>
               <h2 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-                <MapPin size={14} style={{ color: 'var(--clavex-primary)' }} /> Geographic heatmap
+                <MapPin size={14} style={{ color: 'var(--ui-action)' }} /> Geographic heatmap
               </h2>
               <CountryHeatmap data={summary?.country_breakdown ?? []} />
-            </div>
+            </Card>
 
             {/* Anomaly feed */}
-            <div style={card}>
+            <Card style={card}>
               <h2 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-                <AlertTriangle size={14} style={{ color: '#fbbf24' }} /> Anomaly signals
+                <AlertTriangle size={14} style={{ color: "var(--ui-warning-text)" }} /> Anomaly signals
               </h2>
               <AnomalyFeed
                 alerts={summary?.impossible_travel_alerts ?? []}
                 recentLogins={recentLogins}
               />
-            </div>
+            </Card>
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             {/* Hourly trend */}
-            <div style={card}>
+            <Card style={card}>
               <h2 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-                <Clock size={14} style={{ color: 'var(--clavex-primary)' }} /> Login volume · last 24 h
-                <span className="ml-auto flex items-center gap-2 text-xs font-normal" style={{ color: 'var(--clavex-neutral)' }}>
-                  <span className="w-2 h-2 rounded-sm inline-block" style={{ background: 'rgba(93,202,165,0.45)' }} /> logins
-                  <span className="w-2 h-2 rounded-sm inline-block" style={{ background: 'rgba(239,68,68,0.5)' }} /> failures
+                <Clock size={14} style={{ color: 'var(--ui-action)' }} /> Login volume · last 24 h
+                <span className="ml-auto flex items-center gap-2 text-xs font-normal" style={{ color: 'var(--ui-muted)' }}>
+                  <span className="w-2 h-2 rounded-sm inline-block" style={{ background: "var(--ui-surface-muted)" }} /> logins
+                  <span className="w-2 h-2 rounded-sm inline-block" style={{ background: "var(--ui-danger-surface)" }} /> failures
                 </span>
               </h2>
               <Sparkline data={summary?.hourly_trend ?? []} />
-            </div>
+            </Card>
 
             {/* Top failed IPs */}
-            <div style={card}>
+            <Card style={card}>
               <h2 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-                <Wifi size={14} style={{ color: '#f87171' }} /> Top failed login IPs
+                <Wifi size={14} style={{ color: "var(--ui-danger-text)" }} /> Top failed login IPs
               </h2>
               {topFailedIPs.length === 0 ? (
-                <p className="text-sm text-center py-8" style={{ color: 'var(--clavex-neutral)' }}>No failed logins recorded</p>
+                <p className="text-sm text-center py-8" style={{ color: 'var(--ui-muted)' }}>No failed logins recorded</p>
               ) : (
                 <div className="space-y-1.5">
                   {topFailedIPs.map((ip, i) => (
                     <div key={ip.ip} className="flex items-center gap-3">
-                      <span className="text-xs w-4 text-right flex-shrink-0" style={{ color: 'var(--clavex-neutral)' }}>{i + 1}</span>
+                      <span className="text-xs w-4 text-right flex-shrink-0" style={{ color: 'var(--ui-muted)' }}>{i + 1}</span>
                       <span className="font-mono text-xs flex-1 truncate" style={{ color: 'var(--clavex-ink)' }}>{ip.ip}</span>
                       {ip.country_code && <span className="text-sm">{flagEmoji(ip.country_code)}</span>}
                       {ip.asn_org && (
-                        <span className="text-xs truncate max-w-[120px]" style={{ color: 'var(--clavex-neutral)' }} title={ip.asn_org}>
+                        <span className="text-xs truncate max-w-[120px]" style={{ color: 'var(--ui-muted)' }} title={ip.asn_org}>
                           {ip.asn_org}
                         </span>
                       )}
                       <span className="ml-auto text-xs font-semibold flex-shrink-0 px-2 py-0.5 rounded-full"
-                        style={{ background: 'rgba(239,68,68,0.1)', color: '#f87171' }}>
+                        style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)" }}>
                         {ip.count} fails
                       </span>
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+            </Card>
           </div>
 
           {/* Recent login activity table */}
-          <div style={card}>
+          <Card style={card}>
             <h2 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-              <User size={14} style={{ color: 'var(--clavex-primary)' }} /> Recent login events
+              <User size={14} style={{ color: 'var(--ui-action)' }} /> Recent login events
             </h2>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <TableContainer label="Login Intelligence table"><table className="w-full text-sm">
                 <thead>
                   <tr style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
                     {['Status', 'User', 'IP', 'Country', 'ASN', 'Time'].map((h) => (
@@ -455,21 +456,21 @@ export default function LoginIntelligencePage() {
                     <tr key={l.id} style={{ borderBottom: '0.5px solid var(--clavex-border-subtle)' }}>
                       <td className="py-2 pr-4">
                         <span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded"
-                          style={{ background: l.success ? 'rgba(93,202,165,0.12)' : 'rgba(239,68,68,0.1)', color: l.success ? 'var(--clavex-primary)' : '#f87171' }}>
+                          style={{ background: l.success ? "var(--ui-success-surface)" : "var(--ui-danger-surface)", color: l.success ? 'var(--ui-action)' : "var(--ui-danger-text)" }}>
                           {l.success ? '✓' : '✗'} {l.success ? 'OK' : 'FAIL'}
                         </span>
                       </td>
                       <td className="py-2 pr-4 text-xs truncate max-w-[140px]" style={{ color: 'var(--clavex-ink)' }}>{l.email ?? '—'}</td>
                       <td className="py-2 pr-4 font-mono text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>{l.ip_address ?? '—'}</td>
                       <td className="py-2 pr-4 text-sm">{flagEmoji(l.country_code)} <span className="text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>{l.country_code}</span></td>
-                      <td className="py-2 pr-4 text-xs truncate max-w-[120px]" style={{ color: 'var(--clavex-neutral)' }} title={l.asn_org}>{l.asn_org ?? '—'}</td>
-                      <td className="py-2 text-xs" style={{ color: 'var(--clavex-neutral)', whiteSpace: 'nowrap' }}>{relTime(l.created_at)}</td>
+                      <td className="py-2 pr-4 text-xs truncate max-w-[120px]" style={{ color: 'var(--ui-muted)' }} title={l.asn_org}>{l.asn_org ?? '—'}</td>
+                      <td className="py-2 text-xs" style={{ color: 'var(--ui-muted)', whiteSpace: 'nowrap' }}>{relTime(l.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></TableContainer>
             </div>
-          </div>
+          </Card>
         </>
       )}
     </div>

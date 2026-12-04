@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
-import { AlertBanner } from '@/components/ui'
+import { AlertBanner , Input, Button } from '@/components/ui'
 import api from '@/lib/api'
 import { Building2, Mail, Lock } from 'lucide-react'
 import { ClavexLogo } from '@/components/logo/ClavexLogo'
@@ -42,13 +42,13 @@ export default function LoginPage() {
           <div style={{
             position: 'absolute', top: -80, right: -80,
             width: 380, height: 380, borderRadius: '50%',
-            background: 'var(--clavex-primary)',
+            background: 'var(--ui-action)',
             filter: 'blur(80px)',
           }} />
           <div style={{
             position: 'absolute', bottom: -100, left: -60,
             width: 320, height: 320, borderRadius: '50%',
-            background: 'var(--clavex-400)',
+            background: 'var(--ui-action)',
             filter: 'blur(80px)',
           }} />
         </div>
@@ -60,14 +60,14 @@ export default function LoginPage() {
 
         {/* Middle: tagline */}
         <div className="relative">
-          <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '2.5px', color: 'rgba(196,223,240,0.4)', marginBottom: 20, textTransform: 'uppercase' }}>
+          <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '2.5px', color: "var(--ui-muted)", marginBottom: 20, textTransform: 'uppercase' }}>
             Identity &amp; Access Management
           </p>
           <blockquote>
-            <span style={{ fontSize: 22, fontWeight: 300, lineHeight: 1.5, color: 'rgba(196,223,240,0.75)' }}>
+            <span style={{ fontSize: 22, fontWeight: 300, lineHeight: 1.5, color: "var(--ui-muted)" }}>
               "Identity that stays where you put it.{' '}
             </span>
-            <span style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.5, color: 'var(--clavex-400)' }}>
+            <span style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.5, color: 'var(--ui-action)' }}>
               In Europe."
             </span>
           </blockquote>
@@ -81,15 +81,15 @@ export default function LoginPage() {
               <div key={label} className="flex items-center gap-3">
                 <div style={{
                   width: 18, height: 18, borderRadius: '50%', flexShrink: 0,
-                  background: 'rgba(29,158,117,0.15)', border: '0.5px solid var(--clavex-primary)',
+                  background: "var(--ui-success-surface)", border: '0.5px solid var(--ui-action)',
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                 }}>
                   <svg width="9" height="7" viewBox="0 0 9 7" fill="none">
                     <path d="M1 3.5L3.5 6L8 1" stroke="#1D9E75" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                   </svg>
                 </div>
-                <span style={{ fontSize: 13, fontWeight: 500, color: 'rgba(196,223,240,0.8)' }}>{label}</span>
-                <span style={{ fontSize: 11, color: 'rgba(196,223,240,0.35)' }}>{note}</span>
+                <span style={{ fontSize: 13, fontWeight: 500, color: "var(--ui-muted)" }}>{label}</span>
+                <span style={{ fontSize: 11, color: "var(--ui-muted)" }}>{note}</span>
               </div>
             ))}
           </div>
@@ -97,7 +97,7 @@ export default function LoginPage() {
 
         {/* Bottom: compliance badges */}
         <div className="relative">
-          <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: '2px', color: 'rgba(196,223,240,0.3)', marginBottom: 10, textTransform: 'uppercase' }}>
+          <p style={{ fontSize: 9, fontWeight: 700, letterSpacing: '2px', color: "var(--ui-muted)", marginBottom: 10, textTransform: 'uppercase' }}>
             All data processed in EU
           </p>
           <div className="flex flex-wrap gap-2">
@@ -106,8 +106,8 @@ export default function LoginPage() {
                 padding: '3px 10px', borderRadius: 20, fontSize: 10, fontWeight: 700,
                 letterSpacing: '0.5px',
                 background: 'var(--clavex-dark-surface)',
-                border: '0.5px solid var(--clavex-primary)',
-                color: 'var(--clavex-400)',
+                border: '0.5px solid var(--ui-action)',
+                color: 'var(--ui-action)',
               }}>{badge}</span>
             ))}
           </div>
@@ -117,7 +117,7 @@ export default function LoginPage() {
       {/* Right panel — white 56% */}
       <div
         className="flex-1 flex items-center justify-center p-8"
-        style={{ background: 'white' }}
+        style={{ background: "var(--ui-surface)" }}
       >
         <div className="w-full max-w-[360px]">
           {/* Mobile logo */}
@@ -142,10 +142,10 @@ export default function LoginPage() {
                 Organization
               </label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5" style={{ color: 'var(--clavex-neutral)' }}>
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5" style={{ color: 'var(--ui-muted)' }}>
                   <Building2 className="h-4 w-4" />
                 </div>
-                <input
+                <Input
                   type="text"
                   value={orgSlug}
                   onChange={(e) => setOrgSlug(e.target.value)}
@@ -164,10 +164,10 @@ export default function LoginPage() {
                 Email
               </label>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5" style={{ color: 'var(--clavex-neutral)' }}>
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5" style={{ color: 'var(--ui-muted)' }}>
                   <Mail className="h-4 w-4" />
                 </div>
-                <input
+                <Input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -191,10 +191,10 @@ export default function LoginPage() {
                 </a>
               </div>
               <div className="relative">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5" style={{ color: 'var(--clavex-neutral)' }}>
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5" style={{ color: 'var(--ui-muted)' }}>
                   <Lock className="h-4 w-4" />
                 </div>
-                <input
+                <Input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -207,13 +207,13 @@ export default function LoginPage() {
 
             {error && <AlertBanner variant="danger">{error}</AlertBanner>}
 
-            <button
+            <Button variant="secondary"
               type="submit"
               disabled={loading}
               style={{
                 width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                background: loading ? 'var(--clavex-700)' : 'var(--clavex-primary)',
-                color: 'white', border: 'none',
+                background: loading ? 'var(--clavex-700)' : 'var(--ui-action)',
+                color: "var(--ui-surface)", border: 'none',
                 borderRadius: 'var(--clavex-radius-md)',
                 padding: '12px 24px', fontSize: 14, fontWeight: 600,
                 cursor: loading ? 'not-allowed' : 'pointer',
@@ -221,21 +221,21 @@ export default function LoginPage() {
                 marginTop: 8,
               }}
               onMouseEnter={(e) => { if (!loading) (e.currentTarget.style.background = 'var(--clavex-700)') }}
-              onMouseLeave={(e) => { if (!loading) (e.currentTarget.style.background = 'var(--clavex-primary)') }}
+              onMouseLeave={(e) => { if (!loading) (e.currentTarget.style.background = 'var(--ui-action)') }}
             >
               {loading ? (
-                <div style={{ width: 16, height: 16, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', animation: 'spin 0.7s linear infinite' }} />
+                <div style={{ width: 16, height: 16, borderRadius: '50%', border: "2px solid var(--ui-muted)", borderTopColor: "var(--ui-surface)", animation: 'spin 0.7s linear infinite' }} />
               ) : null}
               {loading ? 'Signing in…' : 'Sign in →'}
-            </button>
+            </Button>
           </form>
 
           {/* Footer */}
-          <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', textAlign: 'center', marginTop: 32 }}>
+          <p style={{ fontSize: 11, color: 'var(--ui-muted)', textAlign: 'center', marginTop: 32 }}>
             Protected by{' '}
             <span style={{ fontWeight: 700, color: 'var(--clavex-700)' }}>Clavex</span>
             {' · '}
-            <a href="#" style={{ color: 'var(--clavex-neutral)' }} onClick={(e) => e.preventDefault()}>Privacy Policy</a>
+            <a href="#" style={{ color: 'var(--ui-muted)' }} onClick={(e) => e.preventDefault()}>Privacy Policy</a>
             {' · '}
             <span>Data stored in EU</span>
           </p>

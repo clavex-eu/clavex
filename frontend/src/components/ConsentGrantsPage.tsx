@@ -58,7 +58,7 @@ function AuthDetailCard({ detail }: { detail: AuthDetail }) {
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white overflow-hidden text-sm">
-      <button
+      <Button  variant="secondary"
         className="flex w-full items-center justify-between px-3 py-2 hover:bg-gray-50 transition-colors"
         onClick={() => setOpen((v) => !v)}
       >
@@ -68,7 +68,7 @@ function AuthDetailCard({ detail }: { detail: AuthDetail }) {
         ) : (
           <ChevronRight className="h-4 w-4 text-gray-400" />
         )}
-      </button>
+      </Button>
       {open && (
         <div className="border-t border-gray-100 bg-gray-50 px-3 py-2">
           <pre className="text-xs text-gray-600 whitespace-pre-wrap break-all">
@@ -103,7 +103,7 @@ function GrantRow({
     >
       {/* Header row */}
       <div className="flex items-start gap-3 px-4 py-3">
-        <button
+        <Button variant="secondary"
           className="mt-0.5 shrink-0 text-gray-400 hover:text-gray-700"
           onClick={() => setExpanded((v) => !v)}
           title={expanded ? 'Collapse' : 'Expand details'}
@@ -113,7 +113,7 @@ function GrantRow({
           ) : (
             <ChevronRight className="h-4 w-4" />
           )}
-        </button>
+        </Button>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -259,7 +259,7 @@ export default function ConsentGrantsPage({ orgId }: Props) {
       {/* Tabs */}
       <div className="flex gap-1 border-b border-gray-200 pb-0">
         {(['active', 'revoked', 'all'] as const).map((f) => (
-          <button
+          <Button variant="secondary"
             key={f}
             onClick={() => setFilter(f)}
             className={`px-3 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px ${
@@ -274,7 +274,7 @@ export default function ConsentGrantsPage({ orgId }: Props) {
                 {activeCount}
               </span>
             )}
-          </button>
+          </Button>
         ))}
       </div>
 

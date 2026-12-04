@@ -1,3 +1,4 @@
+import { TabBar } from '@/components/ui/TabBar'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -131,13 +132,13 @@ function EmailPolicyPanel({ orgId }: { orgId: string }) {
                 <span key={d} className="inline-flex items-center gap-1 rounded-full px-3 py-1 bg-[#E1F5EE] text-[#0F6E56] text-xs font-medium">
                   <Check size={11} />
                   {d}
-                  <button
+                  <Button variant="danger"
                     onClick={() => removeAllowlist(d)}
                     className="ml-1 hover:text-[#0F6E56]/60 transition-colors"
                     aria-label={`Remove ${d} from allowlist`}
                   >
                     <X size={11} />
-                  </button>
+                  </Button>
                 </span>
               ))}
             </div>
@@ -160,7 +161,7 @@ function EmailPolicyPanel({ orgId }: { orgId: string }) {
             onKeyDown={(e) => e.key === 'Enter' && addBlocklist()}
             className="flex-1"
           />
-          <Button size="sm" variant="danger" onClick={addBlocklist} loading={save.isPending}>
+          <Button size="sm" variant="secondary" onClick={addBlocklist} loading={save.isPending}>
             <Plus size={14} /> Block
           </Button>
         </div>
@@ -172,13 +173,13 @@ function EmailPolicyPanel({ orgId }: { orgId: string }) {
                 <span key={d} className="inline-flex items-center gap-1 rounded-full px-3 py-1 bg-[#FCEBEB] text-[#A32D2D] text-xs font-medium">
                   <X size={11} />
                   {d}
-                  <button
+                  <Button variant="danger"
                     onClick={() => removeBlocklist(d)}
                     className="ml-1 hover:text-[#A32D2D]/60 transition-colors"
                     aria-label={`Remove ${d} from blocklist`}
                   >
                     <Trash2 size={11} />
-                  </button>
+                  </Button>
                 </span>
               ))}
             </div>
@@ -232,19 +233,19 @@ function FlagRow({ flag, orgId, onDelete, onToggle }: FlagRowProps) {
   return (
     <div className="border border-[#E8E7E3] rounded-lg overflow-hidden">
       <div className="flex items-center gap-3 px-4 py-3 bg-white">
-        <button
+        <Button aria-label="Expand or collapse section" variant="secondary"
           onClick={() => setExpanded((v) => !v)}
           className="text-[#5F5E5A] hover:text-[#1A2332] transition-colors"
         >
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        </button>
+        </Button>
 
         <code className="text-sm font-mono font-semibold text-[#185FA5] flex-1">
           {flag.key}
         </code>
 
         {editMode ? (
-          <input
+          <Input
             value={desc}
             onChange={(e) => setDesc(e.target.value)}
             className="text-xs border border-[#E8E7E3] rounded px-2 py-1 flex-1 mr-2"
@@ -255,7 +256,7 @@ function FlagRow({ flag, orgId, onDelete, onToggle }: FlagRowProps) {
         )}
 
         {/* Toggle */}
-        <button
+        <Button variant="secondary"
           onClick={() => {
             if (editMode) {
               upsert.mutate({ key: flag.key, description: desc, value: flag.value })
@@ -269,7 +270,7 @@ function FlagRow({ flag, orgId, onDelete, onToggle }: FlagRowProps) {
           {flag.value
             ? <ToggleRight size={22} className="text-[#0F6E56]" />
             : <ToggleLeft size={22} className="text-[#9E9E9B]" />}
-        </button>
+        </Button>
 
         <Badge variant={flag.value ? 'green' : 'gray'}>{flag.value ? 'on' : 'off'}</Badge>
 
@@ -283,14 +284,14 @@ function FlagRow({ flag, orgId, onDelete, onToggle }: FlagRowProps) {
             </Button>
           </>
         ) : (
-          <button onClick={() => setEditMode(true)} className="text-[#5F5E5A] hover:text-[#1A2332] p-1" aria-label="Edit">
+          <Button variant="secondary" onClick={() => setEditMode(true)} className="text-[#5F5E5A] hover:text-[#1A2332] p-1" aria-label="Edit">
             <Pencil size={13} />
-          </button>
+          </Button>
         )}
 
-        <button onClick={onDelete} className="text-[#5F5E5A] hover:text-[#A32D2D] p-1 transition-colors" aria-label="Delete flag">
+        <Button variant="danger" onClick={onDelete} className="text-[#5F5E5A] hover:text-[#A32D2D] p-1 transition-colors" aria-label="Delete flag">
           <Trash2 size={13} />
-        </button>
+        </Button>
       </div>
 
       {expanded && (
@@ -310,13 +311,13 @@ function FlagRow({ flag, orgId, onDelete, onToggle }: FlagRowProps) {
                     {ov.target_type === 'user' ? <User size={12} className="text-[#534AB7]" /> : <Users size={12} className="text-[#185FA5]" />}
                     <span className="font-mono text-[#1A2332]">{ov.target_id}</span>
                     <Badge variant={ov.value ? 'green' : 'gray'}>{ov.value ? 'on' : 'off'}</Badge>
-                    <button
+                    <Button variant="danger"
                       onClick={() => deleteOverride.mutate({ target_type: ov.target_type, target_id: ov.target_id })}
                       className="text-[#5F5E5A] hover:text-[#A32D2D]"
                       aria-label="Remove override"
                     >
                       <X size={11} />
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -424,7 +425,7 @@ function FeatureFlagsPanel({ orgId }: { orgId: string }) {
           />
           <label className="flex items-center gap-3 text-sm">
             <span className="text-[#1A2332]">Default value</span>
-            <button
+            <Button variant="secondary"
               onClick={() => setNewVal((v) => !v)}
               className="transition-colors"
               aria-label="Toggle default value"
@@ -432,7 +433,7 @@ function FeatureFlagsPanel({ orgId }: { orgId: string }) {
               {newVal
                 ? <ToggleRight size={22} className="text-[#0F6E56]" />
                 : <ToggleLeft size={22} className="text-[#9E9E9B]" />}
-            </button>
+            </Button>
             <Badge variant={newVal ? 'green' : 'gray'}>{newVal ? 'on' : 'off'}</Badge>
           </label>
           <div className="flex gap-2 justify-end pt-2">
@@ -480,9 +481,9 @@ export default function SecurityCenterPage() {
       />
 
       {/* Tab bar */}
-      <div className="flex gap-1 border-b border-[#E8E7E3]">
+      <TabBar className="flex gap-1 border-b border-[#E8E7E3]">
         {TABS.map(({ id, label, icon: Icon }) => (
-          <button
+          <Button role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} variant="unstyled"
             key={id}
             onClick={() => setTab(id)}
             className={[
@@ -494,9 +495,9 @@ export default function SecurityCenterPage() {
           >
             <Icon size={15} />
             {label}
-          </button>
+          </Button>
         ))}
-      </div>
+      </TabBar>
 
       <Card>
         <div className="p-6">

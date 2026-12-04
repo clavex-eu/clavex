@@ -1,10 +1,11 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 import { LayoutTemplate, RotateCcw } from 'lucide-react'
-import { Button, Card, PageHeader, Spinner, AlertBanner, Badge } from '@/components/ui'
+import { Button, Card, PageHeader, Spinner, AlertBanner, Badge , Textarea } from '@/components/ui'
 
 interface LoginTemplateInfo {
   has_custom_template: boolean
@@ -36,11 +37,11 @@ export default function LoginTemplatePage() {
 
   useEffect(() => {
     if (rawData !== undefined && !isDirty) setHtml(rawData)
-  }, [rawData])
+  }, [rawData, isDirty])
 
   useEffect(() => {
     if (data && !data.has_custom_template && !isDirty) setHtml('')
-  }, [data])
+  }, [data, isDirty])
 
   const save = useMutation({
     mutationFn: (body: { html: string }) =>
@@ -93,7 +94,7 @@ export default function LoginTemplatePage() {
       <Card className="p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <LayoutTemplate size={18} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <LayoutTemplate size={18} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
             <p className="text-sm font-semibold">HTML template</p>
           </div>
           <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>
@@ -104,13 +105,13 @@ export default function LoginTemplatePage() {
           </div>
         </div>
 
-        <textarea
+        <Textarea
           className="w-full rounded-lg px-4 py-3 font-mono text-xs resize-y outline-none"
           style={{
             minHeight: 360,
             border: '0.5px solid var(--clavex-border)',
-            background: 'var(--clavex-dark, #0D1F2D)',
-            color: '#C4DFF0',
+            background: "var(--clavex-dark, var(--ui-nav))",
+            color: "var(--ui-nav-text)",
             lineHeight: 1.6,
           }}
           placeholder={`<!DOCTYPE html>\n<html>\n<head><title>Sign in</title></head>\n<body>\n  <!-- Use {{.Error}} {{.FormAction}} template variables -->\n</body>\n</html>`}
@@ -124,7 +125,7 @@ export default function LoginTemplatePage() {
             <Button
               variant="danger"
               size="sm"
-              onClick={() => { if (confirm('Revert to the built-in login page?')) remove.mutate() }}
+              onClick={async () => { if ((await confirmAction('Revert to the built-in login page?'))) remove.mutate() }}
               loading={remove.isPending}
             >
               <RotateCcw size={14} /> Revert to default
@@ -157,7 +158,7 @@ export default function LoginTemplatePage() {
             ['{{.RelayState}}', 'Hidden relay state field value'],
           ].map(([v, desc]) => (
             <div key={v} className="flex gap-3 py-1" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
-              <span style={{ color: 'var(--clavex-primary)' }}>{v}</span>
+              <span style={{ color: 'var(--ui-action)' }}>{v}</span>
               <span style={{ color: 'var(--clavex-ink-subtle)' }}>{desc}</span>
             </div>
           ))}

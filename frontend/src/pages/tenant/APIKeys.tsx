@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input, Select, Modal , Card, PageHeader } from '@/components/ui'
 import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -37,7 +39,7 @@ const SCOPE_OPTIONS = [
 ]
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)',
+  background: 'var(--ui-surface)',
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -49,7 +51,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   border: '0.5px solid var(--clavex-border)',
   fontSize: 13,
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-text)',
   boxSizing: 'border-box',
 }
@@ -57,7 +59,7 @@ const inputStyle: React.CSSProperties = {
 const btnPrimary: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6,
   padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-  background: 'var(--clavex-primary)', color: 'white', border: 'none', cursor: 'pointer',
+  background: 'var(--ui-action)', color: "var(--ui-surface)", border: 'none', cursor: 'pointer',
 }
 
 function formatDate(iso?: string) {
@@ -80,7 +82,7 @@ export default function APIKeysPage() {
   })
 
   // Tokens the current admin holds — the only permissions they may grant.
-  const { data: heldTokens = [] } = useQuery<string[]>({
+  const { data: heldTokens = [], isSuccess: permissionsReady } = useQuery<string[]>({
     queryKey: ['my-admin-permissions', orgId],
     queryFn: () => api.get(`/organizations/${orgId}/my-admin-permissions`).then(r => toArr<string>(r.data)),
     enabled: !!orgId,
@@ -99,6 +101,10 @@ export default function APIKeysPage() {
     const held = new Set(heldTokens)
     return catalogue.filter(p => held.has(p.token))
   }, [catalogue, heldTokens])
+
+  // The mounted API uses RequireResourcePermission("security"): writes require
+  // the existing security:write token, including legacy/superadmin effective permissions.
+  const canManageKeys = permissionsReady && heldTokens.includes('security:write')
 
   const createM = useMutation({
     mutationFn: (body: { name: string; scope: string; permissions: string[]; expires_at?: string }) =>
@@ -135,6 +141,7 @@ export default function APIKeysPage() {
   }
 
   function handleCreate() {
+    if (!canManageKeys) return
     const body: { name: string; scope: string; permissions: string[]; expires_at?: string } = {
       name: form.name.trim(),
       scope: form.scope,
@@ -146,90 +153,80 @@ export default function APIKeysPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <KeyRound size={22} color="var(--clavex-primary)" />
-          <div>
-            <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>API Keys</h1>
-            <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
-              Org-scoped machine keys for the Admin API (e.g. the Kubernetes operator, CI/CD).
-              A key can only carry permissions you hold. Shown once at creation.
-            </p>
-          </div>
-        </div>
-        <button style={btnPrimary} onClick={() => setCreating(true)}>
-          <Plus size={14} /> New API key
-        </button>
-      </div>
+      <PageHeader title="API Keys"
+        subtitle="Org-scoped machine keys for the Admin API (e.g. the Kubernetes operator, CI/CD). A key can only carry permissions you hold. Shown once at creation."
+        action={<Button variant="primary" disabled={!canManageKeys}
+          title={canManageKeys ? undefined : 'Requires security:write permission'} onClick={() => setCreating(true)}>
+          <Plus size={14}/> New API key</Button>}/>
 
       {/* Newly created key banner */}
       {createdKey && (
         <div style={{
-          background: '#E1F5EE', border: '0.5px solid #0F6E56', borderRadius: 12,
+          background: "var(--ui-success-surface)", border: "0.5px solid var(--ui-success-text)", borderRadius: 12,
           padding: '16px 20px', marginBottom: 20, display: 'flex', alignItems: 'flex-start', gap: 16,
         }}>
           <div style={{ flex: 1 }}>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#0F6E56', marginBottom: 8 }}>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-success-text)", marginBottom: 8 }}>
               Copy your new API key — it won't be shown again
             </p>
             <code style={{
-              display: 'block', padding: '8px 12px', borderRadius: 6, background: 'white',
+              display: 'block', padding: '8px 12px', borderRadius: 6, background: "var(--ui-surface)",
               border: '0.5px solid var(--clavex-border)', fontSize: 13, wordBreak: 'break-all',
               fontFamily: 'monospace', color: 'var(--clavex-ink)',
             }}>{createdKey}</code>
           </div>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-            <button style={{ ...btnPrimary, background: 'white', color: 'var(--clavex-text)', border: '0.5px solid var(--clavex-border)' }}
+            <Button variant="secondary" style={{ ...btnPrimary, background: "var(--ui-surface)", color: 'var(--clavex-text)', border: '0.5px solid var(--clavex-border)' }}
               onClick={() => { navigator.clipboard.writeText(createdKey); toast.success('Copied!') }}>
               <Copy size={14} /> Copy
-            </button>
-            <button style={{ padding: '8px 12px', borderRadius: 8, fontSize: 13, border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--clavex-neutral)' }}
-              onClick={() => setCreatedKey(null)}>Dismiss</button>
+            </Button>
+            <Button variant="unstyled" style={{ padding: '8px 12px', borderRadius: 8, fontSize: 13, border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--ui-muted)' }}
+              onClick={() => setCreatedKey(null)}>Dismiss</Button>
           </div>
         </div>
       )}
 
       {/* Create form */}
       {creating && (
-        <div style={{ ...card, marginBottom: 20 }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 16px' }}>Create API key</h2>
+        <Modal open={creating && canManageKeys} title="Create API key" size="2xl" onClose={() => setCreating(false)}>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Name *</label>
-              <input style={inputStyle} value={form.name}
+
+              <Input label={<>Name *</>}  style={inputStyle} value={form.name}
                 onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. clavex-operator, CI/CD" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Scope</label>
-              <select style={inputStyle} value={form.scope}
+
+              <Select label={<>Scope</>}  style={inputStyle} value={form.scope}
                 onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}>
                 {SCOPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
+              </Select>
             </div>
             <div style={{ gridColumn: 'span 2' }}>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Expires at <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(optional)</span></label>
-              <input style={inputStyle} type="datetime-local" value={form.expires_at}
+
+              <Input label={<>Expires at <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(optional)</span></>}  style={inputStyle} type="datetime-local" value={form.expires_at}
                 onChange={e => setForm(f => ({ ...f, expires_at: e.target.value }))} />
             </div>
           </div>
 
           <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 8 }}>
-            Permissions * <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>(only permissions you hold are listed)</span>
+            Permissions * <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>(only permissions you hold are listed)</span>
           </label>
           {grantable.length === 0 ? (
-            <p style={{ fontSize: 12, color: 'var(--clavex-neutral)' }}>
+            <p style={{ fontSize: 12, color: 'var(--ui-muted)' }}>
               You hold no delegatable permissions, so you cannot mint a key.
             </p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, maxHeight: 260, overflowY: 'auto', paddingRight: 4 }}>
               {grantable.map(p => (
                 <label key={p.token} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={form.permissions.includes(p.token)}
+                  <Input type="checkbox" checked={form.permissions.includes(p.token)}
                     onChange={() => togglePerm(p.token)} style={{ marginTop: 2 }} />
                   <span>
-                    <code style={{ fontSize: 12, color: 'var(--clavex-primary)', fontWeight: 600 }}>{p.token}</code>
-                    <span style={{ display: 'block', fontSize: 11, color: 'var(--clavex-neutral)' }}>{p.description}</span>
+                    <code style={{ fontSize: 12, color: 'var(--ui-action)', fontWeight: 600 }}>{p.token}</code>
+                    <span style={{ display: 'block', fontSize: 11, color: 'var(--ui-muted)' }}>{p.description}</span>
                   </span>
                 </label>
               ))}
@@ -237,59 +234,59 @@ export default function APIKeysPage() {
           )}
 
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-            <button style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer' }}
-              onClick={() => setCreating(false)}>Cancel</button>
-            <button style={btnPrimary} onClick={handleCreate}
+            <Button variant="secondary" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer' }}
+              onClick={() => setCreating(false)}>Cancel</Button>
+            <Button variant="primary" style={btnPrimary} onClick={handleCreate}
               disabled={!form.name.trim() || form.permissions.length === 0 || createM.isPending}>
               {createM.isPending ? 'Creating…' : 'Create key'}
-            </button>
+            </Button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Key list */}
       {isLoading ? (
-        <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+        <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
       ) : keys.length === 0 ? (
-        <div style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--ui-muted)' }}>
           <KeyRound size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
           <p style={{ fontSize: 14 }}>No API keys yet</p>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'grid', gap: 8 }}>
           {keys.map(k => {
             const revoked = !k.is_active
             const expired = k.expires_at ? new Date(k.expires_at) < new Date() : false
             return (
-              <div key={k.id} style={{ ...card, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
+              <Card key={k.id} style={{ ...card, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: 14 }}>{k.name}</span>
-                    <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 12, background: '#e0f2fe', color: '#075985' }}>{k.scope}</span>
-                    {k.key_prefix && <code style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{k.key_prefix}…</code>}
-                    {revoked && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 12, background: '#fee2e2', color: '#dc2626' }}>revoked</span>}
-                    {!revoked && expired && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 12, background: '#fef9c3', color: '#854d0e' }}>expired</span>}
+                    <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 12, background: "var(--ui-info-surface)", color: "var(--ui-info-text)" }}>{k.scope}</span>
+                    {k.key_prefix && <code style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{k.key_prefix}…</code>}
+                    {revoked && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 12, background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)" }}>revoked</span>}
+                    {!revoked && expired && <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 12, background: "var(--ui-warning-surface)", color: "var(--ui-warning-text)" }}>expired</span>}
                   </div>
                   {k.permissions && k.permissions.length > 0 && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
                       {k.permissions.map(p => (
-                        <code key={p} style={{ fontSize: 10, padding: '1px 6px', borderRadius: 6, background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)' }}>{p}</code>
+                        <code key={p} style={{ fontSize: 10, padding: '1px 6px', borderRadius: 6, background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)' }}>{p}</code>
                       ))}
                     </div>
                   )}
-                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--clavex-neutral)' }}>
+                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--ui-muted)' }}>
                     <span>Created: {formatDate(k.created_at)}</span>
                     {k.last_used_at && <span>Last used: {formatDate(k.last_used_at)}</span>}
                     {k.expires_at && <span>Expires: {formatDate(k.expires_at)}</span>}
                   </div>
                 </div>
                 {!revoked && (
-                  <button style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, fontSize: 12, border: '0.5px solid #fecaca', background: 'white', color: '#dc2626', cursor: 'pointer' }}
-                    onClick={() => { if (confirm(`Revoke API key "${k.name}"?`)) revokeM.mutate(k.id) }}>
+                  <Button variant="danger" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, fontSize: 12, border: "0.5px solid var(--ui-danger-surface)", background: "var(--ui-surface)", color: "var(--ui-danger-text)", cursor: 'pointer' }}
+                    disabled={!canManageKeys} onClick={async () => { if ((await confirmAction(`Revoke API key "${k.name}"?`))) revokeM.mutate(k.id) }}>
                     <Trash2 size={13} /> Revoke
-                  </button>
+                  </Button>
                 )}
-              </div>
+              </Card>
             )
           })}
         </div>

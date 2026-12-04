@@ -1,9 +1,11 @@
+import { TabBar } from '@/components/ui/TabBar'
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Users, Shield, UserPlus, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuthStore } from '@/stores/auth'
-import { Button, Card, Modal, Input, PageHeader, Badge, Spinner, ManagedBadge } from '@/components/ui'
+import { Button, Card, Modal, Input, PageHeader, Badge, Spinner, ResourceIdentity, EmptyState, SectionHeader } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import api, { toArr } from '@/lib/api'
 
@@ -164,9 +166,9 @@ export default function GroupsPage() {
         }
       />
 
-      <div className="flex gap-5 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-[16rem_minmax(0,1fr)] gap-5 items-stretch">
         {/* ── Group list ─────────────────────────────────────── */}
-        <Card className="w-64 flex-shrink-0 overflow-hidden">
+        <Card className="overflow-hidden">
           {isLoading ? (
             <div className="flex justify-center py-10"><Spinner /></div>
           ) : groups.length === 0 ? (
@@ -177,7 +179,7 @@ export default function GroupsPage() {
           ) : (
             <div className="divide-y divide-gray-50">
               {groups.map((g) => (
-                <button
+                <Button variant="unstyled"
                   key={g.id}
                   onClick={() => { setSelected(g); setTab('members') }}
                   className={cn(
@@ -190,17 +192,13 @@ export default function GroupsPage() {
                   <div className="h-8 w-8 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
                     <span className="text-xs font-bold text-gray-500">{g.name[0].toUpperCase()}</span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-gray-900 truncate">{g.name}</p>
-                      <ManagedBadge managedBy={g.managed_by} managedRef={g.managed_ref} />
-                    </div>
-                    <p className="text-xs text-gray-400">{g.member_count} member{g.member_count !== 1 ? 's' : ''}</p>
-                  </div>
+                  <ResourceIdentity name={g.name} managedBy={g.managed_by} managedRef={g.managed_ref}>
+                    <span>{g.member_count} member{g.member_count !== 1 ? 's' : ''}</span>
+                  </ResourceIdentity>
                   {g.is_system && (
                     <span className="text-[10px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">sys</span>
                   )}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -208,33 +206,26 @@ export default function GroupsPage() {
 
         {/* ── Group detail ───────────────────────────────────── */}
         {selected ? (
-          <div className="flex-1 space-y-4">
+          <Card className="min-w-0 p-5 space-y-4">
             {/* Header */}
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">{selected.name}</h2>
-                {selected.description && (
-                  <p className="text-sm text-gray-500 mt-0.5">{selected.description}</p>
-                )}
-              </div>
-              {!selected.is_system && (
+            <SectionHeader title={selected.name} subtitle={selected.description || undefined}
+              action={!selected.is_system && (
                 <Button
                   variant="danger"
                   size="sm"
-                  onClick={() => {
-                    if (confirm(`Delete group "${selected.name}"?`)) deleteGroup.mutate(selected.id)
+                  onClick={async () => {
+                    if ((await confirmAction(`Delete group "${selected.name}"?`))) deleteGroup.mutate(selected.id)
                   }}
                 >
                   <Trash2 className="h-4 w-4" />
                   Delete group
                 </Button>
-              )}
-            </div>
+              )}/>
 
             {/* Tabs */}
-            <div className="flex gap-1 border-b border-gray-100">
+            <TabBar className="flex gap-1 border-b border-gray-100">
               {(['members', 'roles'] as const).map((t) => (
-                <button
+                <Button role="tab" aria-selected={tab === t} tabIndex={tab === t ? 0 : -1} variant="unstyled"
                   key={t}
                   onClick={() => setTab(t)}
                   className={cn(
@@ -251,20 +242,17 @@ export default function GroupsPage() {
                   )}>
                     {t === 'members' ? members.length : groupRoles.length}
                   </span>
-                </button>
+                </Button>
               ))}
-            </div>
+            </TabBar>
 
             {/* Members tab */}
             {tab === 'members' && (
               <Card>
-                <div className="flex items-center justify-between px-5 py-3 border-b border-gray-50">
-                  <p className="text-sm font-medium text-gray-700">Members</p>
-                  <Button size="sm" variant="secondary" onClick={() => setShowAddMember(true)}>
+                <SectionHeader title="Members" level="h3" className="px-5 py-3 border-b border-gray-50" action={<Button size="sm" variant="secondary" onClick={() => setShowAddMember(true)}>
                     <UserPlus className="h-4 w-4" />
                     Add member
-                  </Button>
-                </div>
+                  </Button>}/>
                 {members.length === 0 ? (
                   <div className="py-8 text-center text-sm text-gray-400">No members yet</div>
                 ) : (
@@ -278,13 +266,13 @@ export default function GroupsPage() {
                           <p className="text-sm font-medium text-gray-900 truncate">{userDisplayName(u)}</p>
                           <p className="text-xs text-gray-400 truncate">{u.email}</p>
                         </div>
-                        <button
+                        <Button variant="danger"
                           onClick={() => removeMember.mutate(u.id)}
                           className="text-gray-300 hover:text-red-500 transition-colors p-1 rounded"
                           title="Remove from group"
                         >
                           <X className="h-4 w-4" />
-                        </button>
+                        </Button>
                       </div>
                     ))}
                   </div>
@@ -295,13 +283,10 @@ export default function GroupsPage() {
             {/* Roles tab */}
             {tab === 'roles' && (
               <Card>
-                <div className="flex items-center justify-between px-5 py-3 border-b border-gray-50">
-                  <p className="text-sm font-medium text-gray-700">Assigned roles</p>
-                  <Button size="sm" variant="secondary" onClick={() => setShowAddRole(true)}>
+                <SectionHeader title="Assigned roles" level="h3" className="px-5 py-3 border-b border-gray-50" action={<Button size="sm" variant="secondary" onClick={() => setShowAddRole(true)}>
                     <Shield className="h-4 w-4" />
                     Assign role
-                  </Button>
-                </div>
+                  </Button>}/>
                 {groupRoles.length === 0 ? (
                   <div className="py-8 text-center text-sm text-gray-400">No roles assigned</div>
                 ) : (
@@ -317,12 +302,12 @@ export default function GroupsPage() {
                         </div>
                         {r.is_system && <Badge variant="purple">system</Badge>}
                         {!r.is_system && (
-                          <button
+                          <Button aria-label="Remove item" variant="danger"
                             onClick={() => removeRole.mutate(r.id)}
                             className="text-gray-300 hover:text-red-500 transition-colors p-1 rounded"
                           >
                             <X className="h-4 w-4" />
-                          </button>
+                          </Button>
                         )}
                       </div>
                     ))}
@@ -330,14 +315,11 @@ export default function GroupsPage() {
                 )}
               </Card>
             )}
-          </div>
+          </Card>
         ) : (
-          <div className="flex-1 flex items-center justify-center py-20 text-gray-400">
-            <div className="text-center">
-              <Users className="h-8 w-8 mx-auto mb-2 text-gray-200" />
-              <p className="text-sm">Select a group to manage its members and roles</p>
-            </div>
-          </div>
+          <Card className="flex min-h-96 items-center justify-center">
+            <EmptyState icon={Users} title="No group selected" message="Select a group to manage its members and roles." />
+          </Card>
         )}
       </div>
 
@@ -376,7 +358,7 @@ export default function GroupsPage() {
             allUsers
               .filter((u) => !memberIds.has(u.id))
               .map((u) => (
-                <button
+                <Button variant="secondary"
                   key={u.id}
                   onClick={() => addMember.mutate(u.id)}
                   className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-brand-50 hover:border-brand-200 border border-gray-100 transition-all text-left"
@@ -388,7 +370,7 @@ export default function GroupsPage() {
                     <p className="text-sm font-medium text-gray-900 truncate">{userDisplayName(u)}</p>
                     <p className="text-xs text-gray-400 truncate">{u.email}</p>
                   </div>
-                </button>
+                </Button>
               ))
           )}
         </div>
@@ -404,7 +386,7 @@ export default function GroupsPage() {
             allRoles
               .filter((r) => !assignedRoleIds.has(r.id))
               .map((r) => (
-                <button
+                <Button variant="secondary"
                   key={r.id}
                   onClick={() => assignRole.mutate(r.id)}
                   className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-brand-50 hover:border-brand-200 border border-gray-100 transition-all text-left"
@@ -417,7 +399,7 @@ export default function GroupsPage() {
                     {r.description && <p className="text-xs text-gray-400 truncate">{r.description}</p>}
                   </div>
                   {r.is_system && <Badge variant="purple">system</Badge>}
-                </button>
+                </Button>
               ))
           )}
         </div>

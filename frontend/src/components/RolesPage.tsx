@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, ChevronDown, ChevronRight, GitMerge } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { toArr } from '@/lib/api'
-import { Button, Card, Modal, Input, PageHeader, EmptyState, Spinner, ManagedBadge } from '@/components/ui'
+import { Button, Card, Modal, Input, PageHeader, EmptyState, Spinner, ResourceIdentity , Select } from '@/components/ui'
 
 interface Role {
   id: string
@@ -74,41 +75,41 @@ function ChildRolesPanel({ orgId, roleId, allRoles }: { orgId: string; roleId: s
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-medium"
           >
             {c.name}
-            <button
+            <Button variant="danger"
               onClick={() => remove.mutate(c.id)}
               className="ml-0.5 hover:text-red-600 transition-colors"
               title="Remove"
             >
               ×
-            </button>
+            </Button>
           </span>
         ))}
       </div>
 
       {adding ? (
         <div className="flex items-center gap-2">
-          <select
+          <Select
             value={childId}
             onChange={(e) => setChildId(e.target.value)}
-            className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+            className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
           >
             <option value="">Select a role…</option>
             {available.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
-          </select>
+          </Select>
           <Button size="sm" onClick={() => childId && add.mutate(childId)} disabled={!childId || add.isPending}>
             Add
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
         </div>
       ) : (
-        <button
+        <Button variant="primary"
           onClick={() => setAdding(true)}
-          className="text-xs text-[var(--clavex-primary)] hover:underline flex items-center gap-1"
+          className="text-xs text-[var(--ui-action)] hover:underline flex items-center gap-1"
         >
           <Plus className="h-3 w-3" /> Add child role
-        </button>
+        </Button>
       )}
     </div>
   )
@@ -172,7 +173,7 @@ export default function RolesPage({ orgId, breadcrumb }: Props) {
                 <div key={role.id}>
                   <div className="flex items-center justify-between px-6 py-4">
                     <div className="flex items-center gap-3 min-w-0">
-                      <button
+                      <Button variant="secondary"
                         onClick={() => setExpanded(expanded === role.id ? null : role.id)}
                         className="text-gray-400 hover:text-gray-600 flex-shrink-0 transition-colors"
                         title="Composite roles"
@@ -181,12 +182,9 @@ export default function RolesPage({ orgId, breadcrumb }: Props) {
                           ? <ChevronDown className="h-4 w-4" />
                           : <ChevronRight className="h-4 w-4" />
                         }
-                      </button>
+                      </Button>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="font-medium text-gray-900 text-sm">{role.name}</p>
-                          <ManagedBadge managedBy={role.managed_by} managedRef={role.managed_ref} />
-                        </div>
+                        <ResourceIdentity name={role.name} managedBy={role.managed_by} managedRef={role.managed_ref} />
                         {role.description && (
                           <p className="text-xs text-gray-400 mt-0.5">{role.description}</p>
                         )}
@@ -196,19 +194,19 @@ export default function RolesPage({ orgId, breadcrumb }: Props) {
                       {role.is_system && (
                         <span className="text-xs text-gray-400 italic">system</span>
                       )}
-                      <button
+                      <Button variant="secondary"
                         onClick={() => setExpanded(expanded === role.id ? null : role.id)}
                         className="p-1.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
                         title="Manage composite roles"
                       >
                         <GitMerge className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                       {!role.is_system && (
-                        <Button
+                        <Button aria-label="Remove item"
                           variant="ghost"
                           size="sm"
-                          onClick={() => {
-                            if (confirm(`Delete role "${role.name}"?`)) deleteRole.mutate(role.id)
+                          onClick={async () => {
+                            if ((await confirmAction(`Delete role "${role.name}"?`))) deleteRole.mutate(role.id)
                           }}
                         >
                           <Trash2 className="h-4 w-4 text-red-500" />

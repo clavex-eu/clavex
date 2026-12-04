@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 import { UserPlus, X } from 'lucide-react'
-import { Button, Card, PageHeader, Spinner, AlertBanner } from '@/components/ui'
+import { Button, Card, PageHeader, Spinner, AlertBanner , Input, Select } from '@/components/ui'
 import { toArr } from '@/lib/api'
 
 interface Role {
@@ -40,24 +40,24 @@ function DomainTagInput({
   }
 
   return (
-    <div
+    <Card
       className="flex flex-wrap gap-1.5 min-h-10 rounded-lg px-3 py-2 cursor-text"
-      style={{ border: '0.5px solid var(--clavex-border)', background: 'var(--clavex-surface-card, #fff)' }}
+      style={{ border: '0.5px solid var(--clavex-border)', background: "var(--clavex-surface-card, var(--ui-surface))" }}
       onClick={(e) => (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.focus()}
     >
       {values.map((v) => (
         <span
           key={v}
           className="flex items-center gap-1 text-xs rounded-full px-2.5 py-0.5 font-medium"
-          style={{ background: 'var(--clavex-50, #E1F5EE)', color: 'var(--clavex-700, #0F6E56)' }}
+          style={{ background: "var(--clavex-50, var(--ui-success-surface))", color: "var(--clavex-700, var(--ui-success-text))" }}
         >
           {v}
-          <button type="button" onClick={() => onChange(values.filter((x) => x !== v))} className="opacity-60 hover:opacity-100">
+          <Button aria-label="Remove item" variant="secondary" type="button" onClick={() => onChange(values.filter((x) => x !== v))} className="opacity-60 hover:opacity-100">
             <X size={10} />
-          </button>
+          </Button>
         </span>
       ))}
-      <input
+      <Input
         className="flex-1 min-w-24 outline-none text-sm bg-transparent"
         placeholder={values.length === 0 ? 'acme.com, partner.com … (Enter to add)' : ''}
         value={draft}
@@ -65,7 +65,7 @@ function DomainTagInput({
         onKeyDown={onKey}
         onBlur={commit}
       />
-    </div>
+    </Card>
   )
 }
 
@@ -88,7 +88,7 @@ export default function AutoEnrollPage() {
 
   useEffect(() => {
     if (data && !form) setForm({ domains: data.domains ?? [], role_id: data.role_id ?? null })
-  }, [data])
+  }, [data, form])
 
   const save = useMutation({
     mutationFn: (body: AutoEnrollConfig) =>
@@ -119,9 +119,9 @@ export default function AutoEnrollPage() {
         <div className="flex items-center gap-3 pb-3" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
           <div
             className="flex items-center justify-center w-9 h-9 rounded-lg flex-shrink-0"
-            style={{ background: 'rgba(93,202,165,0.12)' }}
+            style={{ background: "var(--ui-surface-muted)" }}
           >
-            <UserPlus size={18} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <UserPlus size={18} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
           </div>
           <div>
             <p className="text-sm font-semibold">Email domains</p>
@@ -141,9 +141,9 @@ export default function AutoEnrollPage() {
           <p className="text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>
             Auto-enrolled users will be assigned this role automatically.
           </p>
-          <select
+          <Select aria-label="Default enrollment role"
             className="w-full rounded-lg px-3 py-2 text-sm outline-none"
-            style={{ border: '0.5px solid var(--clavex-border)', background: 'var(--clavex-surface-card, #fff)' }}
+            style={{ border: '0.5px solid var(--clavex-border)', background: "var(--clavex-surface-card, var(--ui-surface))" }}
             value={form.role_id ?? ''}
             onChange={(e) => setForm((f) => f ? { ...f, role_id: e.target.value || null } : f)}
           >
@@ -151,7 +151,7 @@ export default function AutoEnrollPage() {
             {roles.map((r) => (
               <option key={r.id} value={r.id}>{r.name}</option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <div className="flex justify-end pt-2">

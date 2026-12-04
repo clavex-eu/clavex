@@ -4,7 +4,7 @@ import { Package, Plus, Trash2, ExternalLink, Tag, Clock, CheckCircle, XCircle, 
 import toast from 'react-hot-toast'
 import api, { toArr } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth'
-import { Badge, Button, PageHeader, Spinner, Modal } from '@/components/ui'
+import { Badge, Button, PageHeader, Spinner, Modal , Input, Textarea, Select , Card } from '@/components/ui'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -56,14 +56,14 @@ const EMPTY_FORM: PublishForm = {
 // ── Style helpers ─────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
 }
 
 const inp: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -73,15 +73,7 @@ const inp: React.CSSProperties = {
   width: '100%',
 }
 
-const lbl: React.CSSProperties = {
-  display: 'block',
-  fontSize: 11,
-  fontWeight: 600,
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.06em',
-  color: 'var(--clavex-ink-muted)',
-  marginBottom: 4,
-}
+
 
 const sel: React.CSSProperties = {
   ...inp,
@@ -149,78 +141,78 @@ function PublishModal({ orgId, onClose }: { orgId: string; onClose: () => void }
       size="xl"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: 8, border: '0.5px solid #bfdbfe', fontSize: 13, color: '#1e40af' }}>
+        <div style={{ padding: '10px 14px', background: "var(--ui-info-surface)", borderRadius: 8, border: "0.5px solid var(--ui-info-surface)", fontSize: 13, color: "var(--ui-info-text)" }}>
           <AlertCircle size={13} style={{ display: 'inline', marginRight: 6, verticalAlign: 'middle' }} />
           Your template will be reviewed by the Clavex team before appearing in the public catalog.
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
           <div>
-            <label style={lbl}>Display Name *</label>
-            <input style={inp} value={form.display_name} onChange={set('display_name')} placeholder="e.g. Certificato di Residenza" />
+
+            <Input label={<>Display Name *</>}  style={inp} value={form.display_name} onChange={set('display_name')} placeholder="e.g. Certificato di Residenza" />
           </div>
           <div>
-            <label style={lbl}>Issuer Name *</label>
-            <input style={inp} value={form.issuer_name} onChange={set('issuer_name')} placeholder="e.g. Comune di Roma" />
+
+            <Input label={<>Issuer Name *</>}  style={inp} value={form.issuer_name} onChange={set('issuer_name')} placeholder="e.g. Comune di Roma" />
           </div>
         </div>
 
         <div>
-          <label style={lbl}>Description</label>
-          <textarea style={{ ...inp, resize: 'vertical' }} rows={2} value={form.description} onChange={set('description')} placeholder="Short description of the credential and its use case" />
+
+          <Textarea label={<>Description</>}  style={{ ...inp, resize: 'vertical' }} rows={2} value={form.description} onChange={set('description')} placeholder="Short description of the credential and its use case" />
         </div>
 
         <div>
-          <label style={lbl}>VCT (Credential Type URI) *</label>
-          <input style={inp} value={form.vct} onChange={set('vct')} placeholder="https://credentials.example.it/residenza/v1" />
+
+          <Input label={<>VCT (Credential Type URI) *</>}  style={inp} value={form.vct} onChange={set('vct')} placeholder="https://credentials.example.it/residenza/v1" />
         </div>
 
         <div>
-          <label style={lbl}>Issuer Endpoint (OID4VCI) *</label>
-          <input style={inp} value={form.issuer_endpoint} onChange={set('issuer_endpoint')} placeholder="https://issuer.example.it" />
+
+          <Input label={<>Issuer Endpoint (OID4VCI) *</>}  style={inp} value={form.issuer_endpoint} onChange={set('issuer_endpoint')} placeholder="https://issuer.example.it" />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
           <div>
-            <label style={lbl}>Format</label>
-            <select style={sel} value={form.credential_format} onChange={set('credential_format')}>
+
+            <Select label={<>Format</>}  style={sel} value={form.credential_format} onChange={set('credential_format')}>
               <option value="vc+sd-jwt">vc+sd-jwt</option>
               <option value="mso_mdoc">mso_mdoc</option>
               <option value="jwt_vc_json">jwt_vc_json</option>
               <option value="ldp_vc">ldp_vc</option>
-            </select>
+            </Select>
           </div>
           <div>
-            <label style={lbl}>Language</label>
-            <select style={sel} value={form.lang} onChange={set('lang')}>
+
+            <Select label={<>Language</>}  style={sel} value={form.lang} onChange={set('lang')}>
               <option value="it">🇮🇹 Italian</option>
               <option value="en">🇬🇧 English</option>
               <option value="de">🇩🇪 German</option>
               <option value="fr">🇫🇷 French</option>
               <option value="es">🇪🇸 Spanish</option>
-            </select>
+            </Select>
           </div>
           <div>
-            <label style={lbl}>Tags (comma-separated)</label>
-            <input style={inp} value={form.tags} onChange={set('tags')} placeholder="PA, residenza, anagrafe" />
+
+            <Input label={<>Tags (comma-separated)</>}  style={inp} value={form.tags} onChange={set('tags')} placeholder="PA, residenza, anagrafe" />
           </div>
         </div>
 
         <div>
-          <label style={lbl}>Schema JSON</label>
-          <textarea
+
+          <Textarea label={<>Schema JSON</>}
             style={{ ...inp, fontFamily: 'monospace', fontSize: 12, resize: 'vertical' }}
             rows={5}
             value={form.schema_json}
             onChange={set('schema_json')}
             placeholder='{"given_name": "string", "family_name": "string"}'
           />
-          {schemaError && <div style={{ fontSize: 12, color: '#dc2626', marginTop: 4 }}>{schemaError}</div>}
+          {schemaError && <div style={{ fontSize: 12, color: "var(--ui-danger-text)", marginTop: 4 }}>{schemaError}</div>}
         </div>
 
         <div>
-          <label style={lbl}>Credential Offer URI Template (optional)</label>
-          <input style={inp} value={form.offer_template} onChange={set('offer_template')} placeholder="openid-credential-offer://…" />
+
+          <Input label={<>Credential Offer URI Template (optional)</>}  style={inp} value={form.offer_template} onChange={set('offer_template')} placeholder="openid-credential-offer://…" />
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
@@ -244,13 +236,13 @@ function ListingCard({ listing, orgId, onDeleted }: { listing: Listing; orgId: s
   })
 
   return (
-    <div style={{ ...card, display: 'flex', gap: 14 }}>
+    <Card style={{ ...card, display: 'flex', gap: 14 }}>
       <div style={{
         width: 40, height: 40, borderRadius: 8, flexShrink: 0,
-        background: 'linear-gradient(135deg,#1D9E75,#3B6DCA)',
+        background: "linear-gradient(135deg,var(--ui-success-text),var(--ui-info-text))",
         display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}>
-        <Package size={18} color="#fff" />
+        <Package size={18} color="var(--ui-muted)" />
       </div>
 
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -270,14 +262,14 @@ function ListingCard({ listing, orgId, onDeleted }: { listing: Listing; orgId: s
             >
               <ExternalLink size={14} />
             </a>
-            <button
+            <Button variant="unstyled"
               onClick={() => deleteMut.mutate()}
               disabled={deleteMut.isPending}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: 4, opacity: deleteMut.isPending ? 0.5 : 1 }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: "var(--ui-danger-text)", padding: 4, opacity: deleteMut.isPending ? 0.5 : 1 }}
               title="Remove listing"
             >
               <Trash2 size={14} />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -297,12 +289,12 @@ function ListingCard({ listing, orgId, onDeleted }: { listing: Listing; orgId: s
         </div>
 
         {listing.moderation_note && (
-          <div style={{ marginTop: 10, padding: '8px 12px', background: '#fef3cd', borderRadius: 8, border: '0.5px solid #f59e0b44', fontSize: 13 }}>
+          <div style={{ marginTop: 10, padding: '8px 12px', background: "var(--ui-warning-surface)", borderRadius: 8, border: "0.5px solid var(--ui-warning-text)", fontSize: 13 }}>
             <strong>Moderation note:</strong> {listing.moderation_note}
           </div>
         )}
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -339,37 +331,37 @@ export default function MarketplaceListingsPage() {
       />
 
       {/* Info banner */}
-      <div style={{ marginBottom: 24, padding: '14px 18px', background: '#f0fdf4', borderRadius: 10, border: '0.5px solid #bbf7d0', fontSize: 13, color: '#166534', lineHeight: 1.6 }}>
+      <div style={{ marginBottom: 24, padding: '14px 18px', background: "var(--ui-success-surface)", borderRadius: 10, border: "0.5px solid var(--ui-success-surface)", fontSize: 13, color: "var(--ui-success-text)", lineHeight: 1.6 }}>
         <strong>How it works:</strong> Submit a credential template and it will be reviewed by Clavex.
         Once approved, it appears in the public catalog at{' '}
-        <a href="/credentials" style={{ color: '#166534', fontWeight: 600 }} target="_blank">/credentials</a>
+        <a href="/credentials" style={{ color: "var(--ui-success-text)", fontWeight: 600 }} target="_blank">/credentials</a>
         {' '}— discoverable by wallet developers and other issuers.
       </div>
 
       {isLoading ? (
         <Spinner />
       ) : listings.length === 0 ? (
-        <div style={{ ...card, textAlign: 'center', padding: '48px 24px' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: '48px 24px' }}>
           <Package size={36} style={{ margin: '0 auto 12px', color: 'var(--clavex-ink-muted)', opacity: 0.4 }} />
           <p style={{ margin: '0 0 16px', color: 'var(--clavex-ink-muted)' }}>No templates published yet</p>
           <Button onClick={() => setShowPublish(true)}>
             <Plus className="h-4 w-4" /> Publish your first template
           </Button>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Stats row */}
           <div style={{ display: 'flex', gap: 10, marginBottom: 4 }}>
             {[
               { label: 'Total', count: listings.length, color: 'var(--clavex-ink-muted)' },
-              { label: 'Published', count: verified.length, color: '#16a34a' },
-              { label: 'Pending', count: pending.length, color: '#d97706' },
-              { label: 'Rejected', count: rejected.length, color: '#dc2626' },
+              { label: 'Published', count: verified.length, color: 'var(--ui-success-text)' },
+              { label: 'Pending', count: pending.length, color: 'var(--ui-warning-text)' },
+              { label: 'Rejected', count: rejected.length, color: 'var(--ui-danger-text)' },
             ].map(s => (
-              <div key={s.label} style={{ ...card, padding: '12px 18px', flex: 1 }}>
+              <Card key={s.label} style={{ ...card, padding: '12px 18px', flex: 1 }}>
                 <div style={{ fontSize: 22, fontWeight: 700, color: s.color }}>{s.count}</div>
                 <div style={{ fontSize: 12, color: 'var(--clavex-ink-muted)' }}>{s.label}</div>
-              </div>
+              </Card>
             ))}
           </div>
 

@@ -1,3 +1,4 @@
+import { Button, Input, Select , Card } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -65,8 +66,8 @@ interface PolicyPreview {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const card: React.CSSProperties = { background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' }
-const inp: React.CSSProperties = { background: 'white', color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border-subtle)', borderRadius: 8, padding: '7px 11px', fontSize: 13, outline: 'none' }
+const card: React.CSSProperties = { background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' }
+const inp: React.CSSProperties = { background: "var(--ui-surface)", color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border-subtle)', borderRadius: 8, padding: '7px 11px', fontSize: 13, outline: 'none' }
 const lbl: React.CSSProperties = { display: 'block', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--clavex-ink-muted)', marginBottom: 6 }
 
 // ── AAGUID Quick-pick dropdown ────────────────────────────────────────────────
@@ -77,38 +78,38 @@ function AAGUIDPicker({ onAdd }: { onAdd: (a: string) => void }) {
 
   return (
     <div className="relative">
-      <button onClick={() => setOpen((o) => !o)}
+      <Button variant="primary" onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
-        style={{ background: 'rgba(93,202,165,0.1)', color: 'var(--clavex-primary)' }}>
+        style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}>
         <Plus size={12} /> Add device {open ? <ChevronUp size={10} /> : <ChevronDown size={10} />}
-      </button>
+      </Button>
       {open && (
         <div className="absolute top-full mt-1 left-0 z-20 rounded-xl shadow-xl overflow-hidden"
-          style={{ background: 'white', border: '0.5px solid var(--clavex-border)', width: 360 }}>
+          style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', width: 360 }}>
           <div className="p-3 space-y-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide px-1 mb-2" style={{ color: 'var(--clavex-ink-muted)' }}>Known authenticators</p>
             {KNOWN_AAGUIDS.map((k) => (
-              <button key={k.aaguid} onClick={() => { onAdd(k.aaguid); setOpen(false) }}
+              <Button variant="secondary" key={k.aaguid} onClick={() => { onAdd(k.aaguid); setOpen(false) }}
                 className="w-full text-left flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-50">
                 <span className="text-base">{k.icon}</span>
                 <div>
                   <p className="text-sm font-medium" style={{ color: 'var(--clavex-ink)' }}>{k.label}</p>
-                  <p className="text-[10px] font-mono" style={{ color: 'var(--clavex-neutral)' }}>{k.aaguid}</p>
+                  <p className="text-[10px] font-mono" style={{ color: 'var(--ui-muted)' }}>{k.aaguid}</p>
                 </div>
-              </button>
+              </Button>
             ))}
           </div>
           <div className="border-t p-3" style={{ borderColor: 'var(--clavex-border)' }}>
             <p className="text-[11px] font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--clavex-ink-muted)' }}>Custom AAGUID</p>
             <div className="flex gap-2">
-              <input style={{ ...inp, flex: 1, fontSize: 12 }} value={custom}
+              <Input style={{ ...inp, flex: 1, fontSize: 12 }} value={custom}
                 onChange={(e) => setCustom(e.target.value)}
                 placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
-              <button onClick={() => { if (custom.trim()) { onAdd(custom.trim()); setCustom(''); setOpen(false) } }}
+              <Button variant="secondary" onClick={() => { if (custom.trim()) { onAdd(custom.trim()); setCustom(''); setOpen(false) } }}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold"
-                style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+                style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
                 Add
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -236,7 +237,7 @@ export default function PasskeyPolicyPage() {
 
   if (loading) return (
     <div className="flex items-center justify-center py-24">
-      <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--clavex-primary)' }} />
+      <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
     </div>
   )
 
@@ -261,7 +262,7 @@ export default function PasskeyPolicyPage() {
         </div>
         {isRestricted && (
           <span className="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-semibold"
-            style={{ background: 'rgba(93,202,165,0.15)', color: 'var(--clavex-primary)' }}>
+            style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}>
             <Shield size={11} /> Policy active
           </span>
         )}
@@ -269,8 +270,8 @@ export default function PasskeyPolicyPage() {
 
       {/* Info */}
       <div className="rounded-xl px-4 py-3 flex items-start gap-3"
-        style={{ background: 'rgba(93,202,165,0.08)', border: '0.5px solid rgba(93,202,165,0.25)' }}>
-        <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--clavex-primary)' }} />
+        style={{ background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)" }}>
+        <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: 'var(--ui-action)' }} />
         <p className="text-xs leading-relaxed" style={{ color: 'var(--clavex-ink-subtle)' }}>
           Attestation verification checks the hardware identity of the authenticator at enrollment time.
           This lets you enforce policies like <em>"only managed iPhones"</em> or <em>"only FIDO2-certified security keys"</em>.
@@ -279,7 +280,7 @@ export default function PasskeyPolicyPage() {
       </div>
 
       {/* Master switch */}
-      <div style={card}>
+      <Card style={card}>
         <div className="flex items-center justify-between">
           <div>
             <p className="font-semibold" style={{ color: 'var(--clavex-ink)' }}>Enable attestation policy</p>
@@ -287,20 +288,20 @@ export default function PasskeyPolicyPage() {
               When off, all authenticators are accepted (no restrictions)
             </p>
           </div>
-          <button
-            onClick={() => setPolicy((p) => ({ ...p, enabled: !p.enabled }))}
+          <Button variant="unstyled"
+            role="switch" aria-checked={policy.enabled} aria-label="Enable attestation policy" onClick={() => setPolicy((p) => ({ ...p, enabled: !p.enabled }))}
             className="relative w-10 h-5 rounded-full transition-colors flex-shrink-0"
-            style={{ background: policy.enabled ? 'var(--clavex-primary)' : 'var(--clavex-border)' }}>
+            style={{ background: policy.enabled ? 'var(--ui-action)' : 'var(--clavex-border)' }}>
             <span className="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform"
               style={{ transform: policy.enabled ? 'translateX(20px)' : 'translateX(2px)' }} />
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {policy.enabled && (
         <>
           {/* Require attestation */}
-          <div style={card}>
+          <Card style={card}>
             <div className="flex items-center justify-between">
               <div>
                 <p className="font-semibold" style={{ color: 'var(--clavex-ink)' }}>Require hardware attestation</p>
@@ -308,20 +309,20 @@ export default function PasskeyPolicyPage() {
                   Reject passkeys with no attestation statement (e.g. synced credentials without hardware proof)
                 </p>
               </div>
-              <button
-                onClick={() => setPolicy((p) => ({ ...p, require_attestation: !p.require_attestation }))}
+              <Button variant="unstyled"
+                role="switch" aria-checked={policy.require_attestation} aria-label="Require hardware attestation" onClick={() => setPolicy((p) => ({ ...p, require_attestation: !p.require_attestation }))}
                 className="relative w-10 h-5 rounded-full transition-colors flex-shrink-0"
-                style={{ background: policy.require_attestation ? 'var(--clavex-primary)' : 'var(--clavex-border)' }}>
+                style={{ background: policy.require_attestation ? 'var(--ui-action)' : 'var(--clavex-border)' }}>
                 <span className="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform"
                   style={{ transform: policy.require_attestation ? 'translateX(20px)' : 'translateX(2px)' }} />
-              </button>
+              </Button>
             </div>
-          </div>
+          </Card>
 
           {/* Allowed transports */}
-          <div style={card}>
+          <Card style={card}>
             <label style={lbl}>
-              <Wifi size={11} className="inline mr-1" style={{ color: 'var(--clavex-primary)' }} />
+              <Wifi size={11} className="inline mr-1" style={{ color: 'var(--ui-action)' }} />
               Allowed transports
               <span className="ml-1 font-normal lowercase" style={{ letterSpacing: 0 }}>
                 — empty = any transport accepted
@@ -331,28 +332,28 @@ export default function PasskeyPolicyPage() {
               {TRANSPORTS.map((t) => {
                 const checked = policy.allowed_transports.includes(t.value)
                 return (
-                  <button key={t.value} onClick={() => toggleTransport(t.value)}
+                  <Button variant="secondary" key={t.value} onClick={() => toggleTransport(t.value)}
                     className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-left"
                     style={{
-                      background: checked ? 'rgba(93,202,165,0.12)' : 'rgba(0,0,0,0.02)',
-                      border: `0.5px solid ${checked ? 'var(--clavex-primary)' : 'var(--clavex-border-subtle)'}`,
+                      background: checked ? "var(--ui-muted)" : "var(--ui-text)",
+                      border: `0.5px solid ${checked ? 'var(--ui-action)' : 'var(--clavex-border-subtle)'}`,
                     }}>
                     <span className="text-sm">{t.label === 'Internal' ? '📱' : t.label === 'Hybrid' ? '📷' : '🔑'}</span>
                     <div>
                       <p className="text-xs font-semibold" style={{ color: 'var(--clavex-ink)' }}>{t.label}</p>
-                      <p className="text-[10px] leading-snug" style={{ color: 'var(--clavex-neutral)' }}>{t.desc}</p>
+                      <p className="text-[10px] leading-snug" style={{ color: 'var(--ui-muted)' }}>{t.desc}</p>
                     </div>
-                  </button>
+                  </Button>
                 )
               })}
             </div>
-          </div>
+          </Card>
 
           {/* Allowed device models (AAGUIDs) */}
-          <div style={card}>
+          <Card style={card}>
             <div className="flex items-center justify-between mb-3">
               <label style={{ ...lbl, marginBottom: 0 }}>
-                <Smartphone size={11} className="inline mr-1" style={{ color: 'var(--clavex-primary)' }} />
+                <Smartphone size={11} className="inline mr-1" style={{ color: 'var(--ui-action)' }} />
                 Approved authenticator models
                 <span className="ml-1 font-normal lowercase" style={{ letterSpacing: 0 }}>
                   — empty = any model
@@ -361,7 +362,7 @@ export default function PasskeyPolicyPage() {
               <AAGUIDPicker onAdd={addAAGUID} />
             </div>
             {policy.allowed_aaguids.length === 0 ? (
-              <p className="text-xs py-3 text-center" style={{ color: 'var(--clavex-neutral)' }}>
+              <p className="text-xs py-3 text-center" style={{ color: 'var(--ui-muted)' }}>
                 No device model restrictions — click "Add device" to restrict by AAGUID
               </p>
             ) : (
@@ -370,29 +371,29 @@ export default function PasskeyPolicyPage() {
                   const known = KNOWN_AAGUIDS.find((k) => k.aaguid.toLowerCase() === a.toLowerCase())
                   return (
                     <div key={a} className="flex items-center gap-2 rounded-lg px-3 py-2"
-                      style={{ background: 'rgba(93,202,165,0.07)', border: '0.5px solid rgba(93,202,165,0.2)' }}>
+                      style={{ background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)" }}>
                       {known && <span className="text-sm">{known.icon}</span>}
                       <div className="flex-1 min-w-0">
                         {known && <p className="text-xs font-semibold" style={{ color: 'var(--clavex-ink)' }}>{known.label}</p>}
-                        <p className="text-[11px] font-mono truncate" style={{ color: 'var(--clavex-neutral)' }}>{a}</p>
+                        <p className="text-[11px] font-mono truncate" style={{ color: 'var(--ui-muted)' }}>{a}</p>
                       </div>
-                      <button onClick={() => removeAAGUID(a)} className="p-1 rounded hover:bg-red-50" style={{ color: '#f87171' }}>
+                      <Button aria-label="Remove item" variant="danger" onClick={() => removeAAGUID(a)} className="p-1 rounded hover:bg-red-50" style={{ color: "var(--ui-danger-text)" }}>
                         <X size={12} />
-                      </button>
+                      </Button>
                     </div>
                   )
                 })}
               </div>
             )}
-          </div>
+          </Card>
 
           {/* FIDO MDS3 certification */}
-          <div style={card}>
+          <Card style={card}>
             <label style={lbl}>
-              <Award size={11} className="inline mr-1" style={{ color: 'var(--clavex-primary)' }} />
+              <Award size={11} className="inline mr-1" style={{ color: 'var(--ui-action)' }} />
               FIDO Alliance MDS3 certification
             </label>
-            <p className="text-xs mb-3" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs mb-3" style={{ color: 'var(--ui-muted)' }}>
               Enforce FIDO Alliance certification levels without maintaining a manual AAGUID list.
               Requires the MDS3 catalog to be synced — see <strong>TrustScore</strong> in the sidebar.
             </p>
@@ -402,31 +403,31 @@ export default function PasskeyPolicyPage() {
                   <p className="text-sm font-semibold" style={{ color: 'var(--clavex-ink)' }}>Require MDS3 certification</p>
                   <p className="text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>Reject authenticators not listed in the FIDO Alliance MDS3 catalog</p>
                 </div>
-                <button
+                <Button variant="secondary"
                   onClick={() => setPolicy((p) => ({ ...p, require_mds_certification: !p.require_mds_certification }))}
                   className="relative w-10 h-5 rounded-full transition-colors flex-shrink-0"
-                  style={{ background: policy.require_mds_certification ? 'var(--clavex-primary)' : 'var(--clavex-border)' }}>
+                  style={{ background: policy.require_mds_certification ? 'var(--ui-action)' : 'var(--clavex-border)' }}>
                   <span className="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform"
                     style={{ transform: policy.require_mds_certification ? 'translateX(20px)' : 'translateX(2px)' }} />
-                </button>
+                </Button>
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-semibold" style={{ color: 'var(--clavex-ink)' }}>Exclude revoked authenticators</p>
                   <p className="text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>Block authenticators flagged REVOKED, key compromised, or user verification bypass in MDS3</p>
                 </div>
-                <button
+                <Button variant="danger"
                   onClick={() => setPolicy((p) => ({ ...p, exclude_revoked_authenticators: !p.exclude_revoked_authenticators }))}
                   className="relative w-10 h-5 rounded-full transition-colors flex-shrink-0"
-                  style={{ background: policy.exclude_revoked_authenticators ? 'var(--clavex-primary)' : 'var(--clavex-border)' }}>
+                  style={{ background: policy.exclude_revoked_authenticators ? 'var(--ui-action)' : 'var(--clavex-border)' }}>
                   <span className="absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform"
                     style={{ transform: policy.exclude_revoked_authenticators ? 'translateX(20px)' : 'translateX(2px)' }} />
-                </button>
+                </Button>
               </div>
               <div>
                 <p className="text-sm font-semibold mb-1" style={{ color: 'var(--clavex-ink)' }}>Minimum certification level</p>
                 <p className="text-xs mb-2" style={{ color: 'var(--clavex-ink-subtle)' }}>Only allow authenticators certified at or above this level (empty = no minimum)</p>
-                <select
+                <Select
                   value={policy.min_certification_level}
                   onChange={(e) => setPolicy((p) => ({ ...p, min_certification_level: e.target.value }))}
                   style={{ ...inp, width: '100%' }}>
@@ -437,21 +438,21 @@ export default function PasskeyPolicyPage() {
                   <option value="L2+">L2+ — L2 + Biometrics</option>
                   <option value="L3">L3 — Hardware Security Module</option>
                   <option value="L3+">L3+ — L3 + Biometrics</option>
-                </select>
+                </Select>
 
                 {/* MDS3 eligible device preview */}
                 {policy.min_certification_level && (
                   <div style={{
                     marginTop: 12,
-                    background: preview && preview.total > 0 ? 'rgba(93,202,165,0.06)' : 'rgba(0,0,0,0.02)',
-                    border: `0.5px solid ${preview && preview.total > 0 ? 'rgba(93,202,165,0.3)' : 'var(--clavex-border-subtle)'}`,
+                    background: preview && preview.total > 0 ? "var(--ui-muted)" : "var(--ui-text)",
+                    border: `0.5px solid ${preview && preview.total > 0 ? "var(--ui-muted)" : 'var(--clavex-border-subtle)'}`,
                     borderRadius: 10, padding: '12px 14px',
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         {previewLoading
-                          ? <RefreshCw size={13} className="animate-spin" style={{ color: 'var(--clavex-primary)' }} />
-                          : <CheckCircle2 size={13} style={{ color: preview && preview.total > 0 ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }} />
+                          ? <RefreshCw size={13} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
+                          : <CheckCircle2 size={13} style={{ color: preview && preview.total > 0 ? 'var(--ui-action)' : 'var(--ui-muted)' }} />
                         }
                         <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)' }}>
                           {previewLoading
@@ -463,13 +464,13 @@ export default function PasskeyPolicyPage() {
                         </span>
                       </div>
                       {preview && preview.total > 0 && (
-                        <button
+                        <Button  variant="secondary"
                           onClick={() => setShowPreviewList((o) => !o)}
                           style={{ fontSize: 11, color: 'var(--clavex-700)', display: 'flex', alignItems: 'center', gap: 4 }}
                         >
                           {showPreviewList ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
                           {showPreviewList ? 'Hide' : 'Show list'}
-                        </button>
+                        </Button>
                       )}
                     </div>
 
@@ -482,17 +483,17 @@ export default function PasskeyPolicyPage() {
                           }}>
                             {d.authenticator_type === 'platform'
                               ? <Fingerprint size={12} style={{ color: 'var(--clavex-700)', flexShrink: 0 }} />
-                              : <KeyRound size={12} style={{ color: 'var(--clavex-neutral)', flexShrink: 0 }} />}
+                              : <KeyRound size={12} style={{ color: 'var(--ui-muted)', flexShrink: 0 }} />}
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <p style={{ fontSize: 11, fontWeight: 600, color: 'var(--clavex-ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {d.description}
                               </p>
-                              <p style={{ fontSize: 10, color: 'var(--clavex-neutral)', fontFamily: 'monospace' }}>{d.aaguid}</p>
+                              <p style={{ fontSize: 10, color: 'var(--ui-muted)', fontFamily: 'monospace' }}>{d.aaguid}</p>
                             </div>
                             {d.certification_level && (
                               <span style={{
                                 fontSize: 10, fontWeight: 700,
-                                background: 'rgba(93,202,165,0.15)', color: 'var(--clavex-700)',
+                                background: "var(--ui-surface-muted)", color: 'var(--clavex-700)',
                                 borderRadius: 4, padding: '1px 6px', flexShrink: 0,
                               }}>{d.certification_level}</span>
                             )}
@@ -502,7 +503,7 @@ export default function PasskeyPolicyPage() {
                     )}
 
                     {preview && preview.total === 0 && (
-                      <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 6 }}>
+                      <p style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 6 }}>
                         The MDS3 catalog may not be synced yet — check <strong>TrustScore</strong> in the sidebar.
                       </p>
                     )}
@@ -510,20 +511,20 @@ export default function PasskeyPolicyPage() {
                 )}
               </div>
             </div>
-          </div>
+          </Card>
 
           {/* Advanced: formats */}
-          <div style={card}>
-            <button onClick={() => setShowAdvanced((o) => !o)}
+          <Card style={card}>
+            <Button  variant="secondary" onClick={() => setShowAdvanced((o) => !o)}
               className="flex items-center gap-2 w-full text-left"
               style={{ color: 'var(--clavex-ink)' }}>
-              <Globe size={14} style={{ color: 'var(--clavex-primary)' }} />
+              <Globe size={14} style={{ color: 'var(--ui-action)' }} />
               <span className="font-semibold text-sm">Advanced: attestation formats</span>
               {showAdvanced ? <ChevronUp size={14} className="ml-auto" /> : <ChevronDown size={14} className="ml-auto" />}
-            </button>
+            </Button>
             {showAdvanced && (
               <div className="mt-4">
-                <p className="text-xs mb-3" style={{ color: 'var(--clavex-neutral)' }}>
+                <p className="text-xs mb-3" style={{ color: 'var(--ui-muted)' }}>
                   Restrict to specific attestation statement formats. Empty = any format accepted.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -532,13 +533,13 @@ export default function PasskeyPolicyPage() {
                     return (
                       <label key={f.value} className="flex items-start gap-2.5 rounded-lg px-3 py-2.5 cursor-pointer"
                         style={{
-                          background: checked ? 'rgba(93,202,165,0.1)' : 'rgba(0,0,0,0.02)',
-                          border: `0.5px solid ${checked ? 'var(--clavex-primary)' : 'var(--clavex-border-subtle)'}`,
+                          background: checked ? "var(--ui-muted)" : "var(--ui-text)",
+                          border: `0.5px solid ${checked ? 'var(--ui-action)' : 'var(--clavex-border-subtle)'}`,
                         }}>
-                        <input type="checkbox" checked={checked} onChange={() => toggleFormat(f.value)} className="mt-0.5 accent-green-400" />
+                        <Input type="checkbox" checked={checked} onChange={() => toggleFormat(f.value)} className="mt-0.5 accent-green-400" />
                         <div>
                           <p className="text-xs font-semibold" style={{ color: 'var(--clavex-ink)' }}>{f.label}</p>
-                          <p className="text-[10px]" style={{ color: 'var(--clavex-neutral)' }}>{f.desc}</p>
+                          <p className="text-[10px]" style={{ color: 'var(--ui-muted)' }}>{f.desc}</p>
                         </div>
                       </label>
                     )
@@ -546,22 +547,22 @@ export default function PasskeyPolicyPage() {
                 </div>
               </div>
             )}
-          </div>
+          </Card>
         </>
       )}
 
       {/* Actions */}
       <div className="flex justify-between">
-        <button onClick={removePolicy} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm"
-          style={{ color: '#f87171', background: 'rgba(239,68,68,0.06)' }}>
+        <Button variant="danger" onClick={removePolicy} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm"
+          style={{ color: "var(--ui-danger-text)", background: "var(--ui-danger-surface)" }}>
           <Trash2 size={13} /> Remove policy
-        </button>
-        <button onClick={save} disabled={saving}
+        </Button>
+        <Button variant="primary" onClick={save} disabled={saving}
           className="flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold"
-          style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+          style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
           {saving ? <RefreshCw size={14} className="animate-spin" /> : <Save size={14} />}
           Save policy
-        </button>
+        </Button>
       </div>
     </div>
   )

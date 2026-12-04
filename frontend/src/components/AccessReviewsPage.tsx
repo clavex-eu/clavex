@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api, { toArr } from '@/lib/api'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, ClipboardCheck, X, Play, ChevronDown, ChevronUp, FileText, Users } from 'lucide-react'
-import { Button, PageHeader, Card, EmptyState, Spinner } from '@/components/ui'
+import { Button, PageHeader, Card, EmptyState, Spinner , Input, Textarea, Select , TableContainer , DialogSurface } from '@/components/ui'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -145,17 +146,17 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
   })
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+    <DialogSurface open title={<>New Access Review Campaign</>} onClose={onClose} size="lg">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-y-auto max-h-[90vh]">
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <h3 className="text-base font-semibold text-gray-900">New Access Review Campaign</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
+          <Button aria-label="Remove item" variant="secondary" onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></Button>
         </div>
 
         <div className="px-6 py-5 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Name *</label>
-            <input
+
+            <Input label={<>Name *</>}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
               placeholder="e.g. Q2 2026 Access Review"
               value={form.name}
@@ -164,8 +165,8 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Description</label>
-            <textarea
+
+            <Textarea label={<>Description</>}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400 resize-none"
               rows={2}
               value={form.description}
@@ -175,8 +176,8 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Frequency</label>
-              <select
+
+              <Select label={<>Frequency</>}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
                 value={form.frequency}
                 onChange={(e) => setForm((f) => ({ ...f, frequency: e.target.value }))}
@@ -185,11 +186,11 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
                 <option value="quarterly">Quarterly</option>
                 <option value="annual">Annual</option>
                 <option value="one_time">One-time</option>
-              </select>
+              </Select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Reminder days before deadline</label>
-              <input
+
+              <Input label={<>Reminder days before deadline</>}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
                 placeholder="3,1"
                 value={form.reminder_days}
@@ -201,8 +202,8 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Start date *</label>
-              <input
+
+              <Input label={<>Start date *</>}
                 type="datetime-local"
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
                 value={form.starts_at}
@@ -210,8 +211,8 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Deadline *</label>
-              <input
+
+              <Input label={<>Deadline *</>}
                 type="datetime-local"
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
                 value={form.ends_at}
@@ -221,7 +222,7 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
           </div>
 
           <div className="flex items-center gap-3 pt-1">
-            <input
+            <Input
               type="checkbox"
               id="auto_revoke"
               checked={form.auto_revoke}
@@ -235,8 +236,8 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
         </div>
 
         <div className="flex justify-end gap-3 px-6 py-4 border-t bg-gray-50 rounded-b-xl">
-          <button onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">Cancel</button>
-          <button
+          <Button variant="secondary" onClick={onClose} className="px-4 py-2 text-sm text-gray-600 hover:text-gray-900">Cancel</Button>
+          <Button variant="primary"
             onClick={() => {
               if (!form.name.trim())    { toast.error('Name is required'); return }
               if (!form.starts_at)      { toast.error('Start date is required'); return }
@@ -244,14 +245,14 @@ function CreateCampaignModal({ orgId, onClose }: { orgId: string; onClose: () =>
               save.mutate()
             }}
             disabled={save.isPending}
-            style={{ background: 'var(--clavex-primary)', color: 'white', opacity: save.isPending ? 0.6 : 1 }}
+            style={{ background: 'var(--ui-action)', color: "var(--ui-surface)", opacity: save.isPending ? 0.6 : 1 }}
             className="px-4 py-2 text-sm font-medium rounded-lg disabled:cursor-not-allowed"
           >
             {save.isPending ? 'Creating…' : 'Create Campaign'}
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -267,7 +268,7 @@ function ItemsDrawer({ orgId, campaign, onClose }: { orgId: string; campaign: Ca
   const byDecision = (d: ItemDecision) => items.filter((i) => i.decision === d)
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30">
+    <DialogSurface open title={<>{campaign.name}</>} onClose={onClose} size="2xl" placement="right">
       <div className="bg-white w-full max-w-2xl flex flex-col shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b">
@@ -277,7 +278,7 @@ function ItemsDrawer({ orgId, campaign, onClose }: { orgId: string; campaign: Ca
               {campaign.total_items} items · deadline {fmtDate(campaign.ends_at)}
             </p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
+          <Button aria-label="Remove item" variant="secondary" onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></Button>
         </div>
 
         {/* Summary */}
@@ -297,7 +298,7 @@ function ItemsDrawer({ orgId, campaign, onClose }: { orgId: string; campaign: Ca
           ) : items.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-8">No items yet — launch the campaign to generate them.</p>
           ) : (
-            <table className="w-full text-sm">
+            <TableContainer label="Access Reviews Page table"><table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-gray-500 uppercase tracking-wide border-b">
                   <th className="pb-2 pr-3">User</th>
@@ -327,7 +328,7 @@ function ItemsDrawer({ orgId, campaign, onClose }: { orgId: string; campaign: Ca
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></TableContainer>
           )}
         </div>
 
@@ -338,13 +339,13 @@ function ItemsDrawer({ orgId, campaign, onClose }: { orgId: string; campaign: Ca
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-2 text-sm font-medium hover:opacity-75 transition-opacity"
-            style={{ color: 'var(--clavex-primary)' }}
+            style={{ color: 'var(--ui-action)' }}
           >
             <FileText className="h-4 w-4" /> Download Audit Report (JSON)
           </a>
         </div>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -425,50 +426,50 @@ function CampaignCard({
         {/* Action buttons */}
         <div className="flex items-center gap-1 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
           {canLaunch && (
-            <button
-              onClick={() => {
-                if (confirm('Launch this campaign? Items will be generated and emails sent to reviewers.')) {
+            <Button variant="primary"
+              onClick={async () => {
+                if ((await confirmAction('Launch this campaign? Items will be generated and emails sent to reviewers.'))) {
                   launch.mutate()
                 }
               }}
               disabled={launch.isPending}
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white rounded-lg disabled:opacity-50"
-              style={{ background: 'var(--clavex-primary)' }}
+              style={{ background: 'var(--ui-action)' }}
               title="Launch campaign"
             >
               <Play className="h-3.5 w-3.5" />
               {launch.isPending ? 'Launching…' : 'Launch'}
-            </button>
+            </Button>
           )}
           {campaign.status === 'active' && (
-            <button
+            <Button variant="secondary"
               onClick={() => onViewItems(campaign)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
             >
               <Users className="h-3.5 w-3.5" />
               Items
-            </button>
+            </Button>
           )}
           {campaign.status === 'completed' && (
-            <button
+            <Button variant="secondary"
               onClick={() => onViewItems(campaign)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
             >
               <FileText className="h-3.5 w-3.5" />
               Report
-            </button>
+            </Button>
           )}
           {canCancel && (
-            <button
-              onClick={() => {
-                if (confirm(`Cancel campaign "${campaign.name}"?`)) cancel.mutate()
+            <Button variant="primary"
+              onClick={async () => {
+                if ((await confirmAction(`Cancel campaign "${campaign.name}"?`))) cancel.mutate()
               }}
               disabled={cancel.isPending}
               className="p-1.5 rounded hover:bg-red-50 text-gray-400 hover:text-red-600"
               title="Cancel campaign"
             >
               <Trash2 className="h-3.5 w-3.5" />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -516,15 +517,15 @@ export default function AccessReviewsPage({ orgId }: { orgId: string }) {
       {campaigns.length > 0 && (
         <div className="grid grid-cols-3 gap-4 mb-6">
           <Card className="px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--clavex-neutral)' }}>Active</p>
+            <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--ui-muted)' }}>Active</p>
             <p className="text-2xl font-bold" style={{ color: 'var(--clavex-ink)' }}>{active.length}</p>
           </Card>
           <Card className="px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--clavex-neutral)' }}>Pending launch</p>
+            <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--ui-muted)' }}>Pending launch</p>
             <p className="text-2xl font-bold" style={{ color: 'var(--clavex-ink)' }}>{pending.length}</p>
           </Card>
           <Card className="px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--clavex-neutral)' }}>Closed</p>
+            <p className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: 'var(--ui-muted)' }}>Closed</p>
             <p className="text-2xl font-bold" style={{ color: 'var(--clavex-ink)' }}>{closed.length}</p>
           </Card>
         </div>

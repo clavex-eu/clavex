@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, RefreshCw, CheckCircle2, XCircle, Network } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useAuthStore } from '@/stores/auth'
-import { Button, Card, Modal, Input, PageHeader, Badge, Spinner } from '@/components/ui'
+import { EmptyState, Button, Card, Modal, Input, PageHeader, Badge, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import api, { toArr } from '@/lib/api'
 
@@ -167,7 +168,7 @@ function ProviderCard({
   onSelect: () => void
 }) {
   return (
-    <button
+    <Button variant="secondary"
       type="button"
       onClick={onSelect}
       className={cn(
@@ -200,7 +201,7 @@ function ProviderCard({
         </div>
         <p className="text-xs text-gray-500 truncate">{provider.description}</p>
       </div>
-    </button>
+    </Button>
   )
 }
 
@@ -342,7 +343,7 @@ function AddConnectionModal({
           </div>
 
           <label className="flex items-center gap-2.5 cursor-pointer select-none">
-            <input
+            <Input
               type="checkbox"
               checked={form.use_tls}
               onChange={(e) => set('use_tls', e.target.checked)}
@@ -451,17 +452,7 @@ export default function LdapPage() {
       {isLoading ? (
         <Spinner />
       ) : connections.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-14 px-6 text-center">
-          <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center mb-3">
-            <Network className="h-6 w-6 text-gray-400" />
-          </div>
-          <p className="font-medium text-gray-700 mb-1">No directory connections yet</p>
-          <p className="text-sm text-gray-400 mb-4">Connect your LDAP or Active Directory to sync users automatically.</p>
-          <Button onClick={() => setShowAdd(true)}>
-            <Plus className="h-4 w-4" />
-            Add connection
-          </Button>
-        </div>
+        <Card><EmptyState icon={Network} title="No directory connections yet" message="Connect your LDAP or Active Directory to sync users automatically. Use Add connection above." /></Card>
       ) : (
         <Card>
           <div className="divide-y divide-gray-100">
@@ -512,8 +503,8 @@ export default function LdapPage() {
                     variant="ghost"
                     size="sm"
                     title="Remove connection"
-                    onClick={() => {
-                      if (confirm(`Remove connection "${conn.name}"?`)) {
+                    onClick={async () => {
+                      if ((await confirmAction(`Remove connection "${conn.name}"?`))) {
                         deleteConn.mutate(conn.id)
                       }
                     }}

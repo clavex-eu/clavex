@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui'
 import { useState } from 'react'
 import {
   Check, X, ChevronDown,
@@ -9,125 +10,7 @@ import {
 // var(--…). Hover states and pseudo-elements that can't be expressed with
 // inline styles are handled here.
 
-const STYLES = `
-.pr {
-  --bg:      #0D1F2D;
-  --bg-2:    #112233;
-  --bg-3:    #162B40;
-  --rule:    #1E3448;
-  --body:    #7AAABB;
-  --bright:  #E8F4F8;
-  --muted:   #4A7890;
-  --teal:    #5DCAA5;
-  --teal-d:  #1D9E75;
-  --teal-p:  rgba(93,202,165,.07);
-  background: var(--bg);
-  color: var(--body);
-  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
-  min-height: 100vh;
-  overflow-x: hidden;
-  position: relative;
-}
-.pr::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(rgba(93,202,165,.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(93,202,165,.02) 1px, transparent 1px);
-  background-size: 60px 60px;
-}
-.pr > * { position: relative; z-index: 1; }
-
-/* Tier cards */
-.pr-tier {
-  background: var(--bg-2);
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  padding: 2rem;
-  display: flex;
-  flex-direction: column;
-  transition: border-color .2s, box-shadow .2s;
-}
-.pr-tier:hover { border-color: rgba(93,202,165,.25); }
-.pr-tier-featured {
-  background: var(--bg-3);
-  border-color: var(--teal) !important;
-  box-shadow: 0 0 48px rgba(93,202,165,.12);
-  transform: translateY(-4px);
-}
-
-/* Buttons */
-.pr-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-  font-family: inherit;
-  font-size: .78rem;
-  font-weight: 600;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  padding: .72rem 1.4rem;
-  border-radius: 6px;
-  text-decoration: none;
-  transition: all .18s;
-  cursor: pointer;
-  border: none;
-  white-space: nowrap;
-}
-.pr-btn-ghost {
-  border: 1px solid var(--rule);
-  color: var(--body);
-  background: transparent;
-}
-.pr-btn-ghost:hover { border-color: var(--teal); color: var(--teal); }
-.pr-btn-primary { background: var(--teal); color: var(--bg); }
-.pr-btn-primary:hover { background: var(--teal-d); }
-.pr-btn-outline {
-  border: 1px solid rgba(93,202,165,.5);
-  color: var(--teal);
-  background: transparent;
-}
-.pr-btn-outline:hover { background: var(--teal-p); border-color: var(--teal); }
-
-/* FAQ */
-.pr-faq-q {
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 1.2rem 0;
-  color: var(--bright);
-  font-family: inherit;
-  font-size: .95rem;
-  font-weight: 500;
-  line-height: 1.4;
-  transition: color .15s;
-}
-.pr-faq-q:hover { color: var(--teal); }
-.pr-faq-chevron { color: var(--teal); transition: transform .2s; flex-shrink: 0; margin-left: 1rem; }
-.pr-faq-chevron-open { transform: rotate(180deg); }
-
-/* Mono spans */
-.pr-mono { font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace; }
-
-/* Responsive grid */
-@media (max-width: 900px) {
-  .pr-grid { grid-template-columns: 1fr !important; }
-  .pr-tier-featured { transform: none !important; }
-  .pr-trust { flex-direction: column !important; align-items: flex-start !important; }
-}
-@media (max-width: 540px) {
-  .pr-footer-cta { flex-direction: column !important; }
-}
-`
+const STYLES = "\n.pr {\n  --bg:      var(--ui-nav);\n  --bg-2:    var(--ui-nav);\n  --bg-3:    var(--ui-nav);\n  --rule:    var(--ui-info-text);\n  --body:    var(--ui-info-text);\n  --bright:  var(--ui-info-surface);\n  --muted:   var(--ui-info-text);\n  --teal:    var(--ui-success-text);\n  --teal-d:  var(--ui-success-text);\n  --teal-p:  var(--ui-muted);\n  background: var(--bg);\n  color: var(--body);\n  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;\n  min-height: 100vh;\n  overflow-x: hidden;\n  position: relative;\n}\n.pr::before {\n  content: '';\n  position: fixed;\n  inset: 0;\n  z-index: 0;\n  pointer-events: none;\n  background-image:\n    linear-gradient(var(--ui-muted) 1px, transparent 1px),\n    linear-gradient(90deg, var(--ui-muted) 1px, transparent 1px);\n  background-size: 60px 60px;\n}\n.pr > * { position: relative; z-index: 1; }\n\n/* Tier cards */\n.pr-tier {\n  background: var(--bg-2);\n  border: 1px solid var(--rule);\n  border-radius: 12px;\n  padding: 2rem;\n  display: flex;\n  flex-direction: column;\n  transition: border-color .2s, box-shadow .2s;\n}\n.pr-tier:hover { border-color: var(--ui-muted); }\n.pr-tier-featured {\n  background: var(--bg-3);\n  border-color: var(--teal) !important;\n  box-shadow: 0 0 48px var(--ui-muted);\n  transform: translateY(-4px);\n}\n\n/* Buttons */\n.pr-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: .5rem;\n  font-family: inherit;\n  font-size: .78rem;\n  font-weight: 600;\n  letter-spacing: .07em;\n  text-transform: uppercase;\n  padding: .72rem 1.4rem;\n  border-radius: 6px;\n  text-decoration: none;\n  transition: all .18s;\n  cursor: pointer;\n  border: none;\n  var(--ui-surface)-space: nowrap;\n}\n.pr-btn-ghost {\n  border: 1px solid var(--rule);\n  color: var(--body);\n  background: transparent;\n}\n.pr-btn-ghost:hover { border-color: var(--teal); color: var(--teal); }\n.pr-btn-primary { background: var(--teal); color: var(--bg); }\n.pr-btn-primary:hover { background: var(--teal-d); }\n.pr-btn-outline {\n  border: 1px solid var(--ui-muted);\n  color: var(--teal);\n  background: transparent;\n}\n.pr-btn-outline:hover { background: var(--teal-p); border-color: var(--teal); }\n\n/* FAQ */\n.pr-faq-q {\n  width: 100%;\n  text-align: left;\n  background: transparent;\n  border: none;\n  cursor: pointer;\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  padding: 1.2rem 0;\n  color: var(--bright);\n  font-family: inherit;\n  font-size: .95rem;\n  font-weight: 500;\n  line-height: 1.4;\n  transition: color .15s;\n}\n.pr-faq-q:hover { color: var(--teal); }\n.pr-faq-chevron { color: var(--teal); transition: transform .2s; flex-shrink: 0; margin-left: 1rem; }\n.pr-faq-chevron-open { transform: rotate(180deg); }\n\n/* Mono spans */\n.pr-mono { font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace; }\n\n/* Responsive grid */\n@media (max-width: 900px) {\n  .pr-grid { grid-template-columns: 1fr !important; }\n  .pr-tier-featured { transform: none !important; }\n  .pr-trust { flex-direction: column !important; align-items: flex-start !important; }\n}\n@media (max-width: 540px) {\n  .pr-footer-cta { flex-direction: column !important; }\n}\n"
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
@@ -314,7 +197,7 @@ function TierCard({ tier }: { tier: Tier }) {
             <span style={{
               fontSize: '.6rem', fontWeight: 600, letterSpacing: '.08em',
               textTransform: 'uppercase',
-              border: '1px solid rgba(93,202,165,.4)', color: 'var(--teal)',
+              border: "1px solid var(--ui-muted)", color: 'var(--teal)',
               borderRadius: '3px', padding: '.15rem .45rem',
             }}>
               {tier.badgeSmall}
@@ -352,8 +235,8 @@ function TierCard({ tier }: { tier: Tier }) {
           margin: '0 0 1.25rem',
           fontSize: '.8rem', lineHeight: 1.65, color: 'var(--body)',
           padding: '.75rem .9rem',
-          background: 'rgba(93,202,165,.06)',
-          border: '1px solid rgba(93,202,165,.14)',
+          background: "var(--ui-surface-muted)",
+          border: "1px solid var(--ui-muted)",
           borderRadius: '6px',
         }}>
           {tier.valueProp}
@@ -422,8 +305,8 @@ export default function PricingPage() {
                 fontSize: '.68rem',
                 letterSpacing: '.1em',
                 color: 'var(--teal)',
-                background: 'rgba(93,202,165,.07)',
-                border: '1px solid rgba(93,202,165,.28)',
+                background: "var(--ui-surface-muted)",
+                border: "1px solid var(--ui-muted)",
                 borderRadius: '4px',
                 padding: '.32rem .8rem',
               }}
@@ -548,7 +431,7 @@ export default function PricingPage() {
                 const isOpen = openFaq === i
                 return (
                   <div key={i} style={{ borderBottom: '1px solid var(--rule)' }}>
-                    <button
+                    <Button  variant="unstyled"
                       className="pr-faq-q"
                       onClick={() => setOpenFaq(isOpen ? null : i)}
                       aria-expanded={isOpen}
@@ -558,7 +441,7 @@ export default function PricingPage() {
                         size={16}
                         className={`pr-faq-chevron${isOpen ? ' pr-faq-chevron-open' : ''}`}
                       />
-                    </button>
+                    </Button>
                     {isOpen && (
                       <p style={{
                         margin: 0,

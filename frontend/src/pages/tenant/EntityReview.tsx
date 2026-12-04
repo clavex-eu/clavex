@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input, Select , Card , TableContainer , Modal } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -52,13 +54,13 @@ interface ReviewItem {
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
 }
 const inp: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -67,15 +69,7 @@ const inp: React.CSSProperties = {
   outline: 'none',
   width: '100%',
 }
-const lbl: React.CSSProperties = {
-  display: 'block',
-  fontSize: 11,
-  fontWeight: 600,
-  textTransform: 'uppercase' as const,
-  letterSpacing: '0.06em',
-  color: 'var(--clavex-ink-muted)',
-  marginBottom: 4,
-}
+
 const btn = (variant: 'primary' | 'ghost' | 'danger' = 'primary'): React.CSSProperties => ({
   display: 'inline-flex',
   alignItems: 'center',
@@ -87,17 +81,17 @@ const btn = (variant: 'primary' | 'ghost' | 'danger' = 'primary'): React.CSSProp
   cursor: 'pointer',
   border: variant === 'ghost' ? '0.5px solid var(--clavex-border-subtle)' : 'none',
   background:
-    variant === 'primary' ? 'var(--clavex-primary)'
-    : variant === 'danger'  ? '#ef4444'
-    : 'white',
-  color: variant === 'ghost' ? 'var(--clavex-ink)' : 'white',
+    variant === 'primary' ? 'var(--ui-action)'
+    : variant === 'danger'  ? "var(--ui-danger-text)"
+    : "var(--ui-surface)",
+  color: variant === 'ghost' ? 'var(--clavex-ink)' : "var(--ui-surface)",
 })
 
 const STATUS_CONFIG: Record<CampaignStatus, { color: string; bg: string; icon: typeof Clock; label: string }> = {
-  pending:   { color: '#92400e', bg: '#fef3c7', icon: Clock,        label: 'Pending'   },
-  active:    { color: '#065f46', bg: '#d1fae5', icon: CheckCircle,  label: 'Active'    },
-  completed: { color: '#1e3a8a', bg: '#dbeafe', icon: CheckCircle,  label: 'Completed' },
-  cancelled: { color: '#6b7280', bg: '#f3f4f6', icon: Ban,          label: 'Cancelled' },
+  pending:   { color: 'var(--ui-warning-text)', bg: 'var(--ui-warning-surface)', icon: Clock,        label: 'Pending'   },
+  active:    { color: 'var(--ui-success-text)', bg: 'var(--ui-success-surface)', icon: CheckCircle,  label: 'Active'    },
+  completed: { color: 'var(--ui-info-text)', bg: 'var(--ui-info-surface)', icon: CheckCircle,  label: 'Completed' },
+  cancelled: { color: 'var(--ui-muted)', bg: 'var(--ui-surface-muted)', icon: Ban,          label: 'Cancelled' },
 }
 
 function StatusBadge({ status }: { status: CampaignStatus }) {
@@ -112,12 +106,12 @@ function StatusBadge({ status }: { status: CampaignStatus }) {
 
 function EntityTypeBadge({ type }: { type: EntityType }) {
   const colors: Record<EntityType, string> = {
-    client: '#0369a1',
-    group:  '#7c3aed',
-    role:   '#b45309',
+    client: "var(--ui-info-text)",
+    group:  "var(--ui-accent-text)",
+    role:   "var(--ui-warning-text)",
   }
   return (
-    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, fontFamily: 'monospace', fontWeight: 600, background: '#f8fafc', border: '0.5px solid var(--clavex-border-subtle)', color: colors[type] ?? '#374151' }}>
+    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, fontFamily: 'monospace', fontWeight: 600, background: "var(--ui-info-surface)", border: '0.5px solid var(--clavex-border-subtle)', color: colors[type] ?? "var(--ui-info-text)" }}>
       {type}
     </span>
   )
@@ -147,8 +141,8 @@ function ItemRow({ item, orgId }: { item: ReviewItem; orgId: string }) {
   })
 
   const decisionColor: Record<Decision, string> = {
-    confirmed:  '#166534',
-    deprecated: '#991b1b',
+    confirmed:  "var(--ui-success-text)",
+    deprecated: "var(--ui-danger-text)",
     '':         'var(--clavex-ink)',
   }
 
@@ -172,40 +166,40 @@ function ItemRow({ item, orgId }: { item: ReviewItem; orgId: string }) {
       </td>
       <td style={{ padding: '10px 16px', textAlign: 'right' }}>
         {!decided && !deciding && (
-          <button style={{ ...btn('ghost'), padding: '5px 10px', fontSize: 12 }} onClick={() => setDeciding(true)}>
+          <Button variant="secondary" style={{ ...btn('ghost'), padding: '5px 10px', fontSize: 12 }} onClick={() => setDeciding(true)}>
             Review
-          </button>
+          </Button>
         )}
         {deciding && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input
+            <Input
               style={{ ...inp, width: 140, padding: '4px 8px', fontSize: 12 }}
               placeholder="Comment (optional)"
               value={comment}
               onChange={e => setComment(e.target.value)}
             />
-            <button
+            <Button variant="primary"
               style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12 }}
               onClick={() => decide.mutate({ decision: 'confirmed' })}
               disabled={decide.isPending}
               title="Confirm"
             >
               <CheckCircle size={13} />
-            </button>
-            <button
-              style={{ background: '#fef2f2', border: '0.5px solid #fecaca', color: '#991b1b', borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
+            </Button>
+            <Button variant="secondary"
+              style={{ background: "var(--ui-danger-surface)", border: "0.5px solid var(--ui-danger-surface)", color: "var(--ui-danger-text)", borderRadius: 8, padding: '5px 10px', fontSize: 12, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600 }}
               onClick={() => decide.mutate({ decision: 'deprecated' })}
               disabled={decide.isPending}
               title="Deprecate"
             >
               <XCircle size={13} /> Deprecate
-            </button>
-            <button
+            </Button>
+            <Button aria-label="Remove item" variant="unstyled"
               style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-ink-muted)', padding: 4 }}
               onClick={() => setDeciding(false)}
             >
               <X size={13} />
-            </button>
+            </Button>
           </div>
         )}
       </td>
@@ -258,7 +252,7 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
     : 0
 
   return (
-    <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+    <Card style={{ ...card, padding: 0, overflow: 'hidden' }}>
       {/* Header */}
       <div
         style={{ padding: '14px 20px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}
@@ -300,18 +294,18 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
         <div style={{ borderTop: '0.5px solid var(--clavex-border)' }}>
           {/* Activate panel (pending campaigns) */}
           {campaign.status === 'pending' && (
-            <div style={{ padding: '14px 20px', background: '#fffbeb', borderBottom: '0.5px solid #fde68a', display: 'flex', alignItems: 'center', gap: 12 }}>
-              <AlertCircle size={16} style={{ color: '#b45309', flexShrink: 0 }} />
+            <div style={{ padding: '14px 20px', background: "var(--ui-warning-surface)", borderBottom: "0.5px solid var(--ui-warning-text)", display: 'flex', alignItems: 'center', gap: 12 }}>
+              <AlertCircle size={16} style={{ color: "var(--ui-warning-text)", flexShrink: 0 }} />
               <div style={{ flex: 1 }}>
-                <p style={{ fontSize: 13, color: '#92400e', fontWeight: 600, margin: 0 }}>Campaign pending — enter reviewer user ID to activate</p>
+                <p style={{ fontSize: 13, color: "var(--ui-warning-text)", fontWeight: 600, margin: 0 }}>Campaign pending — enter reviewer user ID to activate</p>
               </div>
-              <input
+              <Input
                 style={{ ...inp, width: 240 }}
                 placeholder="Reviewer UUID"
                 value={reviewerId}
                 onChange={e => setReviewerId(e.target.value)}
               />
-              <button
+              <Button variant="primary"
                 style={btn('primary')}
                 onClick={() => {
                   if (!reviewerId.trim()) { toast.error('Reviewer ID required'); return }
@@ -321,19 +315,19 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
               >
                 {activate.isPending ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
                 Activate
-              </button>
+              </Button>
             </div>
           )}
 
           {/* Progress bar */}
           {campaign.total_items > 0 && (
             <div style={{ padding: '10px 20px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '0.5px solid var(--clavex-border)' }}>
-              <div style={{ flex: 1, height: 6, background: '#f1f5f9', borderRadius: 3, overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${pct}%`, background: 'var(--clavex-primary)', borderRadius: 3, transition: 'width .3s' }} />
+              <div style={{ flex: 1, height: 6, background: "var(--ui-info-surface)", borderRadius: 3, overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${pct}%`, background: 'var(--ui-action)', borderRadius: 3, transition: 'width .3s' }} />
               </div>
               <div style={{ display: 'flex', gap: 14, fontSize: 11, flexShrink: 0 }}>
-                <span style={{ color: '#166534' }}>✓ {campaign.confirmed_items} confirmed</span>
-                <span style={{ color: '#991b1b' }}>✗ {campaign.deprecated_items} deprecated</span>
+                <span style={{ color: "var(--ui-success-text)" }}>✓ {campaign.confirmed_items} confirmed</span>
+                <span style={{ color: "var(--ui-danger-text)" }}>✗ {campaign.deprecated_items} deprecated</span>
                 <span style={{ color: 'var(--clavex-ink-muted)' }}>⋯ {campaign.pending_items} pending</span>
               </div>
             </div>
@@ -349,9 +343,9 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
             </p>
           )}
           {items.length > 0 && (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <TableContainer label="Entity Review table"><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
-                <tr style={{ background: 'var(--clavex-surface)' }}>
+                <tr style={{ background: 'var(--ui-surface)' }}>
                   {['Entity', 'ID', 'Decision', ''].map(h => (
                     <th key={h} style={{ padding: '8px 16px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--clavex-ink-muted)', borderBottom: '0.5px solid var(--clavex-border)' }}>
                       {h}
@@ -364,25 +358,25 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
                   <ItemRow key={item.id} item={item} orgId={orgId} />
                 ))}
               </tbody>
-            </table>
+            </table></TableContainer>
           )}
 
           {/* Cancel */}
           {(campaign.status === 'pending' || campaign.status === 'active') && (
             <div style={{ padding: '12px 20px', borderTop: '0.5px solid var(--clavex-border)', display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                style={{ ...btn('ghost'), color: '#ef4444', borderColor: '#fecaca' }}
-                onClick={() => { if (confirm('Cancel this campaign?')) cancel.mutate() }}
+              <Button variant="primary"
+                style={{ ...btn('ghost'), color: "var(--ui-danger-text)", borderColor: "var(--ui-danger-surface)" }}
+                onClick={async () => { if ((await confirmAction('Cancel this campaign?'))) cancel.mutate() }}
                 disabled={cancel.isPending}
               >
                 {cancel.isPending ? <Loader2 size={14} className="animate-spin" /> : <Ban size={14} />}
                 Cancel Campaign
-              </button>
+              </Button>
             </div>
           )}
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -429,61 +423,61 @@ function CreateForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
   }
 
   return (
-    <div style={{ ...card, borderColor: 'var(--clavex-primary)' }} className="space-y-4">
+    <Card style={{ ...card, borderColor: 'var(--ui-action)' }} className="space-y-4">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--clavex-ink)' }}>New Entity Review Campaign</span>
-        <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-ink-muted)' }} onClick={onDone}>
+        <Button aria-label="Remove item" variant="unstyled" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-ink-muted)' }} onClick={onDone}>
           <X size={16} />
-        </button>
+        </Button>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label style={lbl}>Campaign Name</label>
-          <input style={inp} value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Q2 Client Audit" />
+
+          <Input label={<>Campaign Name</>}  style={inp} value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. Q2 Client Audit" />
         </div>
         <div>
-          <label style={lbl}>Entity Type</label>
-          <select style={{ ...inp, cursor: 'pointer' }} value={form.entity_type} onChange={e => set('entity_type', e.target.value as EntityType)}>
+
+          <Select label={<>Entity Type</>}  style={{ ...inp, cursor: 'pointer' }} value={form.entity_type} onChange={e => set('entity_type', e.target.value as EntityType)}>
             <option value="client">OIDC Clients</option>
             <option value="group">Groups</option>
             <option value="role">Roles</option>
-          </select>
+          </Select>
         </div>
         <div>
-          <label style={lbl}>Reviewer User ID</label>
-          <input style={inp} value={form.reviewer_id} onChange={e => set('reviewer_id', e.target.value)} placeholder="UUID of reviewer user" />
+
+          <Input label={<>Reviewer User ID</>}  style={inp} value={form.reviewer_id} onChange={e => set('reviewer_id', e.target.value)} placeholder="UUID of reviewer user" />
         </div>
         <div>
-          <label style={lbl}>Recurrence (days, 0 = one-off)</label>
-          <input style={inp} type="number" min={0} value={form.frequency_days} onChange={e => set('frequency_days', Number(e.target.value))} />
+
+          <Input label={<>Recurrence (days, 0 = one-off)</>}  style={inp} type="number" min={0} value={form.frequency_days} onChange={e => set('frequency_days', Number(e.target.value))} />
         </div>
         <div>
-          <label style={lbl}>Starts At (optional)</label>
-          <input style={inp} type="datetime-local" value={form.starts_at} onChange={e => set('starts_at', e.target.value)} />
+
+          <Input label={<>Starts At (optional)</>}  style={inp} type="datetime-local" value={form.starts_at} onChange={e => set('starts_at', e.target.value)} />
         </div>
         <div>
-          <label style={lbl}>Ends At *</label>
-          <input style={inp} type="datetime-local" value={form.ends_at} onChange={e => set('ends_at', e.target.value)} />
+
+          <Input label={<>Ends At *</>}  style={inp} type="datetime-local" value={form.ends_at} onChange={e => set('ends_at', e.target.value)} />
         </div>
         <div style={{ gridColumn: 'span 2' }}>
-          <label style={lbl}>Description</label>
-          <input style={inp} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Optional description" />
+
+          <Input label={<>Description</>}  style={inp} value={form.description} onChange={e => set('description', e.target.value)} placeholder="Optional description" />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input type="checkbox" id="auto-disable" checked={form.auto_disable} onChange={e => set('auto_disable', e.target.checked)} style={{ accentColor: 'var(--clavex-primary)', width: 14, height: 14 }} />
+          <Input type="checkbox" id="auto-disable" checked={form.auto_disable} onChange={e => set('auto_disable', e.target.checked)} style={{ accentColor: 'var(--ui-action)', width: 14, height: 14 }} />
           <label htmlFor="auto-disable" style={{ fontSize: 13, color: 'var(--clavex-ink)', cursor: 'pointer' }}>Auto-disable deprecated entities on campaign end</label>
         </div>
       </div>
 
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button style={btn('ghost')} onClick={onDone}>Cancel</button>
-        <button style={btn('primary')} onClick={create} disabled={saving}>
+        <Button variant="secondary" style={btn('ghost')} onClick={onDone}>Cancel</Button>
+        <Button variant="primary" style={btn('primary')} onClick={create} disabled={saving}>
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
           Create Campaign
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -519,7 +513,7 @@ export default function EntityReviewPage() {
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 28 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-            <ClipboardList size={20} style={{ color: 'var(--clavex-primary)' }} />
+            <ClipboardList size={20} style={{ color: 'var(--ui-action)' }} />
             <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--clavex-ink)', margin: 0 }}>
               Entity Review Campaigns
             </h1>
@@ -530,32 +524,32 @@ export default function EntityReviewPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button style={btn('ghost')} onClick={() => qc.invalidateQueries({ queryKey: ['entity-review-campaigns', orgId] })}>
+          <Button aria-label="Refresh data" variant="secondary" style={btn('ghost')} onClick={() => qc.invalidateQueries({ queryKey: ['entity-review-campaigns', orgId] })}>
             <RefreshCw size={13} />
-          </button>
-          <button style={btn('primary')} onClick={() => setCreating(true)} disabled={creating}>
+          </Button>
+          <Button variant="primary" style={btn('primary')} onClick={() => setCreating(true)} disabled={creating}>
             <Plus size={13} /> New Campaign
-          </button>
+          </Button>
         </div>
       </div>
 
       {creating && (
-        <div style={{ marginBottom: 20 }}>
+        <Modal open={creating} title="Create review campaign" size="2xl" onClose={() => setCreating(false)}>
           <CreateForm orgId={orgId} onDone={() => setCreating(false)} />
-        </div>
+        </Modal>
       )}
 
       {/* Summary tiles */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
         {(['all', 'active', 'pending', 'completed'] as const).map(s => (
-          <div
+          <Card
             key={s}
             style={{
               ...card,
               padding: '12px 16px',
               cursor: 'pointer',
-              borderColor: filter === s ? 'var(--clavex-primary)' : 'var(--clavex-border)',
-              background: filter === s ? '#f0fdf4' : 'white',
+              borderColor: filter === s ? 'var(--ui-action)' : 'var(--clavex-border)',
+              background: filter === s ? "var(--ui-success-surface)" : "var(--ui-surface)",
             }}
             onClick={() => setFilter(s)}
           >
@@ -563,23 +557,23 @@ export default function EntityReviewPage() {
             <p style={{ fontSize: 22, fontWeight: 700, color: 'var(--clavex-ink)', margin: 0 }}>
               {s === 'all' ? campaigns.length : counts[s as CampaignStatus]}
             </p>
-          </div>
+          </Card>
         ))}
       </div>
 
       {isLoading && <p style={{ fontSize: 13, color: 'var(--clavex-ink-muted)' }}>Loading…</p>}
 
       {!isLoading && visible.length === 0 && !creating && (
-        <div style={{ ...card, textAlign: 'center', padding: '48px 24px', borderStyle: 'dashed' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: '48px 24px', borderStyle: 'dashed' }}>
           <ClipboardList size={36} style={{ color: 'var(--clavex-ink-muted)', margin: '0 auto 12px' }} />
           <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 8 }}>No campaigns</p>
           <p style={{ fontSize: 13, color: 'var(--clavex-ink-muted)', marginBottom: 20 }}>
             Create a campaign to start reviewing stale OIDC clients, groups, or roles.
           </p>
-          <button style={btn('primary')} onClick={() => setCreating(true)}>
+          <Button variant="primary" style={btn('primary')} onClick={() => setCreating(true)}>
             <Plus size={14} /> New Campaign
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       <div className="space-y-3">

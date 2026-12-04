@@ -1,3 +1,5 @@
+import { AdminPageFrame } from '@/components/ui/AdminPageFrame'
+import { Button } from '@/components/ui'
 import { NavLink, Outlet } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
 import { doLogout } from '@/lib/logout'
@@ -15,13 +17,13 @@ export default function PortalLayout() {
   const orgSlug = useAuthStore((s) => s.orgSlug)
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', fontFamily: 'system-ui, sans-serif' }}>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', fontFamily: 'inherit' }}>
       {/* Top bar */}
-      <header style={{
+      <header className="ui-portal-header" style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '0 32px', height: 56,
         borderBottom: '0.5px solid var(--clavex-border)',
-        background: 'var(--clavex-surface)',
+        background: 'var(--ui-surface)',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
@@ -48,8 +50,8 @@ export default function PortalLayout() {
                 display: 'inline-flex', alignItems: 'center', gap: 6,
                 padding: '6px 14px', borderRadius: 8, fontSize: 13,
                 textDecoration: 'none', fontWeight: isActive ? 600 : 400,
-                color: isActive ? 'var(--clavex-primary)' : 'var(--clavex-neutral)',
-                background: isActive ? 'var(--clavex-primary)10' : 'transparent',
+                color: isActive ? 'var(--ui-action)' : 'var(--ui-muted)',
+                background: isActive ? 'var(--clavex-50)' : 'transparent',
               })}
             >
               <Icon size={14} /> {label}
@@ -57,18 +59,18 @@ export default function PortalLayout() {
           ))}
         </nav>
 
-        <button onClick={() => { doLogout() }} style={{
+        <Button variant="unstyled" onClick={() => { doLogout() }} style={{
           display: 'inline-flex', alignItems: 'center', gap: 6,
           background: 'none', border: 'none', cursor: 'pointer',
           fontSize: 13, color: 'var(--clavex-neutral)',
         }}>
           <LogOut size={14} /> Sign out
-        </button>
+        </Button>
       </header>
 
       {/* Content */}
       <main style={{ flex: 1, padding: '32px 40px', maxWidth: 960, width: '100%', margin: '0 auto' }}>
-        <Outlet />
+        <AdminPageFrame><Outlet /></AdminPageFrame>
       </main>
     </div>
   )

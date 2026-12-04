@@ -1,7 +1,8 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
-import { Button, Card, Input, Modal, Select, Spinner } from '@/components/ui'
+import { Button, Card, Input, Modal, Select, Spinner , Textarea } from '@/components/ui'
 import { ProviderDirectory } from '@/components/IdentityProvidersPage'
 import { getOptionalConfig, nationalConfigKey, orgPath, useDirectoryProviders } from '@/lib/federationProviders'
 import api from '@/lib/api'
@@ -67,8 +68,8 @@ export function NationalBroker({ orgId, scheme, section = 'configuration' }: {
             {scheme === 'cie' ? <option value="preproduction">Preproduction</option> : <option value="integration">Integration</option>}
           </Select>
           {scheme === 'bundid' && <Input name="assurance_level" label="Requested assurance URI" placeholder="Optional" />}
-          <label className="flex gap-2 text-sm"><input type="checkbox" name="is_active" /> Enable for this organization</label>
-          <label className="flex gap-2 text-sm"><input type="checkbox" name="allow_jit" /> Allow just-in-time user provisioning</label>
+          <label className="flex gap-2 text-sm"><Input type="checkbox" name="is_active" /> Enable for this organization</label>
+          <label className="flex gap-2 text-sm"><Input type="checkbox" name="allow_jit" /> Allow just-in-time user provisioning</label>
           <div className="flex gap-2">
             <Button type="submit" disabled={save.isPending}>Save registration</Button>
             <Button type="button" variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
@@ -173,10 +174,10 @@ export function BundIDSAML({ orgId }: { orgId: string }) {
           </Select>
         </div>
         <label className="block text-sm">Requested attribute URIs, one per line
-          <textarea className="mt-1 w-full rounded-md border border-gray-300 p-2" name="attribute_set" rows={4}
+          <Textarea className="mt-1 w-full rounded-md border border-gray-300 p-2" name="attribute_set" rows={4}
             placeholder="Leave blank for the scheme’s base attribute set" defaultValue={current?.attribute_set.join('\n')} />
         </label>
-        <label className="flex gap-2 text-sm"><input name="is_active" type="checkbox" defaultChecked={current?.is_active} /> Enable for this organization</label>
+        <label className="flex gap-2 text-sm"><Input name="is_active" type="checkbox" defaultChecked={current?.is_active} /> Enable for this organization</label>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={save.isPending}>Save configuration</Button>
           {current && <Button type="button" variant="secondary" onClick={() => void downloadMetadata()}>Download SP metadata</Button>}
@@ -184,8 +185,8 @@ export function BundIDSAML({ orgId }: { orgId: string }) {
       </form>
       {current?.sp_cert_pem && <div className="mt-5 border-t border-gray-200 pt-4 text-sm">
         {current.managed_credential_id ? <p>Managed BundID SAML credential</p> : <Button type="button" variant="secondary"
-          disabled={save.isPending || importCredential.isPending} onClick={() => {
-            if (window.confirm('Move the existing BundID SAML key to managed custody and keep the registered certificate?')) {
+          disabled={save.isPending || importCredential.isPending} onClick={async () => {
+            if ((await confirmAction('Move the existing BundID SAML key to managed custody and keep the registered certificate?'))) {
               importCredential.mutate(current.updated_at)
             }
           }}>Import existing credential</Button>}

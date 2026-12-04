@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input, Modal , Card } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -23,7 +25,7 @@ interface CreateServiceAccountRequest {
 }
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)',
+  background: 'var(--ui-surface)',
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -35,7 +37,7 @@ const inputStyle: React.CSSProperties = {
   borderRadius: 8,
   border: '0.5px solid var(--clavex-border)',
   fontSize: 13,
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-text)',
   boxSizing: 'border-box',
 }
@@ -43,12 +45,12 @@ const inputStyle: React.CSSProperties = {
 const btnPrimary: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6,
   padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-  background: 'var(--clavex-primary)', color: 'white', border: 'none', cursor: 'pointer',
+  background: 'var(--ui-action)', color: "var(--ui-surface)", border: 'none', cursor: 'pointer',
 }
 
 const btnDanger: React.CSSProperties = {
   padding: '6px 12px', borderRadius: 8, fontSize: 12, border: 'none',
-  background: '#fee2e2', color: '#dc2626', cursor: 'pointer',
+  background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)", cursor: 'pointer',
 }
 
 export default function ServiceAccountsPage() {
@@ -101,124 +103,124 @@ export default function ServiceAccountsPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Bot size={22} color="var(--clavex-primary)" />
+          <Bot size={22} color="var(--ui-action)" />
           <div>
             <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Service Accounts</h1>
-            <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
+            <p style={{ fontSize: 13, margin: 0, color: 'var(--ui-muted)' }}>
               Machine-to-machine credentials for CI/CD pipelines and backend services
             </p>
           </div>
         </div>
-        <button style={btnPrimary} onClick={() => setCreating(true)}>
+        <Button variant="primary" style={btnPrimary} onClick={() => setCreating(true)}>
           <Plus size={14} /> New account
-        </button>
+        </Button>
       </div>
 
       {/* New secret banner */}
       {newSecret && (
-        <div style={{ ...card, marginBottom: 20, background: '#f0fdf4', borderColor: '#16a34a' }}>
-          <p style={{ fontWeight: 600, color: '#15803d', margin: '0 0 8px' }}>
+        <Card style={{ ...card, marginBottom: 20, background: "var(--ui-success-surface)", borderColor: "var(--ui-success-text)" }}>
+          <p style={{ fontWeight: 600, color: "var(--ui-success-text)", margin: '0 0 8px' }}>
             ✓ Service account ready — copy the secret now
           </p>
           <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-            <span style={{ fontSize: 12, color: 'var(--clavex-neutral)', minWidth: 90 }}>Client ID</span>
+            <span style={{ fontSize: 12, color: 'var(--ui-muted)', minWidth: 90 }}>Client ID</span>
             <code style={{ fontSize: 12 }}>{newSecret.client_id}</code>
-            <button style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}
+            <Button aria-label="Copy client ID" variant="unstyled" style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}
               onClick={() => { navigator.clipboard.writeText(newSecret.client_id); toast.success('Copied') }}>
               <Copy size={14} />
-            </button>
+            </Button>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--clavex-neutral)', minWidth: 90 }}>Client Secret</span>
+            <span style={{ fontSize: 12, color: 'var(--ui-muted)', minWidth: 90 }}>Client Secret</span>
             <code style={{ fontSize: 12, flex: 1, wordBreak: 'break-all' }}>
               {showSecret ? newSecret.client_secret : '••••••••••••••••••••••••••••••'}
             </code>
-            <button style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            <Button aria-label="Show or hide client secret" variant="unstyled" style={{ background: 'none', border: 'none', cursor: 'pointer' }}
               onClick={() => setShowSecret(s => !s)}>
               {showSecret ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
-            <button style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+            </Button>
+            <Button aria-label="Copy client secret" variant="unstyled" style={{ background: 'none', border: 'none', cursor: 'pointer' }}
               onClick={() => { navigator.clipboard.writeText(newSecret.client_secret); toast.success('Copied') }}>
               <Copy size={14} />
-            </button>
+            </Button>
           </div>
-          <button style={{ marginTop: 12, fontSize: 12, color: '#6b7280', background: 'none', border: 'none', cursor: 'pointer' }}
+          <Button variant="unstyled" style={{ marginTop: 12, fontSize: 12, color: "var(--ui-muted)", background: 'none', border: 'none', cursor: 'pointer' }}
             onClick={() => setNewSecret(null)}>
             Dismiss
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {/* Create form */}
       {creating && (
-        <div style={{ ...card, marginBottom: 20 }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 16px' }}>New service account</h2>
+        <Modal open={creating} title="New service account" size="2xl" onClose={() => setCreating(false)}>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Name *</label>
-              <input style={inputStyle} value={form.name}
+
+              <Input label={<>Name *</>}  style={inputStyle} value={form.name}
                 onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. ci-deploy-bot" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Description</label>
-              <input style={inputStyle} value={form.description ?? ''}
+
+              <Input label={<>Description</>}  style={inputStyle} value={form.description ?? ''}
                 onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
                 placeholder="Optional description" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Scopes (space-separated)</label>
-              <input style={inputStyle} value={form.scopes.join(' ')}
+
+              <Input label={<>Scopes (space-separated)</>}  style={inputStyle} value={form.scopes.join(' ')}
                 onChange={e => setForm(f => ({ ...f, scopes: e.target.value.split(' ').filter(Boolean) }))}
                 placeholder="openid profile email" />
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer' }}
-                onClick={() => setCreating(false)}>Cancel</button>
-              <button style={btnPrimary} onClick={() => createMutation.mutate(form)}
+              <Button variant="secondary" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer' }}
+                onClick={() => setCreating(false)}>Cancel</Button>
+              <Button variant="primary" style={btnPrimary} onClick={() => createMutation.mutate(form)}
                 disabled={!form.name || createMutation.isPending}>
                 {createMutation.isPending ? 'Creating…' : 'Create'}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* List */}
       {isLoading ? (
-        <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+        <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
       ) : accounts.length === 0 ? (
-        <div style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--ui-muted)' }}>
           <Bot size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
           <p style={{ fontSize: 14 }}>No service accounts yet</p>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {accounts.map(sa => (
-            <div key={sa.id} style={{ ...card, display: 'flex', alignItems: 'center', gap: 16 }}>
+            <Card key={sa.id} style={{ ...card, display: 'flex', alignItems: 'center', gap: 16 }}>
               <div style={{ flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ fontWeight: 600, fontSize: 14 }}>{sa.name}</span>
                   <span style={{
                     fontSize: 11, padding: '2px 8px', borderRadius: 12,
-                    background: sa.is_active ? '#dcfce7' : '#f1f5f9',
-                    color: sa.is_active ? '#15803d' : '#64748b',
+                    background: sa.is_active ? "var(--ui-success-surface)" : "var(--ui-info-surface)",
+                    color: sa.is_active ? "var(--ui-success-text)" : "var(--ui-info-text)",
                   }}>{sa.is_active ? 'active' : 'disabled'}</span>
                 </div>
-                {sa.description && <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', margin: '2px 0 0' }}>{sa.description}</p>}
-                <code style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{sa.client_id}</code>
+                {sa.description && <p style={{ fontSize: 12, color: 'var(--ui-muted)', margin: '2px 0 0' }}>{sa.description}</p>}
+                <code style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{sa.client_id}</code>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button style={{ ...btnDanger, background: '#f0f9ff', color: '#0369a1', display: 'flex', alignItems: 'center', gap: 4 }}
+                <Button variant="secondary" style={{ ...btnDanger, background: "var(--ui-info-surface)", color: "var(--ui-info-text)", display: 'flex', alignItems: 'center', gap: 4 }}
                   onClick={() => rotateMutation.mutate(sa.id)} title="Rotate secret">
                   <RefreshCw size={12} /> Rotate
-                </button>
-                <button style={{ ...btnDanger, display: 'flex', alignItems: 'center', gap: 4 }}
-                  onClick={() => { if (confirm(`Delete "${sa.name}"?`)) deleteMutation.mutate(sa.id) }}>
+                </Button>
+                <Button variant="danger" style={{ ...btnDanger, display: 'flex', alignItems: 'center', gap: 4 }}
+                  onClick={async () => { if ((await confirmAction(`Delete "${sa.name}"?`))) deleteMutation.mutate(sa.id) }}>
                   <Trash2 size={12} /> Delete
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}

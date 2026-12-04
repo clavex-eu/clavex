@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Input, Textarea, Button, Modal , Card } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -28,20 +30,20 @@ const emptyForm = (): RPForm => ({
 })
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)',
+  background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)',
   borderRadius: 12, padding: '20px 24px',
 }
 
 const inputStyle: React.CSSProperties = {
   width: '100%', padding: '8px 12px', borderRadius: 8,
   border: '0.5px solid var(--clavex-border)', fontSize: 13,
-  background: 'white', color: 'var(--clavex-text)', boxSizing: 'border-box',
+  background: "var(--ui-surface)", color: 'var(--clavex-text)', boxSizing: 'border-box',
 }
 
 const btnPrimary: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6,
   padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-  background: 'var(--clavex-primary)', color: 'white', border: 'none', cursor: 'pointer',
+  background: 'var(--ui-action)', color: "var(--ui-surface)", border: 'none', cursor: 'pointer',
 }
 
 function RPForm({ initial, onSave, onCancel, saving }: {
@@ -56,41 +58,41 @@ function RPForm({ initial, onSave, onCancel, saving }: {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div>
-          <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Display name *</label>
-          <input style={inputStyle} value={form.name}
+
+          <Input label={<>Display name *</>}  style={inputStyle} value={form.name}
             onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
             placeholder="SharePoint Online" />
         </div>
         <div>
-          <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Realm (wtrealm) *</label>
-          <input style={inputStyle} value={form.realm}
+
+          <Input label={<>Realm (wtrealm) *</>}  style={inputStyle} value={form.realm}
             onChange={e => setForm(f => ({ ...f, realm: e.target.value }))}
             placeholder="urn:sharepoint:tenant" />
         </div>
         <div style={{ gridColumn: 'span 2' }}>
-          <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Reply URLs (one per line) *</label>
-          <textarea style={{ ...inputStyle, minHeight: 72, resize: 'vertical' }} value={form.wreply_uris}
+
+          <Textarea label={<>Reply URLs (one per line) *</>}  style={{ ...inputStyle, minHeight: 72, resize: 'vertical' }} value={form.wreply_uris}
             onChange={e => setForm(f => ({ ...f, wreply_uris: e.target.value }))}
             placeholder={'https://tenant.sharepoint.com/_trust/\nhttps://tenant.sharepoint.com/_trust/default.aspx'} />
         </div>
         <div>
-          <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Token lifetime (seconds)</label>
-          <input style={inputStyle} type="number" value={form.token_lifetime_seconds}
+
+          <Input label={<>Token lifetime (seconds)</>}  style={inputStyle} type="number" value={form.token_lifetime_seconds}
             onChange={e => setForm(f => ({ ...f, token_lifetime_seconds: parseInt(e.target.value) || 3600 }))} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
-          <input type="checkbox" id="rp-active" checked={form.is_active}
+          <Input type="checkbox" id="rp-active" checked={form.is_active}
             onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))} />
           <label htmlFor="rp-active" style={{ fontSize: 13 }}>Enabled</label>
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer' }}
-          onClick={onCancel}>Cancel</button>
-        <button style={btnPrimary} onClick={() => onSave(form)}
+        <Button variant="secondary" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer' }}
+          onClick={onCancel}>Cancel</Button>
+        <Button variant="primary" style={btnPrimary} onClick={() => onSave(form)}
           disabled={!form.name || !form.realm || !form.wreply_uris.trim() || saving}>
           {saving ? 'Saving…' : 'Save'}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -140,42 +142,42 @@ export default function WsFedRPsPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Globe2 size={22} color="var(--clavex-primary)" />
+          <Globe2 size={22} color="var(--ui-action)" />
           <div>
             <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>WS-Federation Relying Parties</h1>
-            <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
+            <p style={{ fontSize: 13, margin: 0, color: 'var(--ui-muted)' }}>
               SharePoint, Microsoft Dynamics, and legacy WS-Fed applications
             </p>
           </div>
         </div>
-        <button style={btnPrimary} onClick={() => setCreating(true)}>
+        <Button variant="primary" style={btnPrimary} onClick={() => setCreating(true)}>
           <Plus size={14} /> New relying party
-        </button>
+        </Button>
       </div>
 
       {/* Create form */}
       {creating && (
-        <div style={{ ...card, marginBottom: 20 }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 16px' }}>New relying party</h2>
+        <Modal open={creating} title="New relying party" size="2xl" onClose={() => setCreating(false)}>
+
           <RPForm initial={emptyForm()} onSave={f => createMutation.mutate(f)}
             onCancel={() => setCreating(false)} saving={createMutation.isPending} />
-        </div>
+        </Modal>
       )}
 
       {isLoading ? (
-        <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+        <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
       ) : rps.length === 0 && !creating ? (
-        <div style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--ui-muted)' }}>
           <Globe2 size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
           <p style={{ fontSize: 14 }}>No WS-Federation relying parties configured</p>
           <p style={{ fontSize: 12 }}>Use this for SharePoint, Dynamics, and other WS-Fed applications.</p>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {rps.map(rp => (
-            <div key={rp.id} style={card}>
+            <Card key={rp.id} style={card}>
               {editId === rp.id ? (
-                <>
+                <Modal open={editId === rp.id} title="Edit relying party" onClose={() => setEditId(null)} size="xl">
                   <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 16px' }}>Edit {rp.name}</h2>
                   <RPForm
                     initial={{ name: rp.name, realm: rp.realm, wreply_uris: rp.wreply_uris.join('\n'), token_lifetime_seconds: rp.token_lifetime_seconds, is_active: rp.is_active }}
@@ -183,17 +185,17 @@ export default function WsFedRPsPage() {
                     onCancel={() => setEditId(null)}
                     saving={updateMutation.isPending}
                   />
-                </>
+                </Modal>
               ) : (
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                       <span style={{ fontWeight: 600, fontSize: 15 }}>{rp.name}</span>
-                      <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 12, background: rp.is_active ? '#dcfce7' : '#f1f5f9', color: rp.is_active ? '#15803d' : '#64748b' }}>
+                      <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 12, background: rp.is_active ? "var(--ui-success-surface)" : "var(--ui-info-surface)", color: rp.is_active ? "var(--ui-success-text)" : "var(--ui-info-text)" }}>
                         {rp.is_active ? 'active' : 'disabled'}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--clavex-neutral)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <div style={{ fontSize: 12, color: 'var(--ui-muted)', display: 'flex', flexDirection: 'column', gap: 2 }}>
                       <div><strong>Realm:</strong> <code>{rp.realm}</code></div>
                       <div><strong>Token lifetime:</strong> {rp.token_lifetime_seconds}s</div>
                       <div><strong>Reply URLs:</strong></div>
@@ -201,18 +203,18 @@ export default function WsFedRPsPage() {
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, color: 'var(--clavex-text)' }}
+                    <Button variant="secondary" style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, color: 'var(--clavex-text)' }}
                       onClick={() => setEditId(rp.id)}>
                       <Pencil size={12} /> Edit
-                    </button>
-                    <button style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, border: 'none', background: '#fee2e2', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                      onClick={() => { if (confirm(`Delete "${rp.name}"?`)) deleteMutation.mutate(rp.id) }}>
+                    </Button>
+                    <Button variant="danger" style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, border: 'none', background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)", cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                      onClick={async () => { if ((await confirmAction(`Delete "${rp.name}"?`))) deleteMutation.mutate(rp.id) }}>
                       <Trash2 size={12} /> Delete
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
-            </div>
+            </Card>
           ))}
         </div>
       )}

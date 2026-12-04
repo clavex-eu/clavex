@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api, { toArr } from '@/lib/api'
@@ -95,8 +96,8 @@ export default function SuperadminAPIKeysPage() {
       {/* Newly created key banner */}
       {createdKey && (
         <div style={{
-          background: '#E1F5EE',
-          border: '0.5px solid #0F6E56',
+          background: "var(--ui-success-surface)",
+          border: "0.5px solid var(--ui-success-text)",
           borderRadius: 'var(--clavex-radius-lg)',
           padding: '16px 20px',
           marginBottom: 20,
@@ -105,12 +106,12 @@ export default function SuperadminAPIKeysPage() {
           gap: 16,
         }}>
           <div style={{ flex: 1 }}>
-            <p style={{ fontWeight: 700, fontSize: 13, color: '#0F6E56', marginBottom: 8 }}>
+            <p style={{ fontWeight: 700, fontSize: 13, color: "var(--ui-success-text)", marginBottom: 8 }}>
               Copy your new API key — it won't be shown again
             </p>
             <code style={{
               display: 'block', padding: '8px 12px', borderRadius: 6,
-              background: 'white', border: '0.5px solid var(--clavex-border)',
+              background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)',
               fontSize: 13, wordBreak: 'break-all', fontFamily: 'monospace',
               color: 'var(--clavex-ink)',
             }}>
@@ -137,8 +138,8 @@ export default function SuperadminAPIKeysPage() {
       ) : (
         <div style={{ display: 'grid', gap: 8 }}>
           {keys.map(k => (
-            <div key={k.id} style={{
-              background: 'white',
+            <Card key={k.id} style={{
+              background: "var(--ui-surface)",
               border: '0.5px solid var(--clavex-border)',
               borderRadius: 'var(--clavex-radius-lg)',
               padding: '16px 20px',
@@ -149,17 +150,17 @@ export default function SuperadminAPIKeysPage() {
                   <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--clavex-ink)' }}>{k.name}</span>
                   <Badge variant={scopeVariant(k.scope)}>{k.scope}</Badge>
                   {k.prefix && (
-                    <code style={{ fontSize: 11, color: 'var(--clavex-neutral)', fontFamily: 'monospace' }}>
+                    <code style={{ fontSize: 11, color: 'var(--ui-muted)', fontFamily: 'monospace' }}>
                       {k.prefix}…
                     </code>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--clavex-neutral)' }}>
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--ui-muted)' }}>
                   {k.created_by && <span>Created by: {k.created_by}</span>}
                   <span>Created: {new Date(k.created_at).toLocaleDateString()}</span>
                   {k.last_used_at && <span>Last used: {new Date(k.last_used_at).toLocaleDateString()}</span>}
                   {k.expires_at && (
-                    <span style={{ color: new Date(k.expires_at) < new Date() ? '#A32D2D' : 'var(--clavex-neutral)' }}>
+                    <span style={{ color: new Date(k.expires_at) < new Date() ? "var(--ui-danger)" : 'var(--ui-muted)' }}>
                       Expires: {new Date(k.expires_at).toLocaleDateString()}
                     </span>
                   )}
@@ -168,11 +169,11 @@ export default function SuperadminAPIKeysPage() {
               <Button
                 variant="danger"
                 size="sm"
-                onClick={() => { if (confirm(`Revoke API key "${k.name}"?`)) revokeM.mutate(k.id) }}
+                onClick={async () => { if ((await confirmAction(`Revoke API key "${k.name}"?`))) revokeM.mutate(k.id) }}
               >
                 <Trash2 className="h-3.5 w-3.5" /> Revoke
               </Button>
-            </div>
+            </Card>
           ))}
         </div>
       )}

@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, UserCheck, Users, Search, ShieldAlert, Tag, Upload, Download, CheckCircle2, XCircle, Laptop, MailCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api, { toArr } from '@/lib/api'
-import { Badge, Button, Modal, Input, Select, PageHeader, EmptyState, Spinner } from '@/components/ui'
+import { Badge, Button, Modal, Input, Select, PageHeader, EmptyState, Spinner , Card } from '@/components/ui'
 
 interface TrustedDevice {
   id: string
@@ -30,7 +31,7 @@ interface Props { orgId: string; breadcrumb?: React.ReactNode }
 
 function UserAvatar({ email, firstName }: { email: string; firstName?: string }) {
   const letter = (firstName || email)[0].toUpperCase()
-  const colors = ['#0F6E56', '#534AB7', '#185FA5', '#BA7517', '#D85A30']
+  const colors = ["var(--ui-success-text)", "var(--ui-info-text)", "var(--ui-info-text)", "var(--ui-warning-text)", "var(--ui-danger-text)"]
   const idx = email.charCodeAt(0) % colors.length
   return (
     <div style={{
@@ -205,11 +206,11 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
       )}
 
       {isLoading ? <Spinner /> : filtered.length === 0 ? (
-        <div style={{ background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)' }}>
+        <Card style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)' }}>
           <EmptyState icon={Users} title={users.length === 0 ? 'No users yet' : 'No results'} message={users.length === 0 ? 'Add the first user to this organization' : 'Try a different search'} />
-        </div>
+        </Card>
       ) : (
-        <div style={{ background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)', overflow: 'hidden' }}>
+        <Card style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 'var(--clavex-radius-lg)', overflow: 'hidden' }}>
           {/* Table header */}
           <div style={{
             display: 'grid', gridTemplateColumns: '1fr 140px 80px 160px',
@@ -217,7 +218,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
             borderBottom: '0.5px solid var(--clavex-surface)',
           }}>
             {['User', 'Required Actions', 'Status', ''].map((h) => (
-              <span key={h} style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase' }}>{h}</span>
+              <span key={h} style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase' }}>{h}</span>
             ))}
           </div>
 
@@ -242,10 +243,10 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                   <div style={{ minWidth: 0 }}>
                     {displayName && <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 13, lineHeight: 1.2 }}>{displayName}</p>}
                     <div className="flex items-center gap-1.5">
-                      <p style={{ fontSize: displayName ? 11 : 13, color: displayName ? 'var(--clavex-neutral)' : 'var(--clavex-ink)', fontWeight: displayName ? 400 : 600 }} className="truncate">{user.email}</p>
+                      <p style={{ fontSize: displayName ? 11 : 13, color: displayName ? 'var(--ui-muted)' : 'var(--clavex-ink)', fontWeight: displayName ? 400 : 600 }} className="truncate">{user.email}</p>
                       {user.is_email_verified
-                        ? <CheckCircle2 style={{ width: 11, height: 11, flexShrink: 0, color: 'var(--clavex-primary)' }} />
-                        : <XCircle style={{ width: 11, height: 11, flexShrink: 0, color: 'var(--clavex-neutral)' }} />}
+                        ? <CheckCircle2 style={{ width: 11, height: 11, flexShrink: 0, color: 'var(--ui-action)' }} />
+                        : <XCircle style={{ width: 11, height: 11, flexShrink: 0, color: 'var(--ui-muted)' }} />}
                     </div>
                   </div>
                 </div>
@@ -253,7 +254,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                 {/* Required actions col */}
                 <div>
                   {pendingActions.length === 0 ? (
-                    <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>—</span>
+                    <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>—</span>
                   ) : (
                     <div className="flex flex-wrap gap-1">
                       {pendingActions.map((a) => (
@@ -278,7 +279,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                   {!user.is_email_verified && (
                     <Button
                       variant="ghost" size="xs"
-                      onClick={() => { if (confirm(`Mark ${user.email} email as verified?`)) verifyEmail.mutate(user.id) }}
+                      onClick={async () => { if ((await confirmAction(`Mark ${user.email} email as verified?`))) verifyEmail.mutate(user.id) }}
                       title="Mark email as verified"
                     >
                       <MailCheck className="h-4 w-4" style={{ color: 'var(--clavex-700)' }} />
@@ -293,14 +294,14 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                   <Button variant="ghost" size="xs" onClick={() => setShowDevices(user)} title="Trusted devices">
                     <Laptop className="h-4 w-4" style={{ color: 'var(--clavex-700)' }} />
                   </Button>
-                  <Button variant="ghost" size="xs" onClick={() => { if (confirm(`Delete ${user.email}?`)) deleteUser.mutate(user.id) }} title="Delete">
+                  <Button variant="ghost" size="xs" onClick={async () => { if ((await confirmAction(`Delete ${user.email}?`))) deleteUser.mutate(user.id) }} title="Delete">
                     <Trash2 className="h-4 w-4" style={{ color: 'var(--clavex-danger)' }} />
                   </Button>
                 </div>
               </div>
             )
           })}
-        </div>
+        </Card>
       )}
 
       <Modal open={showCreate} title="Create user" description="Add a new user to this organization" onClose={() => setShowCreate(false)}>
@@ -346,15 +347,15 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
               className="flex items-center gap-3 cursor-pointer rounded-lg px-3 py-2.5 transition-colors"
               style={{
                 border: '0.5px solid var(--clavex-border)',
-                background: selectedActions.includes(value) ? 'rgba(29,158,117,0.06)' : 'var(--clavex-surface)',
-                borderColor: selectedActions.includes(value) ? 'var(--clavex-primary)' : 'var(--clavex-border)',
+                background: selectedActions.includes(value) ? "var(--ui-success-text)" : 'var(--clavex-surface)',
+                borderColor: selectedActions.includes(value) ? 'var(--ui-action)' : 'var(--clavex-border)',
               }}
             >
-              <input
+              <Input
                 type="checkbox"
                 checked={selectedActions.includes(value)}
                 onChange={() => toggleAction(value)}
-                style={{ accentColor: 'var(--clavex-primary)' }}
+                style={{ accentColor: 'var(--ui-action)' }}
               />
               <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--clavex-ink)' }}>{label}</span>
             </label>
@@ -381,32 +382,32 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
         <div className="space-y-3">
           {attrPairs.map((pair, i) => (
             <div key={i} className="flex items-center gap-2">
-              <input
+              <Input
                 placeholder="key"
                 value={pair.key}
                 onChange={(e) => updateAttrPair(i, 'key', e.target.value)}
-                className="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+                className="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
               />
-              <input
+              <Input
                 placeholder="value"
                 value={pair.value}
                 onChange={(e) => updateAttrPair(i, 'value', e.target.value)}
-                className="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+                className="flex-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
               />
-              <button
+              <Button variant="danger"
                 onClick={() => removeAttrPair(i)}
                 className="p-1.5 rounded hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
               >
                 ×
-              </button>
+              </Button>
             </div>
           ))}
-          <button
+          <Button variant="primary"
             onClick={addAttrPair}
-            className="text-xs text-[var(--clavex-primary)] hover:underline flex items-center gap-1"
+            className="text-xs text-[var(--ui-action)] hover:underline flex items-center gap-1"
           >
             <Plus className="h-3 w-3" /> Add attribute
-          </button>
+          </Button>
           <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
             <Button variant="secondary" onClick={() => setShowAttributes(null)}>Cancel</Button>
             <Button
@@ -436,32 +437,32 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
             <div className="grid grid-cols-3 gap-3">
               {[
                 { label: 'Total', value: importReport.total, color: 'var(--clavex-ink)' },
-                { label: 'Created', value: importReport.created, color: '#0F6E56' },
-                { label: 'Skipped', value: importReport.skipped, color: 'var(--clavex-neutral)' },
+                { label: 'Created', value: importReport.created, color: 'var(--ui-success-text)' },
+                { label: 'Skipped', value: importReport.skipped, color: 'var(--ui-muted)' },
               ].map(({ label, value, color }) => (
-                <div key={label} style={{ background: 'var(--clavex-surface)', borderRadius: 8, padding: '12px 16px', textAlign: 'center' }}>
+                <div key={label} style={{ background: 'var(--ui-surface)', borderRadius: 8, padding: '12px 16px', textAlign: 'center' }}>
                   <p style={{ fontSize: 22, fontWeight: 700, color }}>{value}</p>
-                  <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '1px' }}>{label}</p>
+                  <p style={{ fontSize: 11, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>{label}</p>
                 </div>
               ))}
             </div>
 
             {importReport.errors.length > 0 && (
               <div>
-                <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-neutral)', marginBottom: 6 }}>
+                <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--ui-muted)', marginBottom: 6 }}>
                   {importReport.errors.length} issue{importReport.errors.length !== 1 ? 's' : ''}
                 </p>
                 <div style={{ maxHeight: 180, overflowY: 'auto', borderRadius: 8, border: '0.5px solid var(--clavex-border)' }}>
                   {importReport.errors.map((e, i) => (
                     <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 12px', borderBottom: i < importReport.errors.length - 1 ? '0.5px solid var(--clavex-surface)' : 'none' }}>
                       {e.reason === 'user already exists' ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" style={{ color: 'var(--clavex-neutral)' }} />
+                        <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" style={{ color: 'var(--ui-muted)' }} />
                       ) : (
                         <XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" style={{ color: 'var(--clavex-danger)' }} />
                       )}
                       <div style={{ minWidth: 0, flex: 1, fontSize: 12 }}>
                         <span style={{ fontWeight: 600 }}>{e.email || `Row ${e.row}`}</span>
-                        <span style={{ color: 'var(--clavex-neutral)' }}> — {e.reason}</span>
+                        <span style={{ color: 'var(--ui-muted)' }}> — {e.reason}</span>
                       </div>
                     </div>
                   ))}
@@ -475,11 +476,11 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
           </div>
         ) : (
           <div className="space-y-4">
-            <p style={{ fontSize: 13, color: 'var(--clavex-neutral)' }}>
-              CSV columns: <code style={{ background: 'var(--clavex-surface)', padding: '0 4px', borderRadius: 4 }}>email</code>, <code style={{ background: 'var(--clavex-surface)', padding: '0 4px', borderRadius: 4 }}>first_name</code>, <code style={{ background: 'var(--clavex-surface)', padding: '0 4px', borderRadius: 4 }}>last_name</code>, <code style={{ background: 'var(--clavex-surface)', padding: '0 4px', borderRadius: 4 }}>password</code>, <code style={{ background: 'var(--clavex-surface)', padding: '0 4px', borderRadius: 4 }}>roles</code> (comma-separated)
+            <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>
+              CSV columns: <code style={{ background: 'var(--ui-surface)', padding: '0 4px', borderRadius: 4 }}>email</code>, <code style={{ background: 'var(--ui-surface)', padding: '0 4px', borderRadius: 4 }}>first_name</code>, <code style={{ background: 'var(--ui-surface)', padding: '0 4px', borderRadius: 4 }}>last_name</code>, <code style={{ background: 'var(--ui-surface)', padding: '0 4px', borderRadius: 4 }}>password</code>, <code style={{ background: 'var(--ui-surface)', padding: '0 4px', borderRadius: 4 }}>roles</code> (comma-separated)
             </p>
 
-            <button
+            <Button variant="secondary"
               onClick={() => {
                 const csv = 'email,first_name,last_name,password,roles\nalice@example.com,Alice,Smith,secret123,member\nbob@example.com,Bob,Jones,,admin'
                 const blob = new Blob([csv], { type: 'text/csv' })
@@ -488,12 +489,12 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                 a.download = 'import-template.csv'
                 a.click()
               }}
-              className="flex items-center gap-1.5 text-xs text-[var(--clavex-primary)] hover:underline"
+              className="flex items-center gap-1.5 text-xs text-[var(--ui-action)] hover:underline"
             >
               <Download className="h-3 w-3" /> Download template
-            </button>
+            </Button>
 
-            <div
+            <Card
               onClick={() => fileInputRef.current?.click()}
               style={{
                 border: '2px dashed var(--clavex-border)',
@@ -501,24 +502,24 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                 padding: '32px 24px',
                 textAlign: 'center',
                 cursor: 'pointer',
-                background: 'var(--clavex-surface)',
+                background: 'var(--ui-surface)',
                 transition: 'border-color 150ms',
               }}
-              onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--clavex-primary)' }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--ui-action)' }}
               onMouseLeave={(e) => { (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--clavex-border)' }}
             >
               {importUsers.isPending ? (
                 <Spinner />
               ) : (
                 <>
-                  <Upload className="h-6 w-6 mx-auto mb-2" style={{ color: 'var(--clavex-neutral)' }} />
+                  <Upload className="h-6 w-6 mx-auto mb-2" style={{ color: 'var(--ui-muted)' }} />
                   <p style={{ fontSize: 13, color: 'var(--clavex-ink)', fontWeight: 600 }}>Click to upload</p>
-                  <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 2 }}>CSV or JSON · max 10 MB</p>
+                  <p style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 2 }}>CSV or JSON · max 10 MB</p>
                 </>
               )}
-            </div>
+            </Card>
 
-            <input
+            <Input
               ref={fileInputRef}
               type="file"
               accept=".csv,.json"
@@ -546,7 +547,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
         size="md"
       >
         {trustedDevices.length === 0 ? (
-          <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', textAlign: 'center', padding: '24px 0' }}>
+          <p style={{ fontSize: 13, color: 'var(--ui-muted)', textAlign: 'center', padding: '24px 0' }}>
             No trusted devices registered.
           </p>
         ) : (
@@ -577,7 +578,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
             variant="secondary"
             size="sm"
             disabled={trustedDevices.length === 0 || revokeAllDevices.isPending}
-            onClick={() => { if (confirm('Revoke ALL trusted devices for this user?')) revokeAllDevices.mutate() }}
+            onClick={async () => { if ((await confirmAction('Revoke ALL trusted devices for this user?'))) revokeAllDevices.mutate() }}
           >
             Revoke all
           </Button>

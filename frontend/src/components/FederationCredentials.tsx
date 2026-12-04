@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -93,7 +94,7 @@ export default function FederationCredentials({ orgId }: { orgId?: string }) {
         </Select>
         <Button type="button" disabled={action.isPending || credentials.isPending} onClick={() => action.mutate({ suffix: '', body: { purpose } })}>Generate credential</Button>
         <label className="text-sm font-medium">Import encrypted envelope
-          <input type="file" accept=".json,application/json" className="block max-w-64 text-xs" disabled={action.isPending} onChange={event => {
+          <Input type="file" accept=".json,application/json" className="block max-w-64 text-xs" disabled={action.isPending} onChange={event => {
             const file = event.target.files?.[0]
             event.currentTarget.value = ''
             if (file) void importEnvelope(file)
@@ -117,13 +118,13 @@ export default function FederationCredentials({ orgId }: { orgId?: string }) {
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => downloadFederationCertificate(item)}>Certificate</Button>
             {!orgId && item.state === 'ready' && item.purpose !== 'saml-spid-platform' && <Button variant="secondary" size="sm" onClick={() => { setGrantKey(item.id); setGrantID('') }}>Manage grant</Button>}
-            {item.state === 'ready' && !expired && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={() => {
-              if (window.confirm('Revoke this credential immediately? Any provider using it may stop authenticating.')) {
+            {item.state === 'ready' && !expired && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={async () => {
+              if ((await confirmAction('Revoke this credential immediately? Any provider using it may stop authenticating.'))) {
                 action.mutate({ suffix: `/${item.id}/state`, body: { state: 'revoked' } })
               }
             }}>Revoke</Button>}
-            {item.purpose === 'openid-federation-signing' && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={() => {
-              if (window.confirm('Record this federation credential as compromised? Historical verification will reject statements signed with it.')) {
+            {item.purpose === 'openid-federation-signing' && <Button variant="secondary" size="sm" disabled={action.isPending} onClick={async () => {
+              if ((await confirmAction('Record this federation credential as compromised? Historical verification will reject statements signed with it.'))) {
                 action.mutate({ suffix: `/${item.id}/state`, body: { state: 'revoked', reason: 'compromised' } })
               }
             }}>Report compromise</Button>}
@@ -138,8 +139,8 @@ export default function FederationCredentials({ orgId }: { orgId?: string }) {
       <Input label="Provider ID" value={grantID} onChange={event => setGrantID(event.target.value)} />
       <div className="flex flex-wrap gap-2">
         {[true, false].map(allowed => <Button key={String(allowed)} size="sm" variant="secondary"
-          disabled={!uuidPattern.test(grantID) || action.isPending} onClick={() => {
-            if (window.confirm(`${allowed ? 'Grant' : 'Remove'} use of this installation credential for provider ${grantID}?`)) {
+          disabled={!uuidPattern.test(grantID) || action.isPending} onClick={async () => {
+            if ((await confirmAction(`${allowed ? 'Grant' : 'Remove'} use of this installation credential for provider ${grantID}?`))) {
               action.mutate({ suffix: `/${grantKey}/grant`, put: true, body: { provider_id: grantID, allowed } })
             }
           }}>{allowed ? 'Grant use' : 'Remove grant'}</Button>)}

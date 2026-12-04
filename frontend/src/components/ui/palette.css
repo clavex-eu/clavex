@@ -1,0 +1,9 @@
+/* Shared semantic status palette, drawn from the existing Clavex colors. */
+:root {
+--ui-surface-muted:#F5F4F0;
+--ui-success-text:#0F6E56;--ui-success-surface:#E1F5EE;
+--ui-danger-text:#A32D2D;--ui-danger-surface:#FCEBEB;
+--ui-warning-text:#854F0B;--ui-warning-surface:#FAEEDA;
+--ui-info-text:#185FA5;--ui-info-surface:#E8F0FB;
+--ui-accent-text:#534AB7;--ui-accent-surface:#EEEDFE;
+}

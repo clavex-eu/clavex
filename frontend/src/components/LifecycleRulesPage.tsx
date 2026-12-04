@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api, { toArr } from '@/lib/api'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, Pencil, Zap, X, ChevronDown, ChevronUp, ToggleLeft, ToggleRight } from 'lucide-react'
-import { Button, PageHeader, Card, EmptyState, Spinner } from '@/components/ui'
+import { Button, PageHeader, Card, EmptyState, Spinner , Input, Select, Textarea , DialogSurface } from '@/components/ui'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -102,30 +103,30 @@ function ConditionRow({
   const needsValue = BINARY_OPS.has(cond.op)
   return (
     <div className="flex items-center gap-2 flex-wrap">
-      <input
+      <Input
         className="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:border-indigo-400"
         placeholder="field (e.g. department)"
         value={cond.field}
         onChange={(e) => onChange({ ...cond, field: e.target.value })}
       />
-      <select
+      <Select
         className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:border-indigo-400"
         value={cond.op}
         onChange={(e) => onChange({ ...cond, op: e.target.value, value: '' })}
       >
         {CONDITION_OPS.map((op) => <option key={op} value={op}>{op}</option>)}
-      </select>
+      </Select>
       {needsValue && (
-        <input
+        <Input
           className="border border-gray-300 rounded px-2 py-1 text-sm w-36 focus:outline-none focus:border-indigo-400"
           placeholder="value"
           value={cond.value ?? ''}
           onChange={(e) => onChange({ ...cond, value: e.target.value })}
         />
       )}
-      <button onClick={onRemove} className="text-gray-400 hover:text-red-500">
+      <Button aria-label="Remove item" variant="danger" onClick={onRemove} className="text-gray-400 hover:text-red-500">
         <X className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -146,24 +147,24 @@ function ActionRow({
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
-      <select
+      <Select
         className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:border-indigo-400"
         value={action.type}
         onChange={(e) => onChange({ type: e.target.value })}
       >
         {ACTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-      </select>
+      </Select>
       {fieldKey && (
-        <input
+        <Input
           className="border border-gray-300 rounded px-2 py-1 text-sm w-44 focus:outline-none focus:border-indigo-400"
           placeholder={fieldKey.replace('_', ' ')}
           value={(action[fieldKey] as string) ?? ''}
           onChange={(e) => onChange({ ...action, [fieldKey]: e.target.value })}
         />
       )}
-      <button onClick={onRemove} className="text-gray-400 hover:text-red-500">
+      <Button aria-label="Remove item" variant="danger" onClick={onRemove} className="text-gray-400 hover:text-red-500">
         <X className="h-4 w-4" />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -218,22 +219,22 @@ function RuleModal({
     setForm((f) => ({ ...f, actions: f.actions.filter((_, idx) => idx !== i) }))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+    <DialogSurface open title={<>{isEdit ? 'Edit Lifecycle Rule' : 'New Lifecycle Rule'}</>} onClose={onClose} size="xl">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <h3 className="text-base font-semibold text-gray-900">
             {isEdit ? 'Edit Lifecycle Rule' : 'New Lifecycle Rule'}
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></button>
+          <Button aria-label="Remove item" variant="secondary" onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></Button>
         </div>
 
         {/* Body */}
         <div className="px-6 py-5 space-y-5">
           {/* Name */}
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Name *</label>
-            <input
+
+            <Input label={<>Name *</>}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
               placeholder="e.g. Assign Engineering role on Joiner"
               value={form.name}
@@ -243,8 +244,8 @@ function RuleModal({
 
           {/* Description */}
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Description</label>
-            <textarea
+
+            <Textarea label={<>Description</>}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400 resize-none"
               rows={2}
               placeholder="Optional description"
@@ -256,8 +257,8 @@ function RuleModal({
           {/* Trigger + Priority */}
           <div className="flex gap-4">
             <div className="flex-1">
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Trigger *</label>
-              <select
+
+              <Select label={<>Trigger *</>}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-400"
                 value={form.trigger}
                 onChange={(e) => setForm((f) => ({ ...f, trigger: e.target.value as Trigger }))}
@@ -265,11 +266,11 @@ function RuleModal({
                 <option value="joiner">Joiner (user created/provisioned)</option>
                 <option value="mover">Mover (user attributes changed)</option>
                 <option value="leaver">Leaver (user deactivated/deleted)</option>
-              </select>
+              </Select>
             </div>
             <div className="w-28">
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Priority</label>
-              <input
+
+              <Input label={<>Priority</>}
                 type="number"
                 min={1}
                 max={999}
@@ -284,13 +285,13 @@ function RuleModal({
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold text-gray-600">Conditions <span className="text-gray-400 font-normal">(all must match; empty = always run)</span></label>
-              <button
+              <Button variant="secondary"
                 onClick={addCondition}
-                style={{ color: 'var(--clavex-primary)' }}
+                style={{ color: 'var(--ui-action)' }}
               className="text-xs font-medium flex items-center gap-1 hover:opacity-75"
               >
                 <Plus className="h-3.5 w-3.5" /> Add
-              </button>
+              </Button>
             </div>
             <div className="space-y-2">
               {form.conditions.map((c, i) => (
@@ -306,13 +307,13 @@ function RuleModal({
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold text-gray-600">Actions *</label>
-              <button
+              <Button variant="secondary"
                 onClick={addAction}
-                style={{ color: 'var(--clavex-primary)' }}
+                style={{ color: 'var(--ui-action)' }}
               className="text-xs font-medium flex items-center gap-1 hover:opacity-75"
               >
                 <Plus className="h-3.5 w-3.5" /> Add
-              </button>
+              </Button>
             </div>
             <div className="space-y-2">
               {form.actions.map((a, i) => (
@@ -326,12 +327,12 @@ function RuleModal({
 
           {/* Active toggle */}
           <div className="flex items-center gap-3">
-            <button
+            <Button variant="secondary"
               onClick={() => setForm((f) => ({ ...f, is_active: !f.is_active }))}
-              style={{ color: form.is_active ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }}
+              style={{ color: form.is_active ? 'var(--ui-action)' : 'var(--ui-muted)' }}
             >
               {form.is_active ? <ToggleRight className="h-6 w-6" /> : <ToggleLeft className="h-6 w-6" />}
-            </button>
+            </Button>
             <span className="text-sm text-gray-700">{form.is_active ? 'Active' : 'Inactive'}</span>
           </div>
         </div>
@@ -352,7 +353,7 @@ function RuleModal({
           </Button>
         </div>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -406,23 +407,23 @@ function RuleRow({
 
         {/* Controls */}
         <div className="flex items-center gap-1 ml-2" onClick={(e) => e.stopPropagation()}>
-          <button
+          <Button variant="secondary"
             onClick={() => onEdit(rule)}
             className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
             style={{ color: undefined }}
-            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--clavex-primary)')}
+            onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--ui-action)')}
             onMouseLeave={(e) => (e.currentTarget.style.color = '')}
             title="Edit"
           >
             <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={() => { if (confirm(`Delete rule "${rule.name}"?`)) del.mutate() }}
+          </Button>
+          <Button variant="danger"
+            onClick={async () => { if ((await confirmAction(`Delete rule "${rule.name}"?`))) del.mutate() }}
             className="p-1.5 rounded hover:bg-red-50 text-gray-400 hover:text-red-600"
             title="Delete"
           >
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </Button>
         </div>
 
         {expanded ? <ChevronUp className="h-4 w-4 text-gray-400 flex-shrink-0" /> : <ChevronDown className="h-4 w-4 text-gray-400 flex-shrink-0" />}
@@ -437,7 +438,7 @@ function RuleRow({
               ? <p className="text-xs text-gray-400 italic">Always execute</p>
               : rule.conditions.map((c, i) => (
                   <div key={i} className="text-xs text-gray-700 font-mono bg-white border border-gray-200 rounded px-2 py-1 mb-1">
-                    {c.field} <span style={{ color: 'var(--clavex-primary)' }}>{c.op}</span>{c.value ? ` "${c.value}"` : ''}
+                    {c.field} <span style={{ color: 'var(--ui-action)' }}>{c.op}</span>{c.value ? ` "${c.value}"` : ''}
                   </div>
                 ))
             }
@@ -496,7 +497,7 @@ export default function LifecycleRulesPage({ orgId }: { orgId: string }) {
               <TriggerBadge trigger={t} />
               <span className="text-lg font-bold" style={{ color: 'var(--clavex-ink)' }}>{byTrigger(t).length}</span>
             </div>
-            <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>
               {byTrigger(t).filter((r) => r.is_active).length} active
             </p>
           </Card>

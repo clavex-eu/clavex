@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Monitor, Trash2, RefreshCw, UserX } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
-import { Button, Badge, EmptyState, PageHeader } from '@/components/ui'
+import { Button, Badge, EmptyState, PageHeader , TableContainer } from '@/components/ui'
 
 interface ActiveSession {
   id: string
@@ -89,7 +89,7 @@ export default function SessionsPage({ orgId }: { orgId: string }) {
         />
       ) : (
         <div className="overflow-x-auto rounded-xl" style={{ border: '0.5px solid var(--clavex-border)' }}>
-          <table className="w-full text-sm">
+          <TableContainer label="Sessions Page table"><table className="w-full text-sm">
             <thead>
               <tr style={{ borderBottom: '0.5px solid var(--clavex-border)', background: 'var(--clavex-surface-2)' }}>
                 {['Client', 'User', 'Scopes', 'Created', 'Expires', ''].map((h) => (
@@ -114,9 +114,9 @@ export default function SessionsPage({ orgId }: { orgId: string }) {
                     <div className="flex items-center gap-2">
                       <div
                         className="h-7 w-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                        style={{ background: 'rgba(29,158,117,0.1)', border: '0.5px solid rgba(29,158,117,0.2)' }}
+                        style={{ background: "var(--ui-success-text)", border: "0.5px solid var(--ui-success-text)" }}
                       >
-                        <Monitor className="h-3.5 w-3.5" style={{ color: 'var(--clavex-primary)' }} />
+                        <Monitor className="h-3.5 w-3.5" style={{ color: 'var(--ui-action)' }} />
                       </div>
                       <span
                         className="font-mono text-xs"
@@ -159,7 +159,7 @@ export default function SessionsPage({ orgId }: { orgId: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></TableContainer>
         </div>
       )}
 

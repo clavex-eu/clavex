@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -79,9 +80,9 @@ export default function EnrichmentHookPage() {
         <div className="flex items-center gap-3 pb-3" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
           <div
             className="flex items-center justify-center w-9 h-9 rounded-lg flex-shrink-0"
-            style={{ background: 'rgba(93,202,165,0.12)' }}
+            style={{ background: "var(--ui-surface-muted)" }}
           >
-            <Zap size={18} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <Zap size={18} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
           </div>
           <div>
             <p className="text-sm font-semibold">Webhook endpoint</p>
@@ -110,13 +111,13 @@ export default function EnrichmentHookPage() {
             onChange={(e) => setForm((f) => ({ ...f, secret: e.target.value }))}
             hint="Leave blank to keep the existing secret. Set to empty to clear it."
           />
-          <button
+          <Button aria-label="Show or hide credential" variant="secondary"
             type="button"
             onClick={() => setShowSecret((v) => !v)}
-            className="absolute right-3 top-8 text-[var(--clavex-neutral)]"
+            className="absolute right-3 top-8 text-[var(--ui-muted)]"
           >
             {showSecret ? <EyeOff size={15} /> : <Eye size={15} />}
-          </button>
+          </Button>
         </div>
 
         <div className="flex items-center justify-between pt-2">
@@ -124,7 +125,7 @@ export default function EnrichmentHookPage() {
             <Button
               variant="danger"
               size="sm"
-              onClick={() => { if (confirm('Disable the enrichment hook?')) remove.mutate() }}
+              onClick={async () => { if ((await confirmAction('Disable the enrichment hook?'))) remove.mutate() }}
               loading={remove.isPending}
             >
               <Trash2 size={14} /> Disable hook
@@ -144,7 +145,7 @@ export default function EnrichmentHookPage() {
         </p>
         <pre
           className="text-xs rounded-lg p-4 overflow-x-auto"
-          style={{ background: 'var(--clavex-surface)', color: 'var(--clavex-ink)' }}
+          style={{ background: 'var(--ui-surface)', color: 'var(--clavex-ink)' }}
         >{`{
   "claims": {
     "department": "engineering",

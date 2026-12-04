@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
@@ -7,12 +7,12 @@ import {
   Cpu, ScrollText, RefreshCw, CheckCircle, Copy,
   ChevronDown, ChevronUp, Eye, EyeOff,
 } from 'lucide-react'
-import { PageHeader } from '@/components/ui'
+import { PageHeader , Input, Button, Textarea , Card } from '@/components/ui'
 
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -26,7 +26,7 @@ const inp: React.CSSProperties = {
   width: '100%', fontSize: 13, padding: '8px 12px',
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 8, outline: 'none', boxSizing: 'border-box',
-  color: 'var(--clavex-ink)', background: 'white',
+  color: 'var(--clavex-ink)', background: "var(--ui-surface)",
 }
 const textarea: React.CSSProperties = {
   ...inp, minHeight: 120, resize: 'vertical', fontFamily: 'inherit',
@@ -35,10 +35,10 @@ const btn = (loading = false): React.CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '8px 18px', fontSize: 13, fontWeight: 600,
   borderRadius: 8, border: 'none', cursor: loading ? 'not-allowed' : 'pointer',
-  background: 'var(--clavex-primary)', color: 'white', opacity: loading ? 0.7 : 1,
+  background: 'var(--ui-action)', color: "var(--ui-surface)", opacity: loading ? 0.7 : 1,
 })
 const pre: React.CSSProperties = {
-  background: '#f8fafc', border: '0.5px solid var(--clavex-border)',
+  background: "var(--ui-info-surface)", border: '0.5px solid var(--clavex-border)',
   borderRadius: 8, padding: '12px 16px', fontSize: 12,
   fontFamily: 'monospace', overflowX: 'auto', whiteSpace: 'pre-wrap',
   maxHeight: 400, overflowY: 'auto',
@@ -139,10 +139,10 @@ function AIKeyConfig({ orgId, configured, onSaved }: {
   }
 
   return (
-    <div style={{ ...card, display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+    <Card style={{ ...card, display: 'flex', alignItems: 'flex-start', gap: 16 }}>
       <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-        style={{ background: configured ? '#f0fdf4' : '#faf5ff' }}>
-        <Key className="w-5 h-5" style={{ color: configured ? '#16a34a' : 'var(--clavex-primary)' }} />
+        style={{ background: configured ? "var(--ui-success-surface)" : "var(--ui-accent-surface)" }}>
+        <Key className="w-5 h-5" style={{ color: configured ? "var(--ui-success-text)" : 'var(--ui-action)' }} />
       </div>
       <div className="flex-1">
         <div className="flex items-center gap-2 mb-1">
@@ -151,45 +151,45 @@ function AIKeyConfig({ orgId, configured, onSaved }: {
           </p>
           {configured && (
             <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium"
-              style={{ background: '#f0fdf4', color: '#16a34a', border: '0.5px solid #bbf7d0' }}>
+              style={{ background: "var(--ui-success-surface)", color: "var(--ui-success-text)", border: "0.5px solid var(--ui-success-surface)" }}>
               Configured
             </span>
           )}
         </div>
-        <p className="text-xs mb-3" style={{ color: 'var(--clavex-neutral)' }}>
+        <p className="text-xs mb-3" style={{ color: 'var(--ui-muted)' }}>
           Used for all AI features below. Stored securely per-org. Get your key at{' '}
           <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer"
-            style={{ color: 'var(--clavex-primary)' }}>console.anthropic.com</a>.
+            style={{ color: 'var(--ui-action)' }}>console.anthropic.com</a>.
         </p>
         <div className="flex gap-2">
           <div className="relative flex-1">
-            <input
+            <Input
               style={{ ...inp, paddingRight: 36 }}
               type={show ? 'text' : 'password'}
               placeholder={configured ? '•••••••• (key already set — enter new to replace)' : 'sk-ant-...'}
               value={key}
               onChange={e => setKey(e.target.value)}
             />
-            <button type="button" onClick={() => setShow(s => !s)}
+            <Button aria-label="Show or hide credential" variant="secondary" type="button" onClick={() => setShow(s => !s)}
               className="absolute right-2 top-1/2 -translate-y-1/2"
-              style={{ color: 'var(--clavex-neutral)' }}>
+              style={{ color: 'var(--ui-muted)' }}>
               {show ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            </button>
+            </Button>
           </div>
-          <button onClick={save} disabled={saving} style={btn(saving)}>
+          <Button variant="primary" onClick={save} disabled={saving} style={btn(saving)}>
             {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
             Save
-          </button>
+          </Button>
           {configured && (
-            <button onClick={() => { setKey(''); save() }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 18px', fontSize: 13, fontWeight: 600, borderRadius: 8, border: 'none', cursor: 'pointer', background: '#ef4444', color: 'white' }}
+            <Button variant="secondary" onClick={() => { setKey(''); save() }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 18px', fontSize: 13, fontWeight: 600, borderRadius: 8, border: 'none', cursor: 'pointer', background: "var(--ui-danger-surface)", color: "var(--ui-surface)" }}
               title="Clear API key">
               Clear
-            </button>
+            </Button>
           )}
         </div>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -270,23 +270,23 @@ function FeatureCard({ feature, orgId, enabled }: { feature: Feature; orgId: str
   }
 
   return (
-    <div style={card}>
+    <Card style={card}>
       <div className="flex items-start gap-3">
         <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: '#faf5ff' }}>
-          <Icon className="w-4.5 h-4.5" style={{ color: 'var(--clavex-primary)' }} />
+          style={{ background: "var(--ui-accent-surface)" }}>
+          <Icon className="w-4.5 h-4.5" style={{ color: 'var(--ui-action)' }} />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold" style={{ color: 'var(--clavex-ink)' }}>
               {feature.label}
             </p>
-            <button onClick={() => setOpen(o => !o)} className="p-1 rounded"
-              style={{ color: 'var(--clavex-neutral)' }}>
+            <Button aria-label={`Expand or collapse ${feature.label}`} aria-expanded={open} variant="secondary" onClick={() => setOpen(o => !o)} className="p-1 rounded"
+              style={{ color: 'var(--ui-muted)' }}>
               {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
+            </Button>
           </div>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--clavex-neutral)' }}>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--ui-muted)' }}>
             {feature.description}
           </p>
         </div>
@@ -296,13 +296,13 @@ function FeatureCard({ feature, orgId, enabled }: { feature: Feature; orgId: str
         <div className="mt-4 space-y-3">
           {!enabled && (
             <div className="text-xs rounded-lg px-3 py-2"
-              style={{ background: '#fef3c7', color: '#92400e', border: '0.5px solid #fcd34d' }}>
+              style={{ background: "var(--ui-warning-surface)", color: "var(--ui-warning-text)", border: "0.5px solid var(--ui-warning-text)" }}>
               ⚠️ Configure your Anthropic API key above to enable AI features.
             </div>
           )}
           <div>
-            <label style={lbl}>Input</label>
-            <textarea
+
+            <Textarea label={<>Input</>}
               style={textarea}
               placeholder={feature.placeholder}
               value={input}
@@ -310,28 +310,28 @@ function FeatureCard({ feature, orgId, enabled }: { feature: Feature; orgId: str
               disabled={!enabled}
             />
           </div>
-          <button onClick={run} disabled={loading || !enabled} style={btn(loading)}>
+          <Button aria-label="Refresh data" variant="primary" onClick={run} disabled={loading || !enabled} style={btn(loading)}>
             {loading
               ? <><RefreshCw className="w-4 h-4 animate-spin" /> Running…</>
               : <><Sparkles className="w-4 h-4" /> Generate</>
             }
-          </button>
+          </Button>
 
           {result && (
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label style={lbl}>Result</label>
-                <button onClick={copy} className="p-1 rounded hover:bg-gray-50"
-                  style={{ color: 'var(--clavex-neutral)' }}>
+                <Button aria-label="Copy value" variant="secondary" onClick={copy} className="p-1 rounded hover:bg-gray-50"
+                  style={{ color: 'var(--ui-muted)' }}>
                   <Copy className="w-3.5 h-3.5" />
-                </button>
+                </Button>
               </div>
               <pre style={pre}>{result}</pre>
             </div>
           )}
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -342,20 +342,24 @@ export default function AIAssistant() {
   const [configured, setConfigured] = useState(false)
   const [checking, setChecking] = useState(true)
 
-  const checkConfig = useCallback(async () => {
+  const checkConfig = useCallback(async (signal?: AbortSignal) => {
     if (!orgId) return
     setChecking(true)
     try {
-      const res = await api.get<{ configured: boolean }>(`/organizations/${orgId}/ai/config`)
-      setConfigured(res.data.configured)
+      const res = await api.get<{ configured: boolean }>(`/organizations/${orgId}/ai/config`, { signal })
+      if (!signal?.aborted) setConfigured(res.data.configured)
     } catch {
-      setConfigured(false)
+      if (!signal?.aborted) setConfigured(false)
     } finally {
-      setChecking(false)
+      if (!signal?.aborted) setChecking(false)
     }
   }, [orgId])
 
-  useState(() => { checkConfig() })
+  useEffect(() => {
+    const controller = new AbortController()
+    void checkConfig(controller.signal)
+    return () => controller.abort()
+  }, [checkConfig])
 
   if (!orgId) return null
 
@@ -388,7 +392,7 @@ export default function AIAssistant() {
       </div>
 
       {/* Footer note */}
-      <div className="text-xs text-center pb-4" style={{ color: 'var(--clavex-neutral)' }}>
+      <div className="text-xs text-center pb-4" style={{ color: 'var(--ui-muted)' }}>
         AI responses are suggestions — always review before saving.
         The <code>ai_decision</code> login flow step also uses this API key.
       </div>

@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button , Card } from '@/components/ui'
 /**
  * My Active Agents — end-user self-service panel.
  *
@@ -26,7 +28,7 @@ interface AgentToken {
 // ── Styles (match SelfServePortal) ──────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)',
+  background: 'var(--ui-surface)',
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '18px 20px',
@@ -36,7 +38,7 @@ const btnGhost: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6,
   padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600,
   border: '0.5px solid var(--clavex-border)', cursor: 'pointer',
-  background: 'var(--clavex-surface)', color: 'var(--clavex-danger)',
+  background: 'var(--ui-surface)', color: 'var(--clavex-danger)',
 }
 
 // ── Natural-language scope descriptions ─────────────────────────────────────────
@@ -92,12 +94,12 @@ export function MyAgentGrantsTab() {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, marginBottom: 20 }}>
-        <div style={{ padding: 8, borderRadius: 10, background: 'var(--clavex-primary)12', flexShrink: 0 }}>
-          <Cpu size={20} color="var(--clavex-primary)" />
+        <div style={{ padding: 8, borderRadius: 10, background: 'color-mix(in srgb, var(--ui-action) 7.06%, transparent)', flexShrink: 0 }}>
+          <Cpu size={20} color="var(--ui-action)" />
         </div>
         <div>
           <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>My Active Agents</h2>
-          <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', margin: '4px 0 0' }}>
+          <p style={{ fontSize: 13, color: 'var(--ui-muted)', margin: '4px 0 0' }}>
             AI agents that can act on your behalf. Revoke any you no longer recognise or trust —
             revocation takes effect immediately.
           </p>
@@ -105,34 +107,34 @@ export function MyAgentGrantsTab() {
       </div>
 
       {isLoading ? (
-        <p style={{ fontSize: 13, color: 'var(--clavex-neutral)' }}>Loading…</p>
+        <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>Loading…</p>
       ) : tokens.length === 0 ? (
-        <div style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--ui-muted)' }}>
           <ShieldCheck size={32} style={{ opacity: 0.3, marginBottom: 8 }} />
           <p style={{ fontSize: 13 }}>No agents currently have access on your behalf.</p>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {tokens.map(t => {
             const expired = new Date(t.expires_at) < new Date()
             return (
-              <div key={t.id} style={card}>
+              <Card key={t.id} style={card}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                   <div style={{
-                    width: 36, height: 36, borderRadius: 8, background: 'var(--clavex-primary)12',
+                    width: 36, height: 36, borderRadius: 8, background: 'color-mix(in srgb, var(--ui-action) 7.06%, transparent)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
                   }}>
-                    <Cpu size={18} color="var(--clavex-primary)" />
+                    <Cpu size={18} color="var(--ui-action)" />
                   </div>
 
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 14, fontWeight: 700 }}>{t.agent_name}</span>
-                      <code style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{t.agent_id}</code>
+                      <code style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{t.agent_id}</code>
                       {expired && (
                         <span style={{
                           fontSize: 11, padding: '1px 6px', borderRadius: 4,
-                          background: 'var(--clavex-border)', color: 'var(--clavex-neutral)',
+                          background: 'var(--clavex-border)', color: 'var(--ui-muted)',
                         }}>Expired</span>
                       )}
                     </div>
@@ -144,7 +146,7 @@ export function MyAgentGrantsTab() {
                         <li key={i} style={{ fontSize: 12, color: 'var(--clavex-text)',
                           display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span style={{ width: 4, height: 4, borderRadius: '50%',
-                            background: 'var(--clavex-primary)', flexShrink: 0 }} />
+                            background: 'var(--ui-action)', flexShrink: 0 }} />
                           {line}
                         </li>
                       ))}
@@ -152,30 +154,30 @@ export function MyAgentGrantsTab() {
 
                     {/* Timeline */}
                     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10 }}>
-                      <span style={{ fontSize: 11, color: 'var(--clavex-neutral)',
+                      <span style={{ fontSize: 11, color: 'var(--ui-muted)',
                         display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <Clock size={11} /> Granted {formatDate(t.created_at)}
                       </span>
-                      <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>
+                      <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
                         Expires {formatDate(t.expires_at)}
                       </span>
-                      <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>
+                      <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
                         Last used {formatDate(t.last_used_at)}
                       </span>
                     </div>
                   </div>
 
-                  <button style={btnGhost}
-                    onClick={() => {
-                      if (confirm(`Revoke access for "${t.agent_name}"? It will no longer be able to act on your behalf.`)) {
+                  <Button variant="danger" style={btnGhost}
+                    onClick={async () => {
+                      if ((await confirmAction(`Revoke access for "${t.agent_name}"? It will no longer be able to act on your behalf.`))) {
                         revokeMut.mutate(t.id)
                       }
                     }}
                     disabled={revokeMut.isPending}>
                     <Trash2 size={13} /> Revoke
-                  </button>
+                  </Button>
                 </div>
-              </div>
+              </Card>
             )
           })}
         </div>

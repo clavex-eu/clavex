@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Tag } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
-import { Badge, Button, Modal, Input, PageHeader, EmptyState, Spinner } from '@/components/ui'
+import { Badge, Button, Modal, Input, PageHeader, EmptyState, Spinner , Select , Card } from '@/components/ui'
 
 interface ClientScope {
   id: string
@@ -86,10 +87,10 @@ export default function ClientScopesPage({ orgId }: Props) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {scopes.map(scope => (
-            <div
+            <Card
               key={scope.id}
               style={{
-                background: 'white',
+                background: "var(--ui-surface)",
                 border: '1px solid var(--clavex-border)',
                 borderRadius: 10,
                 padding: '14px 18px',
@@ -119,17 +120,17 @@ export default function ClientScopesPage({ orgId }: Props) {
                 >
                   {scope.is_default ? 'Unset default' : 'Set default'}
                 </Button>
-                <Button
+                <Button aria-label="Remove item"
                   size="xs"
                   variant="ghost"
-                  onClick={() => {
-                    if (confirm(`Delete scope "${scope.name}"?`)) deleteMut.mutate(scope.id)
+                  onClick={async () => {
+                    if ((await confirmAction(`Delete scope "${scope.name}"?`))) deleteMut.mutate(scope.id)
                   }}
                 >
                   <Trash2 size={13} />
                 </Button>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
@@ -154,28 +155,27 @@ export default function ClientScopesPage({ orgId }: Props) {
             onChange={e => setNewDesc(e.target.value)}
           />
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 6 }}>
-              Protocol
-            </label>
-            <select
+
+            <Select label={<>Protocol
+            </>}
               value={newProtocol}
               onChange={e => setNewProtocol(e.target.value)}
               style={{
                 width: '100%', padding: '8px 12px',
                 border: '1.5px solid var(--clavex-border)', borderRadius: 8,
-                fontSize: 13, color: 'var(--clavex-ink)', background: 'white',
+                fontSize: 13, color: 'var(--clavex-ink)', background: "var(--ui-surface)",
               }}
             >
               <option value="openid-connect">OpenID Connect</option>
               <option value="saml">SAML</option>
-            </select>
+            </Select>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-            <input
+            <Input
               type="checkbox"
               checked={newIsDefault}
               onChange={e => setNewIsDefault(e.target.checked)}
-              style={{ accentColor: 'var(--clavex-primary)', width: 15, height: 15 }}
+              style={{ accentColor: 'var(--ui-action)', width: 15, height: 15 }}
             />
             <span style={{ fontSize: 13, color: 'var(--clavex-ink)' }}>Add to default scopes for new clients</span>
           </label>

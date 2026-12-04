@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui'
 import { Outlet, NavLink, useNavigate } from 'react-router'
 import { useAuthStore } from '@/stores/auth'
 import { doLogout } from '@/lib/logout'
@@ -17,13 +18,13 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className="flex h-screen" style={{ background: 'var(--clavex-surface)' }}>
+    <div className="flex h-screen" style={{ background: 'var(--ui-surface)' }}>
       {/* Sidebar */}
       <aside
         className="w-56 flex flex-col"
-        style={{ background: 'var(--clavex-dark)', borderRight: '0.5px solid rgba(93,202,165,0.15)' }}
+        style={{ background: 'var(--clavex-dark)', borderRight: "0.5px solid var(--ui-nav-muted)" }}
       >
-        <div className="h-14 flex items-center px-4" style={{ borderBottom: '0.5px solid rgba(93,202,165,0.12)' }}>
+        <div className="h-14 flex items-center px-4" style={{ borderBottom: "0.5px solid var(--ui-nav-muted)" }}>
           <ClavexLogo variant="dark" size={0.5} />
         </div>
         <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-0.5">
@@ -37,15 +38,15 @@ export default function DashboardLayout() {
             </NavLink>
           ))}
         </nav>
-        <div className="p-4 truncate" style={{ borderTop: '0.5px solid rgba(93,202,165,0.12)', fontSize: 12, color: 'rgba(196,223,240,0.5)' }}>
+        <div className="p-4 truncate" style={{ borderTop: "0.5px solid var(--ui-nav-muted)", fontSize: 12, color: "var(--ui-nav-muted)" }}>
           {email}
-          <button
+          <Button variant="secondary"
             onClick={handleLogout}
             style={{ display: 'block', marginTop: 4, color: 'var(--clavex-400)', fontSize: 12 }}
             className="hover:underline"
           >
             Sign out
-          </button>
+          </Button>
         </div>
       </aside>
 

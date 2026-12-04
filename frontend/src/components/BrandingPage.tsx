@@ -3,7 +3,7 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { Eye } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
-import { Button, Input, Card, PageHeader, Spinner } from '@/components/ui'
+import { Button, Input, Card, PageHeader, Spinner , Textarea } from '@/components/ui'
 
 interface Branding {
   org_id: string
@@ -34,7 +34,7 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
 
   useEffect(() => {
     if (data && !form) setForm(data)
-  }, [data])
+  }, [data, form])
 
   const save = useMutation({
     mutationFn: (body: Branding) => api.put(`/organizations/${orgId}/branding`, body),
@@ -57,7 +57,7 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
         title="Login Page Branding"
         action={
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => setPreview(!preview)}>
+            <Button  variant="secondary" onClick={() => setPreview(!preview)}>
               <Eye className="h-4 w-4" />
               {preview ? 'Hide preview' : 'Preview'}
             </Button>
@@ -129,14 +129,14 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
                 <div key={key}>
                   <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="color"
+                    <Input
+                      type="color" aria-label={`${label} color picker`}
                       value={form[key]}
                       onChange={(e) => setForm((f) => f ? { ...f, [key]: e.target.value } : f)}
                       className="h-9 w-10 rounded cursor-pointer border border-gray-300 p-0.5"
                     />
-                    <input
-                      type="text"
+                    <Input
+                      type="text" aria-label={`${label} color value`}
                       value={form[key]}
                       onChange={(e) => setForm((f) => f ? { ...f, [key]: e.target.value } : f)}
                       className="flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs font-mono focus:ring-1 focus:ring-indigo-500 focus:outline-none"
@@ -150,7 +150,7 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
           {/* Custom CSS */}
           <section>
             <h3 className="text-sm font-semibold text-gray-700 mb-2">Custom CSS <span className="text-gray-400 font-normal text-xs">(optional)</span></h3>
-            <textarea
+            <Textarea
               value={form.custom_css ?? ''}
               onChange={(e) => set('custom_css', e.target.value)}
               rows={6}
@@ -179,23 +179,23 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
                   <p className="text-sm mt-0.5 opacity-70">{form.welcome_subtitle}</p>
                 )}
                 <div className="mt-4 space-y-3">
-                  <input
+                  <Input
                     readOnly
                     className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                     placeholder="Email"
                   />
-                  <input
+                  <Input
                     readOnly
                     type="password"
                     className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                     placeholder="Password"
                   />
-                  <button
+                  <Button variant="secondary"
                     className="w-full rounded-lg px-4 py-2 text-sm font-semibold text-white"
                     style={{ backgroundColor: form.primary_color }}
                   >
                     Sign in
-                  </button>
+                  </Button>
                 </div>
               </div>
               {form.custom_css && <style>{form.custom_css}</style>}

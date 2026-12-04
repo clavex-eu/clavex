@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
-import { Button } from '@/components/ui'
+import { Button , Card } from '@/components/ui'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -278,15 +278,15 @@ export default function CAEMonitor() {
 
       {/* Header */}
       <div style={{ marginBottom: 28 }}>
-        <p style={{ ...mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--clavex-primary)', marginBottom: 8 }}>
+        <p style={{ ...mono, fontSize: 11, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'var(--ui-action)', marginBottom: 8 }}>
           ◈ CAEP · RFC 9700 · Zero Trust
         </p>
         <h1 style={{ fontSize: 24, fontWeight: 300, color: 'var(--clavex-ink)', letterSpacing: '-0.02em', margin: 0 }}>
           Continuous Access <strong style={{ fontWeight: 700 }}>Evaluation</strong>
         </h1>
-        <p style={{ fontSize: 13, color: 'var(--clavex-neutral)', marginTop: 6, maxWidth: 680 }}>
-          Resource servers subscribed to SSF push streams receive a <code style={{ ...mono, fontSize: 12, color: 'var(--clavex-primary)' }}>session-revoked</code> or{' '}
-          <code style={{ ...mono, fontSize: 12, color: 'var(--clavex-primary)' }}>token-claims-change</code> SET the instant a token is revoked —
+        <p style={{ fontSize: 13, color: 'var(--ui-muted)', marginTop: 6, maxWidth: 680 }}>
+          Resource servers subscribed to SSF push streams receive a <code style={{ ...mono, fontSize: 12, color: 'var(--ui-action)' }}>session-revoked</code> or{' '}
+          <code style={{ ...mono, fontSize: 12, color: 'var(--ui-action)' }}>token-claims-change</code> SET the instant a token is revoked —
           eliminating the gap between revocation and expiry for both JWT and opaque tokens.
         </p>
       </div>
@@ -294,61 +294,61 @@ export default function CAEMonitor() {
       {/* Summary bar */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
         {[
-          { label: 'Push receivers',  value: pushStreams.length,  color: 'var(--clavex-primary)' },
-          { label: 'Poll receivers',  value: pollStreams.length,  color: 'var(--clavex-neutral)' },
-          { label: 'Healthy',         value: pushStreams.filter(s => s.last_delivery?.ok).length, color: '#16a34a' },
-          { label: 'Last error',      value: pushStreams.filter(s => s.last_delivery && !s.last_delivery.ok).length, color: '#E24B4A' },
+          { label: 'Push receivers',  value: pushStreams.length,  color: 'var(--ui-action)' },
+          { label: 'Poll receivers',  value: pollStreams.length,  color: 'var(--ui-muted)' },
+          { label: 'Healthy',         value: pushStreams.filter(s => s.last_delivery?.ok).length, color: 'var(--ui-success-text)' },
+          { label: 'Last error',      value: pushStreams.filter(s => s.last_delivery && !s.last_delivery.ok).length, color: 'var(--ui-danger-text)' },
         ].map(({ label, value, color }) => (
-          <div key={label} style={card({ padding: '16px 20px' })}>
+          <Card key={label} style={card({ padding: '16px 20px' })}>
             <div style={{ fontSize: 28, fontWeight: 700, color, lineHeight: 1 }}>{value}</div>
-            <div style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginTop: 4 }}>{label}</div>
-          </div>
+            <div style={{ fontSize: 12, color: 'var(--ui-muted)', marginTop: 4 }}>{label}</div>
+          </Card>
         ))}
       </div>
 
       {/* Status banner */}
       {overallHealth === 'no-receivers' && (
-        <div style={{
+        <Card style={{
           ...card({ padding: '16px 20px', marginBottom: 24 }),
-          border: '0.5px solid rgba(245,200,66,0.4)',
-          background: 'rgba(245,200,66,0.05)',
+          border: "0.5px solid var(--ui-warning-text)",
+          background: "var(--ui-warning-surface)",
           display: 'flex', alignItems: 'flex-start', gap: 12,
         }}>
-          <AlertTriangle size={18} color="#F5C842" style={{ flexShrink: 0, marginTop: 1 }} />
+          <AlertTriangle size={18} color="var(--ui-warning-text)" style={{ flexShrink: 0, marginTop: 1 }} />
           <div>
             <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', margin: '0 0 4px' }}>
               No push receivers registered
             </p>
-            <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', margin: 0 }}>
+            <p style={{ fontSize: 12, color: 'var(--ui-muted)', margin: 0 }}>
               Register a resource server via{' '}
               <strong>Shared Signals (SSF)</strong> → Create stream (push delivery) to enable real-time token revocation.
               Until then, RSes fall back to introspection polling (up to 30 s delay).
             </p>
           </div>
-        </div>
+        </Card>
       )}
 
       {/* Streams list */}
       {streams.length > 0 && (
-        <div style={card({ marginBottom: 24, overflow: 'hidden' })}>
+        <Card style={card({ marginBottom: 24, overflow: 'hidden' })}>
           <div style={{ padding: '16px 20px', borderBottom: '0.5px solid var(--clavex-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Radio size={14} color="var(--clavex-primary)" />
+              <Radio size={14} color="var(--ui-action)" />
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--clavex-ink)' }}>SSF Receivers</span>
             </div>
-            <button
+            <Button variant="unstyled"
               onClick={() => refetch()}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-neutral)', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ui-muted)', display: 'flex', alignItems: 'center', gap: 5, fontSize: 12 }}
             >
               <RefreshCw size={12} /> Refresh
-            </button>
+            </Button>
           </div>
 
           {isLoading
-            ? <div style={{ padding: 32, textAlign: 'center', color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</div>
+            ? <div style={{ padding: 32, textAlign: 'center', color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</div>
             : streams.map((s, i) => (
               <div key={s.stream_id} style={{ borderBottom: i < streams.length - 1 ? '0.5px solid var(--clavex-border)' : 'none' }}>
-                <button
+                <Button  variant="unstyled"
                   onClick={() => setExpandedStream(expandedStream === s.stream_id ? null : s.stream_id)}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 14, width: '100%',
@@ -363,14 +363,14 @@ export default function CAEMonitor() {
                       <span style={{ ...mono, fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)' }}>
                         {s.description || s.client_id}
                       </span>
-                      <span style={badge(s.delivery_method === 'push' ? 'var(--clavex-primary)' : 'var(--clavex-neutral)')}>
+                      <span style={badge(s.delivery_method === 'push' ? 'var(--ui-action)' : 'var(--ui-muted)')}>
                         {s.delivery_method}
                       </span>
-                      <span style={badge(s.status === 'enabled' ? '#16a34a' : s.status === 'paused' ? '#F5C842' : '#E24B4A')}>
+                      <span style={badge(s.status === 'enabled' ? "var(--ui-success-text)" : s.status === 'paused' ? "var(--ui-warning-text)" : "var(--ui-danger)")}>
                         {s.status}
                       </span>
                     </div>
-                    <div style={{ ...mono, fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 3 }}>
+                    <div style={{ ...mono, fontSize: 11, color: 'var(--ui-muted)', marginTop: 3 }}>
                       {s.push_endpoint || `poll · ${s.events_requested.length} events`}
                     </div>
                   </div>
@@ -378,23 +378,23 @@ export default function CAEMonitor() {
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
                     {s.last_delivery ? (
                       <div>
-                        <div style={{ fontSize: 11, color: s.last_delivery.ok ? '#16a34a' : '#E24B4A', fontWeight: 600 }}>
+                        <div style={{ fontSize: 11, color: s.last_delivery.ok ? "var(--ui-success-text)" : "var(--ui-danger)", fontWeight: 600 }}>
                           {s.last_delivery.ok ? '✓ OK' : '✗ Error'}
                         </div>
-                        <div style={{ ...mono, fontSize: 10, color: 'var(--clavex-neutral)', marginTop: 2 }}>
+                        <div style={{ ...mono, fontSize: 10, color: 'var(--ui-muted)', marginTop: 2 }}>
                           {relativeTime(s.last_delivery.ts)}
                         </div>
                       </div>
                     ) : (
-                      <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>No deliveries yet</span>
+                      <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>No deliveries yet</span>
                     )}
                   </div>
 
                   {expandedStream === s.stream_id
-                    ? <ChevronUp size={14} color="var(--clavex-neutral)" style={{ flexShrink: 0 }} />
-                    : <ChevronDown size={14} color="var(--clavex-neutral)" style={{ flexShrink: 0 }} />
+                    ? <ChevronUp size={14} color="var(--ui-muted)" style={{ flexShrink: 0 }} />
+                    : <ChevronDown size={14} color="var(--ui-muted)" style={{ flexShrink: 0 }} />
                   }
-                </button>
+                </Button>
 
                 {expandedStream === s.stream_id && (
                   <StreamDetail stream={s} onTestPush={() => testPush.mutate(s)} isPending={testPush.isPending} />
@@ -402,25 +402,25 @@ export default function CAEMonitor() {
               </div>
             ))
           }
-        </div>
+        </Card>
       )}
 
       {/* CAE event flow diagram (inline SVG-style text art) */}
-      <div style={card({ padding: 24, marginBottom: 24 })}>
+      <Card style={card({ padding: 24, marginBottom: 24 })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-          <Zap size={14} color="var(--clavex-primary)" />
+          <Zap size={14} color="var(--ui-action)" />
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--clavex-ink)' }}>How CAE push works</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 0, alignItems: 'center' }}>
           {[
-            { label: 'Admin / user\nrevokes token', icon: Shield, color: '#E24B4A' },
+            { label: 'Admin / user\nrevokes token', icon: Shield, color: 'var(--ui-danger-text)' },
             null,
-            { label: 'Clavex dispatches\nCAEP SET (push)', icon: Zap, color: 'var(--clavex-primary)' },
+            { label: 'Clavex dispatches\nCAEP SET (push)', icon: Zap, color: 'var(--ui-action)' },
             null,
-            { label: 'RS invalidates\nlocal cache', icon: CheckCircle2, color: '#16a34a' },
+            { label: 'RS invalidates\nlocal cache', icon: CheckCircle2, color: 'var(--ui-success-text)' },
           ].map((item, i) =>
             item === null ? (
-              <div key={i} style={{ textAlign: 'center', color: 'var(--clavex-neutral)', fontSize: 20, letterSpacing: 4 }}>→</div>
+              <div key={i} style={{ textAlign: 'center', color: 'var(--ui-muted)', fontSize: 20, letterSpacing: 4 }}>→</div>
             ) : (
               <div key={i} style={{ textAlign: 'center', padding: '12px 8px', borderRadius: 8, background: `${item.color}08`, border: `0.5px solid ${item.color}30` }}>
                 <item.icon size={20} color={item.color} style={{ margin: '0 auto 8px' }} />
@@ -429,18 +429,18 @@ export default function CAEMonitor() {
             )
           )}
         </div>
-        <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: 'rgba(93,202,165,0.05)', border: '0.5px solid rgba(93,202,165,0.2)' }}>
-          <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', margin: 0 }}>
+        <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)" }}>
+          <p style={{ fontSize: 12, color: 'var(--ui-muted)', margin: 0 }}>
             <strong style={{ color: 'var(--clavex-ink)' }}>Result:</strong>{' '}
             Token revocation takes effect in <strong>&lt; 1 s</strong> instead of up to 1 h (JWT expiry) or 30 s (introspection cache TTL).
             The RS does not need to poll — it receives the SET and removes the token from its local cache immediately.
           </p>
         </div>
-      </div>
+      </Card>
 
       {/* RS integration code snippets */}
-      <div style={card({ overflow: 'hidden', marginBottom: 24 })}>
-        <button
+      <Card style={card({ overflow: 'hidden', marginBottom: 24 })}>
+        <Button  variant="unstyled"
           onClick={() => setShowSnippets(s => !s)}
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -448,49 +448,49 @@ export default function CAEMonitor() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Code2 size={14} color="var(--clavex-neutral)" />
+            <Code2 size={14} color="var(--ui-muted)" />
             <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--clavex-ink)' }}>RS integration — SET receiver</span>
-            <span style={{ ...mono, fontSize: 10, padding: '2px 7px', borderRadius: 10, background: 'var(--clavex-surface)', color: 'var(--clavex-neutral)', border: '0.5px solid var(--clavex-border)' }}>
+            <span style={{ ...mono, fontSize: 10, padding: '2px 7px', borderRadius: 10, background: 'var(--ui-surface)', color: 'var(--ui-muted)', border: '0.5px solid var(--clavex-border)' }}>
               Node · Go · Python
             </span>
           </div>
-          {showSnippets ? <ChevronUp size={14} color="var(--clavex-neutral)" /> : <ChevronDown size={14} color="var(--clavex-neutral)" />}
-        </button>
+          {showSnippets ? <ChevronUp size={14} color="var(--ui-muted)" /> : <ChevronDown size={14} color="var(--ui-muted)" />}
+        </Button>
 
         {showSnippets && (
           <div style={{ borderTop: '0.5px solid var(--clavex-border)' }}>
             {/* Language tabs */}
             <div style={{ display: 'flex', padding: '12px 20px 0', gap: 4 }}>
               {SNIPPETS.map((s, i) => (
-                <button
+                <Button variant="secondary"
                   key={i}
                   onClick={() => setSnippetIdx(i)}
                   style={{
                     padding: '6px 14px', borderRadius: '6px 6px 0 0', fontSize: 12, fontWeight: 600, cursor: 'pointer',
                     border: '0.5px solid var(--clavex-border)', borderBottom: snippetIdx === i ? 'none' : '0.5px solid var(--clavex-border)',
                     background: snippetIdx === i ? 'var(--clavex-surface)' : 'transparent',
-                    color: snippetIdx === i ? 'var(--clavex-ink)' : 'var(--clavex-neutral)',
+                    color: snippetIdx === i ? 'var(--clavex-ink)' : 'var(--ui-muted)',
                   }}
                 >
                   {s.label}
-                </button>
+                </Button>
               ))}
             </div>
 
-            <div style={{ position: 'relative', background: '#0D1F2D', margin: '0 20px 20px', borderRadius: 8, border: '0.5px solid rgba(93,202,165,0.15)' }}>
-              <button
+            <div style={{ position: 'relative', background: "var(--ui-nav)", margin: '0 20px 20px', borderRadius: 8, border: "0.5px solid var(--ui-muted)" }}>
+              <Button variant="secondary"
                 onClick={() => { navigator.clipboard.writeText(SNIPPETS[snippetIdx].code); toast.success('Copied') }}
                 style={{
                   position: 'absolute', top: 10, right: 10,
-                  background: 'rgba(93,202,165,0.1)', border: '0.5px solid rgba(93,202,165,0.3)',
-                  borderRadius: 6, padding: '4px 10px', cursor: 'pointer', color: 'var(--clavex-primary)',
+                  background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)",
+                  borderRadius: 6, padding: '4px 10px', cursor: 'pointer', color: 'var(--ui-action)',
                   display: 'flex', alignItems: 'center', gap: 5, fontSize: 11,
                 }}
               >
                 <Copy size={11} /> Copy
-              </button>
+              </Button>
               <pre style={{
-                ...mono, fontSize: 12, lineHeight: 1.7, color: '#C4DFF0',
+                ...mono, fontSize: 12, lineHeight: 1.7, color: "var(--ui-nav-text)",
                 margin: 0, padding: '16px', overflowX: 'auto', whiteSpace: 'pre',
               }}>
                 {SNIPPETS[snippetIdx].code}
@@ -498,25 +498,25 @@ export default function CAEMonitor() {
             </div>
 
             <div style={{ padding: '0 20px 20px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 8, background: 'rgba(93,202,165,0.05)', border: '0.5px solid rgba(93,202,165,0.2)' }}>
-                <Info size={14} color="var(--clavex-primary)" style={{ flexShrink: 0, marginTop: 1 }} />
-                <div style={{ fontSize: 12, color: 'var(--clavex-neutral)', lineHeight: 1.6 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px', borderRadius: 8, background: "var(--ui-surface-muted)", border: "0.5px solid var(--ui-muted)" }}>
+                <Info size={14} color="var(--ui-action)" style={{ flexShrink: 0, marginTop: 1 }} />
+                <div style={{ fontSize: 12, color: 'var(--ui-muted)', lineHeight: 1.6 }}>
                   Register your RS endpoint via <strong style={{ color: 'var(--clavex-ink)' }}>Shared Signals → Create stream</strong> with delivery method <code style={mono}>push</code> and subscribe to{' '}
-                  <code style={{ ...mono, color: 'var(--clavex-primary)' }}>session-revoked</code> and{' '}
-                  <code style={{ ...mono, color: 'var(--clavex-primary)' }}>token-claims-change</code> events.
+                  <code style={{ ...mono, color: 'var(--ui-action)' }}>session-revoked</code> and{' '}
+                  <code style={{ ...mono, color: 'var(--ui-action)' }}>token-claims-change</code> events.
                   Clavex signs SETs with <code style={mono}>RS256</code> — verify using the JWKS at{' '}
-                  <code style={{ ...mono, color: 'var(--clavex-primary)' }}>/{'{org_slug}'}/.well-known/jwks.json</code>.
+                  <code style={{ ...mono, color: 'var(--ui-action)' }}>/{'{org_slug}'}/.well-known/jwks.json</code>.
                 </div>
               </div>
             </div>
           </div>
         )}
-      </div>
+      </Card>
 
       {/* CAEP event coverage table */}
-      <div style={card({ padding: 24 })}>
+      <Card style={card({ padding: 24 })}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-          <Wifi size={14} color="var(--clavex-primary)" />
+          <Wifi size={14} color="var(--ui-action)" />
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--clavex-ink)' }}>Supported CAEP/RISC events</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
@@ -528,20 +528,20 @@ export default function CAEMonitor() {
             { uri: 'sessions-revoked',       trigger: 'Bulk session revocation (RISC)',           since: 'always' },
             { uri: 'assurance-level-change', trigger: 'MFA downgrade / LOA change',              since: 'always' },
           ].map(row => (
-            <div key={row.uri} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)' }}>
-              <div style={{ ...mono, fontSize: 11, color: 'var(--clavex-primary)', marginBottom: 4, wordBreak: 'break-word' }}>
+            <Card key={row.uri} style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)' }}>
+              <div style={{ ...mono, fontSize: 11, color: 'var(--ui-action)', marginBottom: 4, wordBreak: 'break-word' }}>
                 {row.uri}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--clavex-neutral)', lineHeight: 1.4 }}>{row.trigger}</div>
+              <div style={{ fontSize: 11, color: 'var(--ui-muted)', lineHeight: 1.4 }}>{row.trigger}</div>
               {row.since === 'this release' && (
-                <div style={{ ...badge('var(--clavex-primary)'), marginTop: 6, fontSize: 10 }}>
+                <div style={{ ...badge('var(--ui-action)'), marginTop: 6, fontSize: 10 }}>
                   <Zap size={9} /> new
                 </div>
               )}
-            </div>
+            </Card>
           ))}
         </div>
-      </div>
+      </Card>
     </div>
   )
 }
@@ -557,43 +557,43 @@ function StreamDetail({ stream, onTestPush, isPending }: {
     <div style={{ padding: '0 20px 20px', borderTop: '0.5px solid var(--clavex-border)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 14 }}>
         <div>
-          <p style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--clavex-neutral)', margin: '0 0 8px' }}>
+          <p style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--ui-muted)', margin: '0 0 8px' }}>
             Subscribed events
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {stream.events_requested.map(e => (
-              <span key={e} style={{ ...badge('var(--clavex-primary)'), fontSize: 10 }}>
+              <span key={e} style={{ ...badge('var(--ui-action)'), fontSize: 10 }}>
                 {shortEvent(e)}
               </span>
             ))}
           </div>
         </div>
         <div>
-          <p style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--clavex-neutral)', margin: '0 0 8px' }}>
+          <p style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--ui-muted)', margin: '0 0 8px' }}>
             Last delivery
           </p>
           {stream.last_delivery ? (
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {stream.last_delivery.ok
-                  ? <CheckCircle2 size={13} color="#16a34a" />
-                  : <XCircle size={13} color="#E24B4A" />
+                  ? <CheckCircle2 size={13} color="var(--ui-success-text)" />
+                  : <XCircle size={13} color="var(--ui-danger-text)" />
                 }
-                <span style={{ fontSize: 12, color: stream.last_delivery.ok ? '#16a34a' : '#E24B4A', fontWeight: 600 }}>
+                <span style={{ fontSize: 12, color: stream.last_delivery.ok ? "var(--ui-success-text)" : "var(--ui-danger)", fontWeight: 600 }}>
                   {stream.last_delivery.ok ? 'Delivered' : 'Failed'}
                 </span>
               </div>
-              <div style={{ ...mono, fontSize: 10, color: 'var(--clavex-neutral)', marginTop: 4 }}>
+              <div style={{ ...mono, fontSize: 10, color: 'var(--ui-muted)', marginTop: 4 }}>
                 {new Date(stream.last_delivery.ts).toLocaleString()} · {shortEvent(stream.last_delivery.event_type)}
               </div>
               {stream.last_delivery.error && (
-                <div style={{ ...mono, fontSize: 10, color: '#E24B4A', marginTop: 3 }}>
+                <div style={{ ...mono, fontSize: 10, color: "var(--ui-danger)", marginTop: 3 }}>
                   {stream.last_delivery.error}
                 </div>
               )}
             </div>
           ) : (
-            <span style={{ fontSize: 12, color: 'var(--clavex-neutral)' }}>No deliveries recorded</span>
+            <span style={{ fontSize: 12, color: 'var(--ui-muted)' }}>No deliveries recorded</span>
           )}
         </div>
       </div>
@@ -608,13 +608,13 @@ function StreamDetail({ stream, onTestPush, isPending }: {
           >
             <Play size={12} /> Send test SET
           </Button>
-          <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>
+          <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>
             Sends a verification SET to <code style={mono}>{stream.push_endpoint}</code>
           </span>
         </div>
       )}
 
-      <div style={{ marginTop: 12, ...mono, fontSize: 10, color: 'var(--clavex-neutral)' }}>
+      <div style={{ marginTop: 12, ...mono, fontSize: 10, color: 'var(--ui-muted)' }}>
         stream_id: {stream.stream_id} · client_id: {stream.client_id} · registered {relativeTime(stream.created_at)}
       </div>
     </div>
@@ -625,12 +625,12 @@ function StreamDetail({ stream, onTestPush, isPending }: {
 
 function HealthDot({ stream }: { stream: SSFStream }) {
   if (stream.delivery_method === 'poll') {
-    return <Clock size={16} color="var(--clavex-neutral)" style={{ flexShrink: 0 }} />
+    return <Clock size={16} color="var(--ui-muted)" style={{ flexShrink: 0 }} />
   }
   if (!stream.last_delivery) {
-    return <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--clavex-neutral)', flexShrink: 0 }} />
+    return <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--ui-surface-muted)', flexShrink: 0 }} />
   }
-  const color = stream.last_delivery.ok ? '#16a34a' : '#E24B4A'
+  const color = stream.last_delivery.ok ? "var(--ui-success-text)" : "var(--ui-danger)"
   return (
     <div style={{ width: 10, height: 10, borderRadius: '50%', background: color, flexShrink: 0, animation: stream.last_delivery.ok ? undefined : 'pulse 1.5s infinite' }} />
   )

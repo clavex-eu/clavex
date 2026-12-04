@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 import { Mail, X } from 'lucide-react'
-import { Button, Card, PageHeader, Spinner } from '@/components/ui'
+import { Button, Card, PageHeader, Spinner , Input } from '@/components/ui'
 
 interface EmailPolicy {
   email_blocklist: string[]
@@ -44,28 +44,28 @@ function TagInput({
     <div className="space-y-2">
       <p className="text-sm font-medium">{label}</p>
       {hint && <p className="text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>{hint}</p>}
-      <div
+      <Card
         className="flex flex-wrap gap-1.5 min-h-10 rounded-lg px-3 py-2 cursor-text"
-        style={{ border: '0.5px solid var(--clavex-border)', background: 'var(--clavex-surface-card, #fff)' }}
+        style={{ border: '0.5px solid var(--clavex-border)', background: "var(--clavex-surface-card, var(--ui-surface))" }}
         onClick={(e) => (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.focus()}
       >
         {values.map((v) => (
           <span
             key={v}
             className="flex items-center gap-1 text-xs rounded-full px-2.5 py-0.5 font-medium"
-            style={{ background: 'var(--clavex-50, #E1F5EE)', color: 'var(--clavex-700, #0F6E56)' }}
+            style={{ background: "var(--clavex-50, var(--ui-success-surface))", color: "var(--clavex-700, var(--ui-success-text))" }}
           >
             {v}
-            <button
+            <Button aria-label="Remove item" variant="secondary"
               type="button"
               onClick={() => onChange(values.filter((x) => x !== v))}
               className="opacity-60 hover:opacity-100"
             >
               <X size={10} />
-            </button>
+            </Button>
           </span>
         ))}
-        <input
+        <Input
           className="flex-1 min-w-24 outline-none text-sm bg-transparent"
           placeholder={values.length === 0 ? (placeholder ?? 'Type and press Enter') : ''}
           value={draft}
@@ -73,7 +73,7 @@ function TagInput({
           onKeyDown={onKey}
           onBlur={commit}
         />
-      </div>
+      </Card>
     </div>
   )
 }
@@ -91,7 +91,7 @@ export default function EmailPolicyPage() {
 
   useEffect(() => {
     if (data && !form) setForm(data)
-  }, [data])
+  }, [data, form])
 
   const save = useMutation({
     mutationFn: (body: EmailPolicy) =>
@@ -117,9 +117,9 @@ export default function EmailPolicyPage() {
         <div className="flex items-center gap-3 pb-3" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
           <div
             className="flex items-center justify-center w-9 h-9 rounded-lg flex-shrink-0"
-            style={{ background: 'rgba(93,202,165,0.12)' }}
+            style={{ background: "var(--ui-surface-muted)" }}
           >
-            <Mail size={18} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <Mail size={18} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
           </div>
           <div>
             <p className="text-sm font-semibold">Domain rules</p>

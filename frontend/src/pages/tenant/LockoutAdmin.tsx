@@ -1,3 +1,4 @@
+import { Button, Input , Card } from '@/components/ui'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -31,10 +32,10 @@ function formatSeconds(s: number): string {
 }
 
 const BAND_COLORS: [number, string][] = [
-  [79, '#ef4444'],  // critical
-  [59, '#f59e0b'],  // high
-  [29, '#3b82f6'],  // medium
-  [0,  '#22c55e'],  // low
+  [79, "var(--ui-danger-text)"],  // critical
+  [59, "var(--ui-warning-text)"],  // high
+  [29, "var(--ui-info-text)"],  // medium
+  [0,  "var(--ui-success-text)"],  // low
 ]
 function bandColor(scoreMin: number): string {
   for (const [threshold, color] of BAND_COLORS) {
@@ -83,7 +84,7 @@ function UnlockPanel({ orgId }: { orgId: string }) {
   }
 
   return (
-    <div className="rounded-xl p-5 space-y-4"
+    <Card className="rounded-xl p-5 space-y-4"
       style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
 
       <div className="flex items-center gap-2">
@@ -94,16 +95,16 @@ function UnlockPanel({ orgId }: { orgId: string }) {
       {/* Mode toggle */}
       <div className="flex gap-2">
         {(['magic', 'instant'] as const).map(m => (
-          <button key={m} type="button" onClick={() => setMode(m)}
+          <Button variant="secondary" key={m} type="button" onClick={() => setMode(m)}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
             style={{
-              background: mode === m ? 'rgba(93,202,165,0.15)' : 'var(--clavex-surface)',
-              border: `1px solid ${mode === m ? 'rgba(93,202,165,0.5)' : 'var(--clavex-border)'}`,
+              background: mode === m ? "var(--ui-muted)" : 'var(--clavex-surface)',
+              border: `1px solid ${mode === m ? "var(--ui-muted)" : 'var(--clavex-border)'}`,
               color: mode === m ? 'var(--clavex-accent)' : 'var(--clavex-muted)',
               cursor: 'pointer',
             }}>
             {m === 'magic' ? <><Mail size={12} /> Send magic link</> : <><Unlock size={12} /> Instant unlock</>}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -115,24 +116,24 @@ function UnlockPanel({ orgId }: { orgId: string }) {
       </p>
 
       <form onSubmit={handleSubmit} className="flex gap-2">
-        <input
+        <Input
           type="email"
           value={email}
           onChange={e => setEmail(e.target.value)}
           placeholder="user@example.com"
           className="flex-1 rounded-lg px-3 py-2 text-sm"
           style={{
-            background: 'var(--clavex-surface)',
+            background: 'var(--ui-surface)',
             border: '1px solid var(--clavex-border)',
             color: 'var(--clavex-ink)',
             outline: 'none',
           }}
         />
-        <button type="submit" disabled={isLoading}
+        <Button variant="primary" type="submit" disabled={isLoading}
           className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium"
           style={{
-            background: mode === 'magic' ? 'var(--clavex-accent)' : '#f59e0b',
-            color: mode === 'magic' ? '#0d1f1a' : '#fff',
+            background: mode === 'magic' ? 'var(--clavex-accent)' : "var(--ui-warning-text)",
+            color: mode === 'magic' ? "var(--ui-nav)" : "var(--ui-surface)",
             opacity: isLoading ? 0.6 : 1,
             cursor: isLoading ? 'not-allowed' : 'pointer',
           }}>
@@ -142,17 +143,17 @@ function UnlockPanel({ orgId }: { orgId: string }) {
               ? <><Mail size={14} /> Send link</>
               : <><Unlock size={14} /> Unlock now</>
           }
-        </button>
+        </Button>
       </form>
 
       {mode === 'magic' && (
         <div className="rounded-lg p-3 text-xs flex gap-2"
-          style={{ background: 'rgba(93,202,165,0.06)', border: '1px solid rgba(93,202,165,0.15)', color: 'var(--clavex-muted)' }}>
+          style={{ background: "var(--ui-surface-muted)", border: "1px solid var(--ui-muted)", color: 'var(--clavex-muted)' }}>
           <Clock size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--clavex-accent)' }} />
           The link is signed with a 24-byte random token, stored in Redis with a 15-minute TTL, and consumed atomically on first use — it cannot be replayed.
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -177,16 +178,16 @@ function BandConfig({ orgId }: { orgId: string }) {
   })
 
   if (isLoading) return (
-    <div className="rounded-xl p-5 flex items-center justify-center h-32"
+    <Card className="rounded-xl p-5 flex items-center justify-center h-32"
       style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
       <Loader2 size={18} className="animate-spin" style={{ color: 'var(--clavex-muted)' }} />
-    </div>
+    </Card>
   )
 
   const bands = data?.bands ?? []
 
   return (
-    <div className="rounded-xl p-5 space-y-4"
+    <Card className="rounded-xl p-5 space-y-4"
       style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
 
       <div className="flex items-center justify-between">
@@ -194,21 +195,21 @@ function BandConfig({ orgId }: { orgId: string }) {
           <SlidersHorizontal size={16} style={{ color: 'var(--clavex-accent)' }} />
           <h2 className="text-sm font-semibold" style={{ color: 'var(--clavex-ink)' }}>Active lockout bands</h2>
         </div>
-        <button onClick={() => resetMutation.mutate()} disabled={resetMutation.isPending}
+        <Button variant="danger" onClick={() => resetMutation.mutate()} disabled={resetMutation.isPending}
           className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg"
-          style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+          style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
           <Trash2 size={11} /> Reset to defaults
-        </button>
+        </Button>
       </div>
 
       <p className="text-xs" style={{ color: 'var(--clavex-muted)' }}>
-        Lockout duration scales with the real-time risk score. Edit via <code style={{ background: 'var(--clavex-surface)', borderRadius: 4, padding: '1px 4px' }}>PUT /lockout</code>.
+        Lockout duration scales with the real-time risk score. Edit via <code style={{ background: 'var(--ui-surface)', borderRadius: 4, padding: '1px 4px' }}>PUT /lockout</code>.
       </p>
 
       <div className="space-y-2">
         {bands.map((b, i) => (
           <div key={i} className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)' }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)' }}>
             {/* Risk score range pill */}
             <span className="flex-shrink-0 font-mono px-2 py-0.5 rounded-full text-white text-[11px] font-semibold"
               style={{ background: bandColor(b.score_min) }}>
@@ -229,12 +230,12 @@ function BandConfig({ orgId }: { orgId: string }) {
 
       {data?.alert_admin && (
         <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-lg"
-          style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)', color: '#f59e0b' }}>
+          style={{ background: "var(--ui-warning-surface)", border: "1px solid var(--ui-warning-text)", color: "var(--ui-warning-text)" }}>
           <TriangleAlert size={12} />
           Admin alert is enabled — you will be notified when the highest-risk band triggers a lockout.
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -243,7 +244,7 @@ function BandConfig({ orgId }: { orgId: string }) {
 function HowItWorks() {
   const steps = [
     {
-      icon: <TriangleAlert size={14} style={{ color: '#f59e0b' }} />,
+      icon: <TriangleAlert size={14} style={{ color: "var(--ui-warning-text)" }} />,
       title: 'Adaptive lockout triggered',
       body: 'Too many failed attempts or a high-risk signal (Tor, new country, impossible travel) triggers a time-boxed lockout scaled to the risk score.',
     },
@@ -253,19 +254,19 @@ function HowItWorks() {
       body: 'From this page, enter the user\'s email and click "Send magic link". A one-time HMAC-signed link valid for 15 minutes is delivered to the user\'s inbox.',
     },
     {
-      icon: <Unlock size={14} style={{ color: '#22c55e' }} />,
+      icon: <Unlock size={14} style={{ color: "var(--ui-success-text)" }} />,
       title: 'User self-serves',
       body: 'The user clicks the link in their email. The backend atomically consumes the token, calls ClearFailures() on the Guard, and redirects to the login page with ?unlocked=1.',
     },
     {
-      icon: <CheckCircle size={14} style={{ color: '#22c55e' }} />,
+      icon: <CheckCircle size={14} style={{ color: "var(--ui-success-text)" }} />,
       title: 'Login resumes',
       body: 'The lockout key is gone from Redis. The user can log in again immediately. The token cannot be replayed (one-time, stored in Redis).',
     },
   ]
 
   return (
-    <div className="rounded-xl p-5 space-y-3"
+    <Card className="rounded-xl p-5 space-y-3"
       style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
       <div className="flex items-center gap-2">
         <RefreshCw size={14} style={{ color: 'var(--clavex-accent)' }} />
@@ -274,7 +275,7 @@ function HowItWorks() {
       <div className="grid grid-cols-2 gap-3">
         {steps.map((s, i) => (
           <div key={i} className="rounded-lg p-3 space-y-1"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)' }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)' }}>
             <div className="flex items-center gap-1.5 font-medium text-xs" style={{ color: 'var(--clavex-ink)' }}>
               {s.icon}
               <span>{i + 1}. {s.title}</span>
@@ -283,7 +284,7 @@ function HowItWorks() {
           </div>
         ))}
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -300,7 +301,7 @@ export default function LockoutAdmin() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <div className="flex items-center justify-center w-10 h-10 rounded-lg"
-          style={{ background: 'rgba(93,202,165,0.12)' }}>
+          style={{ background: "var(--ui-surface-muted)" }}>
           <ShieldOff size={20} style={{ color: 'var(--clavex-accent)' }} />
         </div>
         <div>

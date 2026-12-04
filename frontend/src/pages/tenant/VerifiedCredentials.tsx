@@ -7,7 +7,7 @@ import {
   Zap, ChevronDown, ChevronUp, CheckCircle, Copy, Webhook, Eye, EyeOff, Sparkles, BarChart2,
 } from 'lucide-react'
 import { useNavigate } from 'react-router'
-import { PageHeader, Button } from '@/components/ui'
+import { PageHeader, Button , Input , Card , DialogSurface } from '@/components/ui'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -41,14 +41,14 @@ interface Offer {
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
 }
 
 const inp: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -71,10 +71,10 @@ const lbl: React.CSSProperties = {
 // ── Category meta ──────────────────────────────────────────────────────────────
 
 const categoryMeta = {
-  training:      { icon: GraduationCap, color: '#2563eb', bg: '#eff6ff', label: 'Training Certificate' },
-  qualification: { icon: Award,         color: '#7c3aed', bg: '#f5f3ff', label: 'Professional Qualification' },
-  badge:         { icon: Star,          color: '#d97706', bg: '#fffbeb', label: 'Competency Badge' },
-  identity:      { icon: CheckCircle,   color: '#16a34a', bg: '#f0fdf4', label: 'Identity' },
+  training:      { icon: GraduationCap, color: 'var(--ui-info-text)', bg: 'var(--ui-info-surface)', label: 'Training Certificate' },
+  qualification: { icon: Award,         color: 'var(--ui-accent-text)', bg: 'var(--ui-info-surface)', label: 'Professional Qualification' },
+  badge:         { icon: Star,          color: 'var(--ui-warning-text)', bg: 'var(--ui-warning-surface)', label: 'Competency Badge' },
+  identity:      { icon: CheckCircle,   color: 'var(--ui-success-text)', bg: 'var(--ui-success-surface)', label: 'Identity' },
 }
 
 function categoryIcon(cat: string) {
@@ -134,9 +134,8 @@ function IssueModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto py-8"
-      style={{ background: 'rgba(0,0,0,0.55)' }}>
-      <div className="rounded-xl w-full max-w-xl mx-4 my-auto" style={{ background: 'white', border: '0.5px solid var(--clavex-border)' }}>
+    <DialogSurface open title={<>Issue {config.display_name}</>} onClose={onClose} size="xl">
+      <div className="rounded-xl w-full max-w-xl mx-4 my-auto" style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)' }}>
         {/* Header */}
         <div className="px-6 py-4 border-b flex items-center gap-3" style={{ borderColor: 'var(--clavex-border)' }}>
           <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0"
@@ -147,7 +146,7 @@ function IssueModal({
             <h3 className="text-base font-semibold" style={{ color: 'var(--clavex-ink)' }}>
               Issue {config.display_name}
             </h3>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--ui-muted)' }}>
               {config.description}
             </p>
           </div>
@@ -157,11 +156,8 @@ function IssueModal({
           {/* Credential-specific fields */}
           {config.schema_fields.map((f) => (
             <div key={f.name}>
-              <label style={lbl}>
-                {f.label}
-                {f.mandatory && <span style={{ color: '#ef4444' }}> *</span>}
-              </label>
-              <input
+
+              <Input label={<>{f.label}{f.mandatory && <span style={{ color: "var(--ui-danger-text)" }}> *</span>}</>}
                 style={inp}
                 type={f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : f.type === 'url' ? 'url' : 'text'}
                 value={fields[f.name] ?? ''}
@@ -174,33 +170,33 @@ function IssueModal({
           <div className="border-t pt-4" style={{ borderColor: 'var(--clavex-border)' }}>
             <div className="space-y-3">
               <div>
-                <label style={lbl}>Linked user ID <span style={{ color: 'var(--clavex-neutral)', fontWeight: 400, textTransform: 'none' }}>(optional)</span></label>
-                <input style={inp} value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="UUID of the recipient" />
+
+                <Input label={<>Linked user ID <span style={{ color: 'var(--ui-muted)', fontWeight: 400, textTransform: 'none' }}>(optional)</span></>}  style={inp} value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="UUID of the recipient" />
               </div>
               <div>
-                <label style={lbl}>PIN (tx_code) <span style={{ color: 'var(--clavex-neutral)', fontWeight: 400, textTransform: 'none' }}>(optional extra security)</span></label>
-                <input style={inp} value={txCode} onChange={(e) => setTxCode(e.target.value)} placeholder="e.g. 1234 — share separately with recipient" />
+
+                <Input label={<>PIN (tx_code) <span style={{ color: 'var(--ui-muted)', fontWeight: 400, textTransform: 'none' }}>(optional extra security)</span></>}  style={inp} value={txCode} onChange={(e) => setTxCode(e.target.value)} placeholder="e.g. 1234 — share separately with recipient" />
               </div>
               <div>
-                <label style={lbl}>Expires in (minutes)</label>
-                <input style={{ ...inp, width: 80 }} type="number" min={1} max={10080} value={ttl} onChange={(e) => setTtl(e.target.value)} />
+
+                <Input label={<>Expires in (minutes)</>}  style={{ ...inp, width: 80 }} type="number" min={1} max={10080} value={ttl} onChange={(e) => setTtl(e.target.value)} />
               </div>
             </div>
           </div>
         </div>
 
         <div className="px-6 py-4 border-t flex justify-end gap-3" style={{ borderColor: 'var(--clavex-border)' }}>
-          <button onClick={onClose} className="px-4 py-2 text-sm rounded-lg"
-            style={{ color: 'var(--clavex-ink-subtle)' }}>Cancel</button>
-          <button onClick={submit} disabled={loading}
+          <Button variant="secondary" onClick={onClose} className="px-4 py-2 text-sm rounded-lg"
+            style={{ color: 'var(--clavex-ink-subtle)' }}>Cancel</Button>
+          <Button variant="primary" onClick={submit} disabled={loading}
             className="px-4 py-2 text-sm font-semibold rounded-lg flex items-center gap-2"
-            style={{ background: meta.color, color: 'white', opacity: loading ? 0.7 : 1 }}>
+            style={{ background: meta.color, color: "var(--ui-surface)", opacity: loading ? 0.7 : 1 }}>
             {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
             Issue credential
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -247,7 +243,7 @@ function CredentialTypeCard({
   }
 
   return (
-    <div style={card}>
+    <Card style={card}>
       {/* Card header */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -259,25 +255,25 @@ function CredentialTypeCard({
             <p className="text-sm font-semibold" style={{ color: 'var(--clavex-ink)' }}>
               {config.display_name}
             </p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--ui-muted)' }}>
               {meta.label} · {Math.round(config.ttl_seconds / (365 * 24 * 3600))} yr validity
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          <button
+          <Button variant="primary"
             onClick={() => setIssuing(true)}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg"
-            style={{ background: meta.color, color: 'white' }}>
+            style={{ background: meta.color, color: "var(--ui-surface)" }}>
             <Send className="w-3.5 h-3.5" />
             Issue
-          </button>
-          <button
+          </Button>
+          <Button aria-label="Expand or collapse section" variant="secondary"
             onClick={() => setExpanded((e) => !e)}
             className="p-1.5 rounded-lg hover:bg-gray-50"
-            style={{ color: 'var(--clavex-neutral)' }}>
+            style={{ color: 'var(--ui-muted)' }}>
             {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -291,43 +287,43 @@ function CredentialTypeCard({
             <div key={f.name} className="flex items-center justify-between text-xs">
               <span style={{ color: 'var(--clavex-ink)' }}>{f.label}</span>
               <div className="flex items-center gap-2">
-                <span className="rounded px-1.5 py-0.5" style={{ background: '#f1f5f9', color: '#64748b' }}>
+                <span className="rounded px-1.5 py-0.5" style={{ background: "var(--ui-info-surface)", color: "var(--ui-info-text)" }}>
                   {f.type}
                 </span>
                 {f.mandatory && (
-                  <span className="rounded px-1.5 py-0.5" style={{ background: '#fef2f2', color: '#ef4444' }}>
+                  <span className="rounded px-1.5 py-0.5" style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)" }}>
                     required
                   </span>
                 )}
               </div>
             </div>
           ))}
-          <p className="text-[11px] mt-2 break-all" style={{ color: 'var(--clavex-neutral)' }}>
+          <p className="text-[11px] mt-2 break-all" style={{ color: 'var(--ui-muted)' }}>
             VCT: <code>{config.vct}</code>
           </p>
 
           {/* Pre-issuance webhook config */}
           <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--clavex-border)' }}>
             <div className="flex items-center gap-2 mb-2">
-              <Webhook className="w-3.5 h-3.5" style={{ color: hookConfigured ? '#16a34a' : 'var(--clavex-neutral)' }} />
+              <Webhook className="w-3.5 h-3.5" style={{ color: hookConfigured ? "var(--ui-success-text)" : 'var(--ui-muted)' }} />
               <p className="text-xs font-semibold" style={{ color: 'var(--clavex-ink-muted)' }}>
                 Pre-issuance webhook
               </p>
               {hookConfigured && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium"
-                  style={{ background: '#f0fdf4', color: '#16a34a', border: '0.5px solid #bbf7d0' }}>
+                  style={{ background: "var(--ui-success-surface)", color: "var(--ui-success-text)", border: "0.5px solid var(--ui-success-surface)" }}>
                   Active
                 </span>
               )}
             </div>
-            <p className="text-[11px] mb-3" style={{ color: 'var(--clavex-neutral)' }}>
+            <p className="text-[11px] mb-3" style={{ color: 'var(--ui-muted)' }}>
               Clavex calls this endpoint before issuing the credential. The hook can approve/deny
               and enrich the payload on-demand (e.g. LMS completion, qualification lookup).
             </p>
             <div className="space-y-2">
               <div>
-                <label style={lbl}>Webhook URL</label>
-                <input
+
+                <Input label={<>Webhook URL</>}
                   style={inp}
                   type="url"
                   placeholder="https://lms.university.eu/clavex/verify"
@@ -336,42 +332,42 @@ function CredentialTypeCard({
                 />
               </div>
               <div>
-                <label style={lbl}>Signing secret <span style={{ color: 'var(--clavex-neutral)', fontWeight: 400, textTransform: 'none' }}>(HMAC-SHA256 — leave blank to keep existing)</span></label>
+                <label style={lbl}>Signing secret <span style={{ color: 'var(--ui-muted)', fontWeight: 400, textTransform: 'none' }}>(HMAC-SHA256 — leave blank to keep existing)</span></label>
                 <div className="flex gap-2">
                   <div className="relative flex-1">
-                    <input
+                    <Input
                       style={{ ...inp, paddingRight: 36 }}
                       type={showSecret ? 'text' : 'password'}
                       placeholder={config.pre_issuance_webhook_url ? '••••••••  (unchanged)' : 'Optional'}
                       value={hookSecret}
                       onChange={(e) => setHookSecret(e.target.value)}
                     />
-                    <button
+                    <Button aria-label="Show or hide credential" variant="secondary"
                       type="button"
                       onClick={() => setShowSecret((s) => !s)}
                       className="absolute right-2 top-1/2 -translate-y-1/2"
-                      style={{ color: 'var(--clavex-neutral)' }}>
+                      style={{ color: 'var(--ui-muted)' }}>
                       {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
               <div className="flex gap-2 pt-1">
-                <button
+                <Button variant="primary"
                   onClick={saveHook}
                   disabled={hookSaving}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg"
-                  style={{ background: 'var(--clavex-primary)', color: 'white', opacity: hookSaving ? 0.7 : 1 }}>
+                  style={{ background: 'var(--ui-action)', color: "var(--ui-surface)", opacity: hookSaving ? 0.7 : 1 }}>
                   {hookSaving ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Webhook className="w-3 h-3" />}
                   Save hook
-                </button>
+                </Button>
                 {(config.pre_issuance_webhook_url || hookURL.trim()) && (
-                  <button
+                  <Button variant="secondary"
                     onClick={() => { setHookURL(''); setHookSecret(''); saveHook() }}
                     className="px-3 py-1.5 text-xs rounded-lg"
-                    style={{ color: '#ef4444', border: '0.5px solid #fecaca' }}>
+                    style={{ color: "var(--ui-danger-text)", border: "0.5px solid var(--ui-danger-surface)" }}>
                     Clear hook
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -382,23 +378,23 @@ function CredentialTypeCard({
       {/* Offer result */}
       {result && (
         <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--clavex-border)' }}>
-          <p className="text-xs font-semibold mb-2 flex items-center gap-1.5" style={{ color: '#16a34a' }}>
+          <p className="text-xs font-semibold mb-2 flex items-center gap-1.5" style={{ color: "var(--ui-success-text)" }}>
             <CheckCircle className="w-3.5 h-3.5" /> Offer created — share the link with the recipient
           </p>
           <div className="flex items-center gap-2">
             <code className="flex-1 text-[11px] break-all rounded px-3 py-2 truncate"
-              style={{ background: '#f8fafc', color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border)' }}>
+              style={{ background: "var(--ui-info-surface)", color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border)' }}>
               {result.credential_offer_uri}
             </code>
-            <button onClick={copyURI} className="p-2 rounded-lg hover:bg-gray-50 flex-shrink-0"
+            <Button aria-label="Copy value" variant="secondary" onClick={copyURI} className="p-2 rounded-lg hover:bg-gray-50 flex-shrink-0"
               style={{ border: '0.5px solid var(--clavex-border)' }}>
-              <Copy className="w-4 h-4" style={{ color: 'var(--clavex-neutral)' }} />
-            </button>
+              <Copy className="w-4 h-4" style={{ color: 'var(--ui-muted)' }} />
+            </Button>
           </div>
-          <button onClick={() => { setResult(null); onOffersChange() }}
-            className="text-xs mt-2" style={{ color: 'var(--clavex-neutral)' }}>
+          <Button variant="secondary" onClick={() => { setResult(null); onOffersChange() }}
+            className="text-xs mt-2" style={{ color: 'var(--ui-muted)' }}>
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
@@ -410,7 +406,7 @@ function CredentialTypeCard({
           onClose={() => setIssuing(false)}
         />
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -474,7 +470,7 @@ export default function VerifiedCredentials() {
   if (loading)
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin w-6 h-6 rounded-full" style={{ border: '2px solid var(--clavex-200)', borderTopColor: 'var(--clavex-primary)' }} />
+        <div className="animate-spin w-6 h-6 rounded-full" style={{ border: '2px solid var(--clavex-200)', borderTopColor: 'var(--ui-action)' }} />
       </div>
     )
 
@@ -505,24 +501,24 @@ export default function VerifiedCredentials() {
 
       {/* Empty state */}
       {configs.length === 0 && (
-        <div style={{ ...card, textAlign: 'center', padding: '48px 24px' }}>
-          <Award className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--clavex-primary)', opacity: 0.4 }} />
+        <Card style={{ ...card, textAlign: 'center', padding: '48px 24px' }}>
+          <Award className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--ui-action)', opacity: 0.4 }} />
           <p className="text-sm font-medium" style={{ color: 'var(--clavex-ink)' }}>
             No Verified credential types configured
           </p>
-          <p className="text-xs mt-1 mb-4" style={{ color: 'var(--clavex-neutral)' }}>
+          <p className="text-xs mt-1 mb-4" style={{ color: 'var(--ui-muted)' }}>
             Click <strong>Enable Clavex Verified</strong> to seed the standard catalog:<br />
             Training Completion · Professional Qualification · Competency Badge
           </p>
-          <button
+          <Button variant="primary"
             onClick={seedCatalog}
             disabled={seeding}
             className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold"
-            style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+            style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
             <Zap className="w-4 h-4" />
             Enable Clavex Verified
-          </button>
-        </div>
+          </Button>
+        </Card>
       )}
 
       {/* Credential type cards */}
@@ -541,11 +537,11 @@ export default function VerifiedCredentials() {
 
       {/* How it works */}
       {configs.length > 0 && (
-        <div style={card}>
+        <Card style={card}>
           <p className="text-xs font-semibold mb-3" style={{ color: 'var(--clavex-ink-muted)' }}>
             HOW IT WORKS
           </p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 text-xs" style={{ color: 'var(--clavex-neutral)' }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 text-xs" style={{ color: 'var(--ui-muted)' }}>
             {[
               { icon: Send,        n: '1', label: 'Admin issues credential', desc: 'Fill in the claim fields and click Issue' },
               { icon: QrCode,      n: '2', label: 'Share the deep-link', desc: 'Send openid-credential-offer:// link via email/SMS/QR' },
@@ -566,7 +562,7 @@ export default function VerifiedCredentials() {
               )
             })}
           </div>
-        </div>
+        </Card>
       )}
     </div>
   )

@@ -1,3 +1,6 @@
+import { TabBar } from '@/components/ui/TabBar'
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Textarea, Input , Card , TableContainer } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -40,13 +43,13 @@ interface FGATemplate {
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
 }
 const inp: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -75,10 +78,10 @@ const btn = (variant: 'primary' | 'ghost' | 'danger' = 'primary'): React.CSSProp
   cursor: 'pointer',
   border: variant === 'ghost' ? '0.5px solid var(--clavex-border-subtle)' : 'none',
   background:
-    variant === 'primary' ? 'var(--clavex-primary)'
-    : variant === 'danger'  ? '#ef4444'
-    : 'white',
-  color: variant === 'ghost' ? 'var(--clavex-ink)' : 'white',
+    variant === 'primary' ? 'var(--ui-action)'
+    : variant === 'danger'  ? "var(--ui-danger-text)"
+    : "var(--ui-surface)",
+  color: variant === 'ghost' ? 'var(--clavex-ink)' : "var(--ui-surface)",
 })
 
 // ── Tab nav ───────────────────────────────────────────────────────────────────
@@ -122,25 +125,25 @@ function StoreTab({ orgId }: { orgId: string }) {
 
   if (notFound || !store) {
     return (
-      <div style={{ ...card, borderStyle: 'dashed', textAlign: 'center', padding: '48px 24px' }}>
+      <Card style={{ ...card, borderStyle: 'dashed', textAlign: 'center', padding: '48px 24px' }}>
         <Database size={36} style={{ color: 'var(--clavex-ink-muted)', margin: '0 auto 12px' }} />
         <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 6 }}>No FGA store provisioned</p>
         <p style={{ fontSize: 13, color: 'var(--clavex-ink-muted)', marginBottom: 20, maxWidth: 400, margin: '0 auto 20px' }}>
           Initialize an OpenFGA store for this organization to enable fine-grained authorization (Zanzibar ReBAC model).
         </p>
-        <button style={btn('primary')} onClick={() => init.mutate()} disabled={init.isPending}>
+        <Button variant="secondary" style={btn('primary')} onClick={() => init.mutate()} disabled={init.isPending}>
           {init.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
           Initialize FGA Store
-        </button>
-      </div>
+        </Button>
+      </Card>
     )
   }
 
   return (
     <div className="space-y-4">
-      <div style={{ ...card }}>
+      <Card style={{ ...card }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-          <CheckCircle size={18} style={{ color: 'var(--clavex-primary)' }} />
+          <CheckCircle size={18} style={{ color: 'var(--ui-action)' }} />
           <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--clavex-ink)' }}>Store Active</span>
         </div>
         <div className="grid grid-cols-2 gap-4">
@@ -156,15 +159,15 @@ function StoreTab({ orgId }: { orgId: string }) {
             </div>
           ))}
         </div>
-      </div>
+      </Card>
 
-      <div style={{ ...card, background: '#f0fdf4', borderColor: '#86efac' }}>
-        <p style={{ fontSize: 13, color: '#166534', lineHeight: 1.6 }}>
+      <Card style={{ ...card, background: "var(--ui-success-surface)", borderColor: "var(--ui-success-text)" }}>
+        <p style={{ fontSize: 13, color: "var(--ui-success-text)", lineHeight: 1.6 }}>
           <strong>Next steps:</strong> Upload an authorization model in the <em>Auth Model</em> tab,
           or import a pre-built template from the <em>Templates</em> tab.
           Then write relationship tuples to model user–object permissions.
         </p>
-      </div>
+      </Card>
     </div>
   )
 }
@@ -223,25 +226,25 @@ function ModelTab({ orgId }: { orgId: string }) {
 
   if (noStore) {
     return (
-      <div style={{ ...card, textAlign: 'center', padding: '40px 24px' }}>
-        <AlertCircle size={32} style={{ color: '#f59e0b', margin: '0 auto 10px' }} />
+      <Card style={{ ...card, textAlign: 'center', padding: '40px 24px' }}>
+        <AlertCircle size={32} style={{ color: "var(--ui-warning-text)", margin: '0 auto 10px' }} />
         <p style={{ color: 'var(--clavex-ink)', fontWeight: 600 }}>FGA store not provisioned</p>
         <p style={{ color: 'var(--clavex-ink-muted)', fontSize: 13, marginTop: 6 }}>Go to the Store tab to initialize it first.</p>
-      </div>
+      </Card>
     )
   }
 
   if (noModel && !editing) {
     return (
-      <div style={{ ...card, borderStyle: 'dashed', textAlign: 'center', padding: '40px 24px' }}>
+      <Card style={{ ...card, borderStyle: 'dashed', textAlign: 'center', padding: '40px 24px' }}>
         <p style={{ color: 'var(--clavex-ink)', fontWeight: 600, marginBottom: 6 }}>No authorization model yet</p>
         <p style={{ fontSize: 13, color: 'var(--clavex-ink-muted)', marginBottom: 20 }}>
           Import a template or paste a custom OpenFGA 1.1 schema JSON below.
         </p>
-        <button style={btn('primary')} onClick={startEdit}>
+        <Button variant="secondary" style={btn('primary')} onClick={startEdit}>
           <Upload size={14} /> Write Custom Model
-        </button>
-      </div>
+        </Button>
+      </Card>
     )
   }
 
@@ -250,20 +253,20 @@ function ModelTab({ orgId }: { orgId: string }) {
       {!editing && (
         <>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button style={btn('ghost')} onClick={startEdit}>
+            <Button variant="secondary" style={btn('ghost')} onClick={startEdit}>
               <Eye size={14} /> Edit Model
-            </button>
+            </Button>
           </div>
-          <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-            <div style={{ background: '#1e293b', borderRadius: 12 }}>
-              <div style={{ padding: '10px 16px', borderBottom: '0.5px solid rgba(255,255,255,0.06)', fontSize: 11, color: 'rgba(255,255,255,0.4)', fontFamily: 'monospace', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+          <Card style={{ ...card, padding: 0, overflow: 'hidden' }}>
+            <div style={{ background: "var(--ui-nav)", borderRadius: 12 }}>
+              <div style={{ padding: '10px 16px', borderBottom: "0.5px solid var(--ui-muted)", fontSize: 11, color: "var(--ui-muted)", fontFamily: 'monospace', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
                 authorization_model.json — OpenFGA 1.1
               </div>
-              <pre style={{ margin: 0, padding: '16px', fontSize: 12, color: '#e2e8f0', lineHeight: 1.6, overflowX: 'auto', maxHeight: 520 }}>
+              <pre style={{ margin: 0, padding: '16px', fontSize: 12, color: "var(--ui-info-surface)", lineHeight: 1.6, overflowX: 'auto', maxHeight: 520 }}>
                 {JSON.stringify(rawModel, null, 2)}
               </pre>
             </div>
-          </div>
+          </Card>
         </>
       )}
 
@@ -272,23 +275,23 @@ function ModelTab({ orgId }: { orgId: string }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 14 }}>Edit Authorization Model</span>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button style={btn('ghost')} onClick={() => setEditing(false)}>Cancel</button>
-              <button style={btn('primary')} onClick={handleSave} disabled={saveModel.isPending}>
+              <Button variant="secondary" style={btn('ghost')} onClick={() => setEditing(false)}>Cancel</Button>
+              <Button variant="primary" style={btn('primary')} onClick={handleSave} disabled={saveModel.isPending}>
                 {saveModel.isPending ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                 Save Model
-              </button>
+              </Button>
             </div>
           </div>
-          <div style={{ background: '#1e293b', borderRadius: 12, overflow: 'hidden' }}>
-            <div style={{ padding: '8px 14px', borderBottom: '0.5px solid rgba(255,255,255,0.06)', fontSize: 11, color: 'rgba(255,255,255,0.4)', fontFamily: 'monospace', letterSpacing: '0.08em' }}>
+          <div style={{ background: "var(--ui-nav)", borderRadius: 12, overflow: 'hidden' }}>
+            <div style={{ padding: '8px 14px', borderBottom: "0.5px solid var(--ui-muted)", fontSize: 11, color: "var(--ui-muted)", fontFamily: 'monospace', letterSpacing: '0.08em' }}>
               OpenFGA schema_version 1.1 JSON
             </div>
-            <textarea
+            <Textarea
               value={editJson}
               onChange={e => setEditJson(e.target.value)}
               style={{
                 width: '100%', minHeight: 480, padding: '14px 16px',
-                background: 'transparent', color: '#e2e8f0', fontSize: 12,
+                background: 'transparent', color: "var(--ui-info-surface)", fontSize: 12,
                 fontFamily: 'monospace', lineHeight: 1.6, border: 'none',
                 outline: 'none', resize: 'vertical', boxSizing: 'border-box',
               }}
@@ -336,7 +339,7 @@ function TemplatesTab({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-4">
       {preview && (
-        <div style={{ ...card, borderColor: 'var(--clavex-primary)' }} className="space-y-4">
+        <Card style={{ ...card, borderColor: 'var(--ui-action)' }} className="space-y-4">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
               <p style={{ fontWeight: 700, fontSize: 15, color: 'var(--clavex-ink)', marginBottom: 4 }}>{preview.name}</p>
@@ -344,28 +347,28 @@ function TemplatesTab({ orgId }: { orgId: string }) {
               {preview.use_cases?.length > 0 && (
                 <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {preview.use_cases.map(uc => (
-                    <span key={uc} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: '#f0fdf4', color: '#166534', border: '0.5px solid #86efac' }}>{uc}</span>
+                    <span key={uc} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: "var(--ui-success-surface)", color: "var(--ui-success-text)", border: "0.5px solid var(--ui-success-text)" }}>{uc}</span>
                   ))}
                 </div>
               )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button style={btn('ghost')} onClick={() => setPreview(null)}>Close</button>
-              <button style={btn('primary')} onClick={() => importTpl.mutate(preview.id)} disabled={importTpl.isPending}>
+              <Button variant="secondary" style={btn('ghost')} onClick={() => setPreview(null)}>Close</Button>
+              <Button variant="primary" style={btn('primary')} onClick={() => importTpl.mutate(preview.id)} disabled={importTpl.isPending}>
                 {importTpl.isPending ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                 Import as Active Model
-              </button>
+              </Button>
             </div>
           </div>
-          <div style={{ background: '#1e293b', borderRadius: 10, overflow: 'hidden' }}>
-            <div style={{ padding: '8px 14px', borderBottom: '0.5px solid rgba(255,255,255,0.06)', fontSize: 11, color: 'rgba(255,255,255,0.4)', fontFamily: 'monospace' }}>
+          <div style={{ background: "var(--ui-nav)", borderRadius: 10, overflow: 'hidden' }}>
+            <div style={{ padding: '8px 14px', borderBottom: "0.5px solid var(--ui-muted)", fontSize: 11, color: "var(--ui-muted)", fontFamily: 'monospace' }}>
               model preview
             </div>
-            <pre style={{ margin: 0, padding: '14px 16px', fontSize: 12, color: '#e2e8f0', lineHeight: 1.6, overflowX: 'auto', maxHeight: 360 }}>
+            <pre style={{ margin: 0, padding: '14px 16px', fontSize: 12, color: "var(--ui-info-surface)", lineHeight: 1.6, overflowX: 'auto', maxHeight: 360 }}>
               {JSON.stringify(preview.model, null, 2)}
             </pre>
           </div>
-        </div>
+        </Card>
       )}
 
       {!preview && (
@@ -374,10 +377,10 @@ function TemplatesTab({ orgId }: { orgId: string }) {
             <p style={{ color: 'var(--clavex-ink-muted)', fontSize: 13, gridColumn: 'span 2' }}>No templates available.</p>
           )}
           {templates.map(t => (
-            <div
+            <Card
               key={t.id}
               style={{ ...card, cursor: 'pointer', transition: 'border-color .15s' }}
-              onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--clavex-primary)')}
+              onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--ui-action)')}
               onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--clavex-border)')}
               onClick={() => setPreview(t)}
             >
@@ -387,9 +390,9 @@ function TemplatesTab({ orgId }: { orgId: string }) {
               </div>
               <p style={{ fontSize: 12, color: 'var(--clavex-ink-muted)', lineHeight: 1.5, marginBottom: 10 }}>{t.description}</p>
               {t.use_cases?.slice(0, 3).map(uc => (
-                <span key={uc} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: '#f8fafc', color: 'var(--clavex-ink-muted)', border: '0.5px solid var(--clavex-border-subtle)', marginRight: 4, display: 'inline-block', marginBottom: 4 }}>{uc}</span>
+                <span key={uc} style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: "var(--ui-info-surface)", color: 'var(--clavex-ink-muted)', border: '0.5px solid var(--clavex-border-subtle)', marginRight: 4, display: 'inline-block', marginBottom: 4 }}>{uc}</span>
               ))}
-            </div>
+            </Card>
           ))}
         </div>
       )}
@@ -447,8 +450,8 @@ function TuplesTab({ orgId }: { orgId: string }) {
     writeTuples.mutate({ writes: [newTuple] })
   }
 
-  const handleDelete = (t: TupleKey) => {
-    if (!confirm(`Delete tuple?\n${t.user} → ${t.relation} → ${t.object}`)) return
+  const handleDelete = async (t: TupleKey) => {
+    if (!(await confirmAction(`Delete tuple?\n${t.user} → ${t.relation} → ${t.object}`))) return
     writeTuples.mutate({ deletes: [t] })
   }
 
@@ -457,13 +460,13 @@ function TuplesTab({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-4">
       {/* Filter bar */}
-      <div style={{ ...card }}>
+      <Card style={{ ...card }}>
         <p style={{ fontWeight: 600, fontSize: 13, color: 'var(--clavex-ink)', marginBottom: 12 }}>Filter</p>
         <div className="grid grid-cols-3 gap-3">
           {(['user', 'relation', 'object'] as const).map(field => (
             <div key={field}>
-              <label style={lbl}>{field}</label>
-              <input
+
+              <Input label={<>{field}</>}
                 style={inp}
                 placeholder={field === 'user' ? 'user:01925f3a-…' : field === 'object' ? 'document:budget-Q1' : 'can_read'}
                 value={filter[field]}
@@ -474,27 +477,27 @@ function TuplesTab({ orgId }: { orgId: string }) {
           ))}
         </div>
         <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
-          <button style={btn('primary')} onClick={() => { setApplied(filter); setContToken(null) }}>
+          <Button variant="primary" style={btn('primary')} onClick={() => { setApplied(filter); setContToken(null) }}>
             <Play size={13} /> Apply Filter
-          </button>
-          <button style={btn('ghost')} onClick={() => { const e = { user: '', relation: '', object: '' }; setFilter(e); setApplied(e); setContToken(null) }}>
+          </Button>
+          <Button variant="secondary" style={btn('ghost')} onClick={() => { const e = { user: '', relation: '', object: '' }; setFilter(e); setApplied(e); setContToken(null) }}>
             Clear
-          </button>
-          <button style={{ ...btn('ghost'), marginLeft: 'auto' }} onClick={() => { void refetch() }}>
+          </Button>
+          <Button variant="secondary" style={{ ...btn('ghost'), marginLeft: 'auto' }} onClick={() => { void refetch() }}>
             <RefreshCw size={13} /> Refresh
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Add tuple */}
       {adding ? (
-        <div style={{ ...card, borderColor: 'var(--clavex-primary)' }} className="space-y-3">
+        <Card style={{ ...card, borderColor: 'var(--ui-action)' }} className="space-y-3">
           <p style={{ fontWeight: 600, fontSize: 13, color: 'var(--clavex-ink)' }}>Add Relationship Tuple</p>
           <div className="grid grid-cols-3 gap-3">
             {(['user', 'relation', 'object'] as const).map(field => (
               <div key={field}>
-                <label style={lbl}>{field}</label>
-                <input
+
+                <Input label={<>{field}</>}
                   style={inp}
                   placeholder={field === 'user' ? 'user:uuid' : field === 'object' ? 'document:name' : 'relation_name'}
                   value={newTuple[field]}
@@ -504,26 +507,26 @@ function TuplesTab({ orgId }: { orgId: string }) {
             ))}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button style={btn('ghost')} onClick={() => setAdding(false)}>Cancel</button>
-            <button style={btn('primary')} onClick={handleAdd} disabled={writeTuples.isPending}>
+            <Button variant="secondary" style={btn('ghost')} onClick={() => setAdding(false)}>Cancel</Button>
+            <Button variant="secondary" style={btn('primary')} onClick={handleAdd} disabled={writeTuples.isPending}>
               {writeTuples.isPending ? <Loader2 size={14} className="animate-spin" /> : <Plus size={13} />}
               Write Tuple
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button style={btn('primary')} onClick={() => setAdding(true)}>
+          <Button variant="primary" style={btn('primary')} onClick={() => setAdding(true)}>
             <Plus size={13} /> Add Tuple
-          </button>
+          </Button>
         </div>
       )}
 
       {/* Tuples table */}
-      <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+      <Card style={{ ...card, padding: 0, overflow: 'hidden' }}>
+        <TableContainer label="FGA table"><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
-            <tr style={{ background: 'var(--clavex-surface)' }}>
+            <tr style={{ background: 'var(--ui-surface)' }}>
               {['User', 'Relation', 'Object', ''].map(h => (
                 <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--clavex-ink-muted)', borderBottom: '0.5px solid var(--clavex-border)' }}>
                   {h}
@@ -541,35 +544,35 @@ function TuplesTab({ orgId }: { orgId: string }) {
             {tuples.map((t, i) => (
               <tr key={i} style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
                 <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontSize: 12, color: 'var(--clavex-ink)' }}>{t.user}</td>
-                <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontSize: 12, color: '#0369a1' }}>{t.relation}</td>
+                <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontSize: 12, color: "var(--ui-info-text)" }}>{t.relation}</td>
                 <td style={{ padding: '10px 16px', fontFamily: 'monospace', fontSize: 12, color: 'var(--clavex-ink)' }}>{t.object}</td>
                 <td style={{ padding: '10px 16px', textAlign: 'right' }}>
-                  <button
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: 4 }}
+                  <Button variant="unstyled"
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: "var(--ui-danger-text)", padding: 4 }}
                     onClick={() => handleDelete(t)}
                     title="Delete tuple"
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></TableContainer>
 
         {(data?.continuation_token || contToken) && (
           <div style={{ padding: '10px 16px', borderTop: '0.5px solid var(--clavex-border)', display: 'flex', gap: 8 }}>
             {contToken && (
-              <button style={btn('ghost')} onClick={() => setContToken(null)}>← First page</button>
+              <Button variant="secondary" style={btn('ghost')} onClick={() => setContToken(null)}>← First page</Button>
             )}
             {data?.continuation_token && (
-              <button style={{ ...btn('ghost'), marginLeft: 'auto' }} onClick={() => setContToken(data.continuation_token)}>
+              <Button variant="secondary" style={{ ...btn('ghost'), marginLeft: 'auto' }} onClick={() => setContToken(data.continuation_token)}>
                 Next page →
-              </button>
+              </Button>
             )}
           </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }
@@ -601,7 +604,7 @@ function CheckTab({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-4" style={{ maxWidth: 560 }}>
-      <div style={card} className="space-y-4">
+      <Card style={card} className="space-y-4">
         <p style={{ fontWeight: 600, fontSize: 14, color: 'var(--clavex-ink)', marginBottom: 4 }}>
           Relationship Check
         </p>
@@ -610,8 +613,8 @@ function CheckTab({ orgId }: { orgId: string }) {
         </p>
         {(['user', 'relation', 'object'] as const).map(field => (
           <div key={field}>
-            <label style={lbl}>{field}</label>
-            <input
+
+            <Input label={<>{field}</>}
               style={inp}
               placeholder={field === 'user' ? 'user:01925f3a-…' : field === 'object' ? 'document:budget-Q1' : 'can_read'}
               value={form[field]}
@@ -619,34 +622,34 @@ function CheckTab({ orgId }: { orgId: string }) {
             />
           </div>
         ))}
-        <button style={btn('primary')} onClick={check} disabled={checking}>
+        <Button variant="primary" style={btn('primary')} onClick={check} disabled={checking}>
           {checking ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
           Run Check
-        </button>
-      </div>
+        </Button>
+      </Card>
 
       {result !== null && (
-        <div style={{
+        <Card style={{
           ...card,
-          borderColor: result ? '#22c55e' : '#ef4444',
-          background: result ? '#f0fdf4' : '#fef2f2',
+          borderColor: result ? "var(--ui-success-text)" : "var(--ui-danger-text)",
+          background: result ? "var(--ui-success-surface)" : "var(--ui-danger-surface)",
           textAlign: 'center',
           padding: '28px 24px',
         }}>
           {result
-            ? <CheckCircle size={36} style={{ color: '#22c55e', margin: '0 auto 10px' }} />
-            : <XCircle    size={36} style={{ color: '#ef4444', margin: '0 auto 10px' }} />
+            ? <CheckCircle size={36} style={{ color: "var(--ui-success-text)", margin: '0 auto 10px' }} />
+            : <XCircle    size={36} style={{ color: "var(--ui-danger-text)", margin: '0 auto 10px' }} />
           }
-          <p style={{ fontWeight: 700, fontSize: 18, color: result ? '#166534' : '#991b1b' }}>
+          <p style={{ fontWeight: 700, fontSize: 18, color: result ? "var(--ui-success-text)" : "var(--ui-danger-text)" }}>
             {result ? 'ALLOWED' : 'DENIED'}
           </p>
-          <p style={{ fontSize: 13, color: result ? '#15803d' : '#b91c1c', marginTop: 6 }}>
+          <p style={{ fontSize: 13, color: result ? "var(--ui-success-text)" : "var(--ui-danger-text)", marginTop: 6 }}>
             {form.user} <strong>{result ? 'has' : 'does not have'}</strong> {form.relation} on {form.object}
           </p>
-        </div>
+        </Card>
       )}
 
-      <div style={{ ...card, background: '#f8fafc' }}>
+      <Card style={{ ...card, background: "var(--ui-info-surface)" }}>
         <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
           Format reference
         </p>
@@ -660,7 +663,7 @@ function CheckTab({ orgId }: { orgId: string }) {
             <span style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--clavex-ink-muted)', marginLeft: 8 }}>{example}</span>
           </div>
         ))}
-      </div>
+      </Card>
     </div>
   )
 }
@@ -678,7 +681,7 @@ export default function FGAPage() {
       {/* Header */}
       <div style={{ marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-          <GitBranch size={20} style={{ color: 'var(--clavex-primary)' }} />
+          <GitBranch size={20} style={{ color: 'var(--ui-action)' }} />
           <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--clavex-ink)', margin: 0 }}>
             Fine-Grained Authorization
           </h1>
@@ -690,27 +693,27 @@ export default function FGAPage() {
       </div>
 
       {/* Tab bar */}
-      <div style={{ display: 'flex', gap: 2, marginBottom: 24, borderBottom: '0.5px solid var(--clavex-border)', paddingBottom: 0 }}>
+      <TabBar style={{ display: 'flex', gap: 2, marginBottom: 24, borderBottom: '0.5px solid var(--clavex-border)', paddingBottom: 0 }}>
         {TABS.map(t => (
-          <button
+          <Button role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} variant="unstyled"
             key={t.id}
             onClick={() => setTab(t.id)}
             style={{
               padding: '8px 16px',
               fontSize: 13,
               fontWeight: tab === t.id ? 700 : 500,
-              color: tab === t.id ? 'var(--clavex-primary)' : 'var(--clavex-ink-muted)',
+              color: tab === t.id ? 'var(--ui-action)' : 'var(--clavex-ink-muted)',
               background: 'none',
               border: 'none',
-              borderBottom: tab === t.id ? '2px solid var(--clavex-primary)' : '2px solid transparent',
+              borderBottom: tab === t.id ? '2px solid var(--ui-action)' : '2px solid transparent',
               cursor: 'pointer',
               marginBottom: -1,
             }}
           >
             {t.label}
-          </button>
+          </Button>
         ))}
-      </div>
+      </TabBar>
 
       {/* Tab content */}
       {tab === 'store'     && <StoreTab     orgId={orgId} />}

@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -5,7 +6,7 @@ import api from '@/lib/api'
 import { isAxiosError } from 'axios'
 import toast from 'react-hot-toast'
 import { Plus, Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp } from 'lucide-react'
-import { Badge, Button, Card, Input, Modal, PageHeader, Select, Spinner } from '@/components/ui'
+import { Badge, Button, Card, Input, Modal, PageHeader, Select, Spinner , Textarea } from '@/components/ui'
 import { toArr } from '@/lib/api'
 
 const SINK_TYPES = [
@@ -130,27 +131,27 @@ function SinkCard({ sink, onToggle, onDelete, onRotate }: {
         <div className="flex items-center gap-2 flex-shrink-0 ml-4">
           {hasError && <Badge variant="red">Error</Badge>}
           <Badge variant={sink.is_active ? 'green' : 'gray'}>{sink.is_active ? 'Active' : 'Paused'}</Badge>
-          <button
+          <Button variant="secondary"
             onClick={() => onToggle(sink.id, !sink.is_active)}
-            style={{ color: sink.is_active ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }}
+            style={{ color: sink.is_active ? 'var(--ui-action)' : 'var(--ui-muted)' }}
             title={sink.is_active ? 'Pause' : cannotReactivate ? 'A valid Business or Enterprise license is required' : 'Activate'}
             disabled={cannotReactivate}
           >
             {sink.is_active ? <ToggleRight size={22} /> : <ToggleLeft size={22} />}
-          </button>
-          <button
+          </Button>
+          <Button aria-label="Expand or collapse section" variant="secondary"
             onClick={() => setExpanded((v) => !v)}
             style={{ color: 'var(--clavex-ink-subtle)' }}
             className="hover:text-[var(--clavex-ink)]"
           >
             {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-          </button>
-          <button
-            onClick={() => { if (confirm(`Delete sink "${sink.name}"?`)) onDelete(sink.id) }}
+          </Button>
+          <Button aria-label="Remove item" variant="danger"
+            onClick={async () => { if ((await confirmAction(`Delete sink "${sink.name}"?`))) onDelete(sink.id) }}
             className="text-red-400 hover:text-red-600"
           >
             <Trash2 size={15} />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -163,7 +164,7 @@ function SinkCard({ sink, onToggle, onDelete, onRotate }: {
             </div>
             <div>
               <p style={{ color: 'var(--clavex-ink-subtle)' }}>Failures</p>
-              <p className="font-semibold text-sm mt-0.5" style={{ color: sink.failure_count > 0 ? '#A32D2D' : undefined }}>
+              <p className="font-semibold text-sm mt-0.5" style={{ color: sink.failure_count > 0 ? "var(--ui-danger)" : undefined }}>
                 {sink.failure_count.toLocaleString()}
               </p>
             </div>
@@ -173,12 +174,12 @@ function SinkCard({ sink, onToggle, onDelete, onRotate }: {
             </div>
             <div>
               <p style={{ color: 'var(--clavex-ink-subtle)' }}>Last error</p>
-              <p className="mt-0.5" style={{ color: sink.last_error_at ? '#A32D2D' : undefined }}>{fmt(sink.last_error_at)}</p>
+              <p className="mt-0.5" style={{ color: sink.last_error_at ? "var(--ui-danger)" : undefined }}>{fmt(sink.last_error_at)}</p>
             </div>
           </div>
 
           {sink.last_error_msg && (
-            <pre className="text-xs rounded-lg px-3 py-2 overflow-x-auto" style={{ background: '#FCEBEB', color: '#A32D2D' }}>
+            <pre className="text-xs rounded-lg px-3 py-2 overflow-x-auto" style={{ background: "var(--ui-danger-surface)", color: "var(--ui-danger)" }}>
               {sink.last_error_msg}
             </pre>
           )}
@@ -207,7 +208,7 @@ function SinkCard({ sink, onToggle, onDelete, onRotate }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             <div>
               <p style={{ color: 'var(--clavex-ink-subtle)' }} className="mb-1">Config</p>
-              <pre className="text-[11px] rounded-lg px-3 py-2 overflow-x-auto" style={{ background: 'var(--clavex-surface)', color: 'var(--clavex-ink)' }}>
+              <pre className="text-[11px] rounded-lg px-3 py-2 overflow-x-auto" style={{ background: 'var(--ui-surface)', color: 'var(--clavex-ink)' }}>
                 {JSON.stringify(sink.config, null, 2)}
               </pre>
             </div>
@@ -389,23 +390,22 @@ export default function AuditSinksPage() {
           </Select>
 
           <div className="space-y-1.5">
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 6 }}>
-              Config (JSON)
-            </label>
-            <textarea
+
+            <Textarea label={<>Config (JSON)
+            </>}
               className="w-full rounded-lg px-3 py-2 font-mono text-xs resize-y outline-none"
               style={{
                 minHeight: 160,
-                border: configError ? '0.5px solid #E24B4A' : '0.5px solid var(--clavex-border)',
-                background: 'var(--clavex-dark, #0D1F2D)',
-                color: '#C4DFF0',
+                border: configError ? "0.5px solid var(--ui-danger)" : '0.5px solid var(--clavex-border)',
+                background: "var(--clavex-dark, var(--ui-nav))",
+                color: "var(--ui-nav-text)",
                 lineHeight: 1.6,
               }}
               value={form.config}
               onChange={(e) => { setForm((f) => ({ ...f, config: e.target.value })); setConfigError('') }}
               spellCheck={false}
             />
-            {configError && <p style={{ fontSize: 12, color: '#A32D2D' }}>{configError}</p>}
+            {configError && <p style={{ fontSize: 12, color: "var(--ui-danger)" }}>{configError}</p>}
           </div>
 
           <Input

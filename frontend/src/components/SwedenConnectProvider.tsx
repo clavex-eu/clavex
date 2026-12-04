@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { downloadFederationCertificate, type FederationCredential } from '@/components/FederationCredentials'
 import { useState } from 'react'
 import { isAxiosError } from 'axios'
@@ -62,7 +63,7 @@ interface Launch {
 const metadataFeed = 'https://md.sandbox.swedenconnect.se/metadata/mdx/role/idp.xml'
 const loa = 'http://id.elegnamnden.se/loa/1.0/'
 const sector = 'http://id.elegnamnden.se/st/1.0/'
-const input = 'w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm'
+const input = "w-full rounded-md border border-gray-200 bg-[var(--ui-surface)] px-3 py-2 text-sm"
 
 export default function SwedenConnectProvider({ orgId, section }: { orgId: string; section: 'configuration' | 'identities' | 'audit' | 'metadata' }) {
   const root = `/organizations/${orgId}/identity-providers/sweden-connect`
@@ -158,7 +159,7 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
           onRevoke={id => operation.mutate({ path: `/bindings/${id}/revoke` })}
           launch={launch && new URL(launch.start_url).origin === new URL(configuration.acs).origin && (
             <form method="post" action={launch.start_url} target="_blank" rel="noopener noreferrer" onSubmit={() => window.setTimeout(() => setLaunch(undefined), 0)}>
-              <input type="hidden" name="challenge" value={launch.challenge} />
+              <Input type="hidden" name="challenge" value={launch.challenge} />
               <Button type="submit">Authenticate upstream</Button>
             </form>
           )} />}
@@ -197,8 +198,8 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={() => operation.mutate({ path: '/import?dry_run=true' })}>Validate mounted import</Button>
           <Button disabled={busy || Boolean(provider.id)} onClick={() => operation.mutate({ path: '/import' })}>Import mounted provider</Button>
-          <Button disabled={busy || !provider.id} onClick={() => {
-            if (window.confirm('Activate SQL authority after the updated backend is running on every replica?')) {
+          <Button disabled={busy || !provider.id} onClick={async () => {
+            if ((await confirmAction('Activate SQL authority after the updated backend is running on every replica?'))) {
               operation.mutate({ path: '/activate', body: { expected_revision: provider.revision } })
             }
           }}>Activate SQL authority</Button>
@@ -211,33 +212,33 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
             <summary className="cursor-pointer text-sm font-medium">Provider settings</summary>
             <div className="my-3 grid gap-4 md:grid-cols-2">
               <label className="text-sm">Enabled
-                <input type="checkbox" className="ml-2" checked={enabled} onChange={(event) => update({}, event.target.checked)} />
+                <Input type="checkbox" className="ml-2" checked={enabled} onChange={(event) => update({}, event.target.checked)} />
               </label>
               <label className="text-sm">Trusted issuer
-                <input className={input} value={configuration.issuer} onChange={(event) => update({ issuer: event.target.value })} />
+                <Input className={input} value={configuration.issuer} onChange={(event) => update({ issuer: event.target.value })} />
               </label>
               <label className="text-sm">Metadata source
-                <select className={input} value={configuration.metadata_source} onChange={(event) => update({ metadata_source: event.target.value })}>
+                <Select className={input} value={configuration.metadata_source} onChange={(event) => update({ metadata_source: event.target.value })}>
                   <option value="sweden-connect:mounted-feed">Mounted signed feed</option>
                   <option value={metadataFeed}>DIGG Sandbox signed feed</option>
-                </select>
+                </Select>
               </label>
               <label className="text-sm">Trusted anchor
-                <select className={input} value={configuration.trust_pin} onChange={(event) => update({ trust_pin: event.target.value })}>
+                <Select className={input} value={configuration.trust_pin} onChange={(event) => update({ trust_pin: event.target.value })}>
                   {provider.trust_pins?.map((pin) => <option key={pin}>{pin}</option>)}
-                </select>
+                </Select>
               </label>
               <label className="text-sm">Authentication context
-                <select className={input} value={configuration.authn_context} onChange={(event) => update({ authn_context: event.target.value })}>
+                <Select className={input} value={configuration.authn_context} onChange={(event) => update({ authn_context: event.target.value })}>
                   <option value={loa + 'loa2'}>LoA2</option><option value={loa + 'loa3'}>LoA3</option>
-                </select>
+                </Select>
               </label>
               <label className="text-sm">Identity resolution
-                <select className={input} value={configuration.identity_policy ?? 'binding-only'}
+                <Select className={input} value={configuration.identity_policy ?? 'binding-only'}
                   onChange={(event) => update({ identity_policy: event.target.value === 'jit' ? 'jit' : 'binding-only' })}>
                   <option value="binding-only">Existing bindings only</option>
                   <option value="jit">Provision new users on first sign-in</option>
-                </select>
+                </Select>
                 {configuration.identity_policy === 'jit' && <span className="mt-1 block text-gray-600">
                   A verified persistent identity can create a tenant account with no assigned roles.
                 </span>}
@@ -245,32 +246,32 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
               <FederationSelfServiceControl enabled={!!configuration.self_service_linking}
                 onChange={self_service_linking => update({ self_service_linking })} />
               <label className="text-sm">Sector
-                <select className={input} value={configuration.sector} onChange={(event) => update({ sector: event.target.value })}>
+                <Select className={input} value={configuration.sector} onChange={(event) => update({ sector: event.target.value })}>
                   <option value={sector + 'private-sector-sp'}>Private</option><option value={sector + 'public-sector-sp'}>Public</option>
-                </select>
+                </Select>
               </label>
               <label className="text-sm">Signing key
-                <select className={input} disabled={managed} value={configuration.signing_ref} onChange={(event) => {
+                <Select className={input} disabled={managed} value={configuration.signing_ref} onChange={(event) => {
                   const ref = event.target.value
                   update({ signing_ref: ref, signing_sha256: provider.custody?.[ref]?.sha256 })
                 }}>
                   {managed && <option value={configuration.signing_ref}>{configuration.signing_ref}</option>}
                   {provisioned('signing').map(([ref]) => <option key={ref}>{ref}</option>)}
-                </select>
+                </Select>
               </label>
               <label className="text-sm">Encryption key
-                <select className={input} disabled={managed} value={configuration.encryption_ref} onChange={(event) => {
+                <Select className={input} disabled={managed} value={configuration.encryption_ref} onChange={(event) => {
                   const ref = event.target.value
                   update({ encryption_ref: ref, encryption_sha256: provider.custody?.[ref]?.sha256 })
                 }}>
                   {managed && <option value={configuration.encryption_ref}>{configuration.encryption_ref}</option>}
                   {provisioned('encryption').map(([ref]) => <option key={ref}>{ref}</option>)}
-                </select>
+                </Select>
               </label>
               <p className="text-sm">Attribute profile · Pseudonymous, no requested attributes</p>
               {Object.entries(configuration.ui).map(([key, value]) => (
                 <label key={key} className="text-sm">{key.replace(/([a-z])([A-Z])/g, '$1 $2')}
-                  <input className={input} value={value} type={typeof value === 'number' ? 'number' : 'text'}
+                  <Input className={input} value={value} type={typeof value === 'number' ? 'number' : 'text'}
                     onChange={(event) => update({ ui: { ...configuration.ui, [key]: typeof value === 'number' ? Number(event.target.value) : event.target.value } })} />
                 </label>
               ))}
@@ -279,8 +280,8 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
               <Button disabled={busy} onClick={() => save(true)}>Validate</Button>
               <Button disabled={busy || !draft} onClick={() => save(false)}>Apply revision</Button>
               <Button disabled={busy} onClick={() => operation.mutate({ path: '/refresh', body: { expected_revision: provider.revision } })}>Refresh metadata</Button>
-              {!provider.enabled && <Button disabled={busy} onClick={() => {
-                if (window.confirm('Permanently retire this provider and keep its binding history?')) {
+              {!provider.enabled && <Button disabled={busy} onClick={async () => {
+                if ((await confirmAction('Permanently retire this provider and keep its binding history?'))) {
                   operation.mutate({ path: '/config', put: true, body: { expected_revision: provider.revision, enabled: false, tombstoned: true, configuration: provider.configuration } })
                 }
               }}>Retire provider</Button>}
@@ -290,8 +291,8 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
           <section className="mt-5 space-y-3 border-t border-gray-200 pt-4">
             <h3 className="font-medium">Federation credential references</h3>
             <p className="text-xs text-gray-600">Provider ID {provider.id}</p>
-            {!managed && <Button variant="secondary" disabled={busy} onClick={() => {
-              if (window.confirm('Import the mounted credentials and preserve both registered certificates?')) {
+            {!managed && <Button variant="secondary" disabled={busy} onClick={async () => {
+              if ((await confirmAction('Import the mounted credentials and preserve both registered certificates?'))) {
                 operation.mutate({ path: '/credentials/import-mounted', body: { expected_revision: provider.revision } })
               }
             }}>Import existing mounted credentials</Button>}
@@ -316,13 +317,13 @@ export default function SwedenConnectProvider({ orgId, section }: { orgId: strin
               {staged && selected.purpose === 'saml-decryption' && <Button variant="secondary" onClick={() => void encryptionPreview()}>Download candidate metadata</Button>}
             </div>}
             {staged && selected && <div className="space-y-2">
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed}
+              <label htmlFor="field-swedenconnectprovider-1" className="flex items-center gap-2 text-sm"><Input type="checkbox" checked={confirmed}
                 onChange={event => setConfirmed(event.target.checked)} /> The federation has accepted the replacement certificate</label>
-              <Input label="Retain previous credential for hours (0–168)" type="number" min={0} max={168} step={1} value={overlapHours}
+              <Input id="field-swedenconnectprovider-1" label="Retain previous credential for hours (0–168)" type="number" min={0} max={168} step={1} value={overlapHours}
                 onChange={event => setOverlapHours(Number(event.target.value))} />
               <Button disabled={busy || !confirmed || !Number.isInteger(overlapHours) || overlapHours < 0 || overlapHours > 168}
-                onClick={() => {
-                  if (window.confirm('Activate the accepted replacement credential?')) {
+                onClick={async () => {
+                  if ((await confirmAction('Activate the accepted replacement credential?'))) {
                     operation.mutate({ path: '/credentials/activate', body: {
                       expected_revision: provider.revision, credential_id: selected.id, purpose: selected.purpose,
                       federation_accepted: true, overlap_seconds: overlapHours * 3600,

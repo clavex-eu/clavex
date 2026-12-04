@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input , DialogSurface } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Pencil, Share2, X } from 'lucide-react'
@@ -69,13 +71,13 @@ export default function ScimPushPage({ orgId }: Props) {
             Sync users outbound to external directories (AD, Google Workspace, Slack) via SCIM 2.0.
           </p>
         </div>
-        <button
+        <Button variant="primary"
           onClick={() => setShowCreate(true)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-white"
-          style={{ background: 'var(--clavex-primary)' }}
+          style={{ background: 'var(--ui-action)' }}
         >
           <Plus className="h-4 w-4" /> Add target
-        </button>
+        </Button>
       </div>
 
       {/* Info banner */}
@@ -110,18 +112,18 @@ export default function ScimPushPage({ orgId }: Props) {
                 {cfg.is_active ? 'Active' : 'Inactive'}
               </span>
               <div className="flex gap-2">
-                <button
+                <Button variant="secondary"
                   onClick={() => { setEditItem(cfg); setEditForm({ name: cfg.name, endpoint_url: cfg.endpoint_url, bearer_token: '', events: cfg.enabled_events, is_active: cfg.is_active }) }}
                   className="text-gray-400 hover:text-gray-700"
                 >
                   <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => { if (confirm('Delete this SCIM push target?')) remove.mutate(cfg.id) }}
+                </Button>
+                <Button aria-label="Remove item" variant="danger"
+                  onClick={async () => { if ((await confirmAction('Delete this SCIM push target?'))) remove.mutate(cfg.id) }}
                   className="text-gray-400 hover:text-red-500"
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -130,26 +132,26 @@ export default function ScimPushPage({ orgId }: Props) {
 
       {/* Create modal */}
       {showCreate && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+        <DialogSurface open title={<>Add SCIM push target</>} onClose={() => setShowCreate(false)} size="lg">
           <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold">Add SCIM push target</h2>
-              <button onClick={() => setShowCreate(false)} className="text-gray-400 hover:text-gray-700"><X className="h-4 w-4" /></button>
+              <Button aria-label="Remove item" variant="primary" onClick={() => setShowCreate(false)} className="text-gray-400 hover:text-gray-700"><X className="h-4 w-4" /></Button>
             </div>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Name</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Active Directory" value={form.name}
+
+                <Input label={<>Name</>}  className="w-full border rounded-lg px-3 py-2 text-sm" placeholder="Active Directory" value={form.name}
                   onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">SCIM endpoint URL</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" placeholder="https://dir.example.com/scim/v2" value={form.endpoint_url}
+
+                <Input label={<>SCIM endpoint URL</>}  className="w-full border rounded-lg px-3 py-2 text-sm font-mono" placeholder="https://dir.example.com/scim/v2" value={form.endpoint_url}
                   onChange={e => setForm(f => ({ ...f, endpoint_url: e.target.value }))} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Bearer token</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" type="password" value={form.bearer_token}
+
+                <Input label={<>Bearer token</>}  className="w-full border rounded-lg px-3 py-2 text-sm font-mono" type="password" value={form.bearer_token}
                   onChange={e => setForm(f => ({ ...f, bearer_token: e.target.value }))} />
               </div>
               <div>
@@ -157,7 +159,7 @@ export default function ScimPushPage({ orgId }: Props) {
                 <div className="space-y-1.5">
                   {ALL_EVENTS.map(ev => (
                     <label key={ev} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input type="checkbox" checked={form.events.includes(ev)}
+                      <Input type="checkbox" checked={form.events.includes(ev)}
                         onChange={() => setForm(f => ({ ...f, events: toggleEv(f.events, ev) }))} />
                       <span className="font-mono">{ev}</span>
                     </label>
@@ -166,42 +168,42 @@ export default function ScimPushPage({ orgId }: Props) {
               </div>
             </div>
             <div className="flex gap-3 justify-end mt-5">
-              <button onClick={() => setShowCreate(false)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Cancel</button>
-              <button
+              <Button variant="primary" onClick={() => setShowCreate(false)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Cancel</Button>
+              <Button variant="primary"
                 disabled={!form.name || !form.endpoint_url || !form.bearer_token || form.events.length === 0 || create.isPending}
                 onClick={() => create.mutate({ name: form.name, endpoint_url: form.endpoint_url, bearer_token: form.bearer_token, enabled_events: form.events })}
                 className="px-4 py-1.5 rounded-lg text-sm text-white disabled:opacity-50"
-                style={{ background: 'var(--clavex-primary)' }}
+                style={{ background: 'var(--ui-action)' }}
               >
                 {create.isPending ? 'Creating…' : 'Create'}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
+        </DialogSurface>
       )}
 
       {/* Edit modal */}
       {editItem && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+        <DialogSurface open title={<>Edit SCIM push target</>} onClose={() => setEditItem(null)} size="lg">
           <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-xl">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold">Edit SCIM push target</h2>
-              <button onClick={() => setEditItem(null)} className="text-gray-400 hover:text-gray-700"><X className="h-4 w-4" /></button>
+              <Button aria-label="Remove item" variant="secondary" onClick={() => setEditItem(null)} className="text-gray-400 hover:text-gray-700"><X className="h-4 w-4" /></Button>
             </div>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Name</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm" value={editForm.name}
+
+                <Input label={<>Name</>}  className="w-full border rounded-lg px-3 py-2 text-sm" value={editForm.name}
                   onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">SCIM endpoint URL</label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" value={editForm.endpoint_url}
+
+                <Input label={<>SCIM endpoint URL</>}  className="w-full border rounded-lg px-3 py-2 text-sm font-mono" value={editForm.endpoint_url}
                   onChange={e => setEditForm(f => ({ ...f, endpoint_url: e.target.value }))} />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Bearer token <span className="text-gray-400">(leave blank to keep)</span></label>
-                <input className="w-full border rounded-lg px-3 py-2 text-sm font-mono" type="password" value={editForm.bearer_token}
+
+                <Input label={<>Bearer token <span className="text-gray-400">(leave blank to keep)</span></>}  className="w-full border rounded-lg px-3 py-2 text-sm font-mono" type="password" value={editForm.bearer_token}
                   onChange={e => setEditForm(f => ({ ...f, bearer_token: e.target.value }))} />
               </div>
               <div>
@@ -209,7 +211,7 @@ export default function ScimPushPage({ orgId }: Props) {
                 <div className="space-y-1.5">
                   {ALL_EVENTS.map(ev => (
                     <label key={ev} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input type="checkbox" checked={editForm.events.includes(ev)}
+                      <Input type="checkbox" checked={editForm.events.includes(ev)}
                         onChange={() => setEditForm(f => ({ ...f, events: toggleEv(f.events, ev) }))} />
                       <span className="font-mono">{ev}</span>
                     </label>
@@ -217,14 +219,14 @@ export default function ScimPushPage({ orgId }: Props) {
                 </div>
               </div>
               <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <input type="checkbox" checked={editForm.is_active}
+                <Input type="checkbox" checked={editForm.is_active}
                   onChange={e => setEditForm(f => ({ ...f, is_active: e.target.checked }))} />
                 Active
               </label>
             </div>
             <div className="flex gap-3 justify-end mt-5">
-              <button onClick={() => setEditItem(null)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Cancel</button>
-              <button
+              <Button variant="secondary" onClick={() => setEditItem(null)} className="px-4 py-1.5 rounded-lg text-sm border text-gray-600">Cancel</Button>
+              <Button variant="primary"
                 disabled={!editForm.name || !editForm.endpoint_url || editForm.events.length === 0 || update.isPending}
                 onClick={() => update.mutate({ id: editItem.id, body: {
                   name: editForm.name, endpoint_url: editForm.endpoint_url,
@@ -232,13 +234,13 @@ export default function ScimPushPage({ orgId }: Props) {
                   enabled_events: editForm.events, is_active: editForm.is_active
                 }})}
                 className="px-4 py-1.5 rounded-lg text-sm text-white disabled:opacity-50"
-                style={{ background: 'var(--clavex-primary)' }}
+                style={{ background: 'var(--ui-action)' }}
               >
                 {update.isPending ? 'Saving…' : 'Save'}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
+        </DialogSurface>
       )}
     </div>
   )

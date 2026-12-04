@@ -16,8 +16,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     if (this.state.error) {
       return (
         <div style={{ padding: 32, fontFamily: 'monospace' }}>
-          <h2 style={{ color: '#dc2626' }}>Something went wrong</h2>
-          <pre style={{ marginTop: 8, fontSize: 12, color: '#555' }}>{String(this.state.error)}</pre>
+          <h2 style={{ color: "var(--ui-danger-text)" }}>Something went wrong</h2>
+          <pre style={{ marginTop: 8, fontSize: 12, color: "var(--ui-muted)" }}>{String(this.state.error)}</pre>
         </div>
       )
     }
@@ -69,6 +69,7 @@ import ShieldDashboardPage from '@/pages/tenant/ShieldDashboard'
 import VerifiedCredentialsPage from '@/pages/tenant/VerifiedCredentials'
 import CredentialSchemaGeneratorPage from '@/pages/tenant/CredentialSchemaGenerator'
 import CredentialAnalyticsPage from '@/pages/tenant/CredentialAnalytics'
+import CustomDomainsPage from '@/pages/tenant/CustomDomains'
 import PolicySimulatePage from '@/pages/tenant/PolicySimulate'
 import PolicyBatchSimulatePage from '@/pages/tenant/PolicyBatchSimulate'
 import TenantGrantsPage from '@/pages/tenant/Grants'
@@ -100,6 +101,7 @@ import WsFedRPsPage from '@/pages/tenant/WsFedRPs'
 import AppFamiliesPage from '@/pages/tenant/AppFamilies'
 import QTSPAssessmentPage from '@/pages/tenant/QTSPAssessment'
 import PAMPage from '@/pages/tenant/PAM'
+import DeviceCAPage from '@/pages/tenant/DeviceCA'
 import FGAPage from '@/pages/tenant/FGA'
 import AdminDelegationPage from '@/pages/tenant/AdminDelegation'
 import EntityReviewPage from '@/pages/tenant/EntityReview'
@@ -222,6 +224,7 @@ export default function App() {
           <Route path="marketplace" element={<MarketplaceListingsPage />} />
           <Route path="credential-schema-generator" element={<CredentialSchemaGeneratorPage />} />
           <Route path="credential-analytics" element={<CredentialAnalyticsPage />} />
+          <Route path="custom-domains" element={<CustomDomainsPage />} />
           <Route path="policy-simulate" element={<PolicySimulatePage />} />
           <Route path="policy-batch-simulate" element={<PolicyBatchSimulatePage />} />
           <Route path="grants" element={<TenantGrantsPage />} />
@@ -254,6 +257,7 @@ export default function App() {
           <Route path="app-families" element={<AppFamiliesPage />} />
           <Route path="qtsp-assessment" element={<QTSPAssessmentPage />} />
           <Route path="pam" element={<PAMPage />} />
+          <Route path="device-ca" element={<DeviceCAPage />} />
           <Route path="fga" element={<FGAPage />} />
           <Route path="admin-delegation" element={<AdminDelegationPage />} />
           <Route path="entity-review" element={<EntityReviewPage />} />

@@ -1,3 +1,6 @@
+import { TabBar } from '@/components/ui/TabBar'
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Input, Button, Select , Card } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -36,8 +39,8 @@ interface ActionExecution {
 const EVENT_GROUPS = [
   {
     label: 'Async',
-    color: '#0369a1',
-    bg: '#f0f9ff',
+    color: 'var(--ui-info-text)',
+    bg: 'var(--ui-info-surface)',
     events: [
       { value: 'user.created',  hint: 'Fire after a new user is created — use for external provisioning' },
       { value: 'user.updated',  hint: 'Fire after a user is updated — sync attributes to external systems' },
@@ -46,8 +49,8 @@ const EVENT_GROUPS = [
   },
   {
     label: 'Sync',
-    color: '#6d28d9',
-    bg: '#f5f3ff',
+    color: 'var(--ui-accent-text)',
+    bg: 'var(--ui-info-surface)',
     events: [
       { value: 'user.pre_login', hint: 'Called before login — can deny access or inject extra claims' },
       { value: 'user.pre_token', hint: 'Called before token issuance — can inject or override claims' },
@@ -55,8 +58,8 @@ const EVENT_GROUPS = [
   },
   {
     label: 'Mutation',
-    color: '#b45309',
-    bg: '#fef3c7',
+    color: 'var(--ui-warning-text)',
+    bg: 'var(--ui-warning-surface)',
     events: [
       { value: 'user.pre_create',          hint: 'Called before user creation — can modify or deny the request' },
       { value: 'user.pre_update',          hint: 'Called before user update — can modify or deny the request' },
@@ -100,13 +103,13 @@ const emptyExec   = (): ExecFormData   => ({ name: '', target_id: '', event_type
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const S: Record<string, React.CSSProperties> = {
-  card:    { background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' },
-  input:   { width: '100%', padding: '8px 12px', borderRadius: 8, border: '0.5px solid var(--clavex-border)', fontSize: 13, background: 'white', color: 'var(--clavex-text)', boxSizing: 'border-box', outline: 'none' },
+  card:    { background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' },
+  input:   { width: '100%', padding: '8px 12px', borderRadius: 8, border: '0.5px solid var(--clavex-border)', fontSize: 13, background: "var(--ui-surface)", color: 'var(--clavex-text)', boxSizing: 'border-box', outline: 'none' },
   label:   { fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 },
-  hint:    { fontSize: 11, color: 'var(--clavex-neutral)', margin: '3px 0 0' },
-  btnPrimary: { display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500, background: 'var(--clavex-primary)', color: 'white', border: 'none', cursor: 'pointer' },
-  btnGhost:   { padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer', color: 'var(--clavex-text)' },
-  iconBtn:    { background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-neutral)', padding: 4, borderRadius: 6, display: 'flex', alignItems: 'center' },
+  hint:    { fontSize: 11, color: 'var(--ui-muted)', margin: '3px 0 0' },
+  btnPrimary: { display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500, background: 'var(--ui-action)', color: "var(--ui-surface)", border: 'none', cursor: 'pointer' },
+  btnGhost:   { padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer', color: 'var(--clavex-text)' },
+  iconBtn:    { background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ui-muted)', padding: 4, borderRadius: 6, display: 'flex', alignItems: 'center' },
   divider:    { borderTop: '0.5px solid var(--clavex-border)', marginTop: 16, paddingTop: 16 },
 }
 
@@ -123,9 +126,9 @@ function TargetForm({ initial, onSave, onCancel, pending, isEdit }: {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div>
-          <label style={S.label}>Name *</label>
-          <input
-            style={{ ...S.input, ...(isEdit ? { background: '#f8fafc', color: '#94a3b8' } : {}) }}
+
+          <Input label={<>Name *</>}
+            style={{ ...S.input, ...(isEdit ? { background: "var(--ui-info-surface)", color: "var(--ui-info-text)" } : {}) }}
             value={f.name} readOnly={isEdit}
             onChange={e => setF(p => ({ ...p, name: e.target.value }))}
             placeholder="my-hr-system"
@@ -133,39 +136,39 @@ function TargetForm({ initial, onSave, onCancel, pending, isEdit }: {
           {isEdit && <p style={S.hint}>Name is immutable — it serves as the upsert key.</p>}
         </div>
         <div>
-          <label style={S.label}>Timeout (ms)</label>
-          <input style={S.input} type="number" min={100} max={30000} value={f.timeout_ms}
+
+          <Input label={<>Timeout (ms)</>}  style={S.input} type="number" min={100} max={30000} value={f.timeout_ms}
             onChange={e => setF(p => ({ ...p, timeout_ms: Number(e.target.value) || 3000 }))} />
           <p style={S.hint}>Max wait for a response. Default: 3000 ms.</p>
         </div>
         <div style={{ gridColumn: 'span 2' }}>
-          <label style={S.label}>Endpoint URL *</label>
-          <input style={S.input} value={f.url}
+
+          <Input label={<>Endpoint URL *</>}  style={S.input} value={f.url}
             onChange={e => setF(p => ({ ...p, url: e.target.value }))}
             placeholder="https://api.example.com/clavex-hook" />
         </div>
         <div style={{ gridColumn: 'span 2' }}>
           <label style={S.label}>
             Signing secret{' '}
-            <span style={{ fontWeight: 400, color: 'var(--clavex-neutral)' }}>
+            <span style={{ fontWeight: 400, color: 'var(--ui-muted)' }}>
               (optional — sent as <code>X-Clavex-Signature</code> HMAC-SHA256 header)
             </span>
           </label>
           <div style={{ position: 'relative' }}>
-            <input
+            <Input
               style={{ ...S.input, paddingRight: 38 }}
               type={showSecret ? 'text' : 'password'}
               value={f.signing_secret}
               onChange={e => setF(p => ({ ...p, signing_secret: e.target.value }))}
               placeholder={isEdit ? 'Leave blank to clear the existing secret' : 'my-webhook-secret'}
             />
-            <button type="button" onClick={() => setShowSecret(s => !s)}
+            <Button aria-label="Show or hide credential" variant="secondary" type="button" onClick={() => setShowSecret(s => !s)}
               style={{ ...S.iconBtn, position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)' }}>
               {showSecret ? <EyeOff size={14} /> : <Eye size={14} />}
-            </button>
+            </Button>
           </div>
           {isEdit && (
-            <p style={{ ...S.hint, color: '#92400e', background: '#fef9c3', padding: '4px 8px', borderRadius: 6, marginTop: 6 }}>
+            <p style={{ ...S.hint, color: "var(--ui-warning-text)", background: "var(--ui-warning-surface)", padding: '4px 8px', borderRadius: 6, marginTop: 6 }}>
               Existing secret is not shown. Enter a new value to replace it, or leave blank to clear it.
             </p>
           )}
@@ -173,15 +176,15 @@ function TargetForm({ initial, onSave, onCancel, pending, isEdit }: {
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-          <input type="checkbox" checked={f.is_active} onChange={e => setF(p => ({ ...p, is_active: e.target.checked }))} />
+          <Input type="checkbox" checked={f.is_active} onChange={e => setF(p => ({ ...p, is_active: e.target.checked }))} />
           Active
         </label>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button style={S.btnGhost} onClick={onCancel}>Cancel</button>
-          <button style={{ ...S.btnPrimary, opacity: (!f.name || !f.url || pending) ? 0.6 : 1 }}
+          <Button variant="secondary" style={S.btnGhost} onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" style={{ ...S.btnPrimary, opacity: (!f.name || !f.url || pending) ? 0.6 : 1 }}
             onClick={() => onSave(f)} disabled={!f.name || !f.url || pending}>
             {pending ? 'Saving…' : isEdit ? 'Save changes' : 'Create target'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -204,23 +207,23 @@ function ExecutionForm({ initial, targets, onSave, onCancel, pending, isEdit }: 
       {/* Name + target */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div>
-          <label style={S.label}>Name *</label>
-          <input style={S.input} value={f.name}
+
+          <Input label={<>Name *</>}  style={S.input} value={f.name}
             onChange={e => setF(p => ({ ...p, name: e.target.value }))}
             placeholder="HR approval check" />
         </div>
         <div>
           <label style={S.label}>Target *</label>
           {targets.length === 0 ? (
-            <div style={{ fontSize: 12, color: '#dc2626', padding: '8px 12px', background: '#fef2f2', borderRadius: 8 }}>
+            <div style={{ fontSize: 12, color: "var(--ui-danger-text)", padding: '8px 12px', background: "var(--ui-danger-surface)", borderRadius: 8 }}>
               No targets yet — create a target first.
             </div>
           ) : (
-            <select style={{ ...S.input, appearance: 'none' as const }} value={f.target_id}
+            <Select style={{ ...S.input, appearance: 'none' as const }} value={f.target_id}
               onChange={e => setF(p => ({ ...p, target_id: e.target.value }))}>
               <option value="">Select target…</option>
               {targets.filter(t => t.is_active).map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
+            </Select>
           )}
         </div>
       </div>
@@ -241,14 +244,14 @@ function ExecutionForm({ initial, targets, onSave, onCancel, pending, isEdit }: 
                     <label key={ev.value} style={{
                       display: 'flex', alignItems: 'flex-start', gap: 10, padding: '8px 12px', borderRadius: 8, cursor: 'pointer',
                       border: `0.5px solid ${sel ? g.color : 'var(--clavex-border)'}`,
-                      background: sel ? g.bg : 'white',
+                      background: sel ? g.bg : "var(--ui-surface)",
                     }}>
-                      <input type="radio" name="event_type" value={ev.value} checked={sel}
+                      <Input type="radio" name="event_type" value={ev.value} checked={sel}
                         onChange={() => handleEventChange(ev.value)}
                         style={{ marginTop: 2, flexShrink: 0, accentColor: g.color }} />
                       <div>
                         <code style={{ fontSize: 12, fontWeight: 600, color: sel ? g.color : 'var(--clavex-text)' }}>{ev.value}</code>
-                        <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', margin: '2px 0 0' }}>{ev.hint}</p>
+                        <p style={{ fontSize: 11, color: 'var(--ui-muted)', margin: '2px 0 0' }}>{ev.hint}</p>
                       </div>
                     </label>
                   )
@@ -269,23 +272,23 @@ function ExecutionForm({ initial, targets, onSave, onCancel, pending, isEdit }: 
           ].map(m => {
             const active = f.mode === m.value && !m.disabled
             return (
-              <button key={m.value} type="button" disabled={m.disabled}
+              <Button variant="secondary" key={m.value} type="button" disabled={m.disabled}
                 onClick={() => !m.disabled && setF(p => ({ ...p, mode: m.value }))}
                 style={{
                   flex: 1, padding: '10px 14px', borderRadius: 8, fontSize: 13, textAlign: 'left',
                   cursor: m.disabled ? 'not-allowed' : 'pointer',
-                  border: `0.5px solid ${active ? 'var(--clavex-primary)' : 'var(--clavex-border)'}`,
-                  background: active ? '#eff6ff' : m.disabled ? '#f8fafc' : 'white',
+                  border: `0.5px solid ${active ? 'var(--ui-action)' : 'var(--clavex-border)'}`,
+                  background: active ? "var(--ui-info-surface)" : m.disabled ? "var(--ui-info-surface)" : "var(--ui-surface)",
                   opacity: m.disabled ? 0.5 : 1, color: 'var(--clavex-text)',
                 }}>
                 <div style={{ fontWeight: 600 }}>{m.label}</div>
-                <div style={{ fontSize: 11, color: 'var(--clavex-neutral)', marginTop: 3 }}>{m.hint}</div>
-              </button>
+                <div style={{ fontSize: 11, color: 'var(--ui-muted)', marginTop: 3 }}>{m.hint}</div>
+              </Button>
             )
           })}
         </div>
         {f.mode === 'mutation' && !asyncEvent && (
-          <p style={{ fontSize: 11, color: '#92400e', margin: '8px 0 0', background: '#fef3c7', padding: '6px 10px', borderRadius: 6 }}>
+          <p style={{ fontSize: 11, color: "var(--ui-warning-text)", margin: '8px 0 0', background: "var(--ui-warning-surface)", padding: '6px 10px', borderRadius: 6 }}>
             Your endpoint must respond with{' '}
             <code>{'{ "action": "continue" | "deny" | "mutate", ... }'}</code>
           </p>
@@ -295,15 +298,15 @@ function ExecutionForm({ initial, targets, onSave, onCancel, pending, isEdit }: 
       {/* Footer */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 8, borderTop: '0.5px solid var(--clavex-border)' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-          <input type="checkbox" checked={f.is_active} onChange={e => setF(p => ({ ...p, is_active: e.target.checked }))} />
+          <Input type="checkbox" checked={f.is_active} onChange={e => setF(p => ({ ...p, is_active: e.target.checked }))} />
           Active
         </label>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button style={S.btnGhost} onClick={onCancel}>Cancel</button>
-          <button style={{ ...S.btnPrimary, opacity: (!f.name || !f.target_id || pending) ? 0.6 : 1 }}
+          <Button variant="secondary" style={S.btnGhost} onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" style={{ ...S.btnPrimary, opacity: (!f.name || !f.target_id || pending) ? 0.6 : 1 }}
             onClick={() => onSave(f)} disabled={!f.name || !f.target_id || pending}>
             {pending ? 'Saving…' : isEdit ? 'Save changes' : 'Create execution'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -398,88 +401,88 @@ export default function ActionsV2Page() {
 
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
-        <Zap size={22} color="var(--clavex-primary)" />
+        <Zap size={22} color="var(--ui-action)" />
         <div>
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Actions V2</h1>
-          <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
+          <p style={{ fontSize: 13, margin: 0, color: 'var(--ui-muted)' }}>
             HTTP hooks on auth and user events — async provisioning, sync enrichment, mutation control
           </p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div style={{ display: 'flex', marginBottom: 20, borderBottom: '0.5px solid var(--clavex-border)' }}>
+      <TabBar style={{ display: 'flex', marginBottom: 20, borderBottom: '0.5px solid var(--clavex-border)' }}>
         {([
           { id: 'targets',    label: `Targets (${targets.length})` },
           { id: 'executions', label: `Executions (${executions.length})` },
         ] as const).map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)} style={{
+          <Button role="tab" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} variant="unstyled" key={t.id} onClick={() => setTab(t.id)} style={{
             padding: '8px 20px', fontSize: 13, fontWeight: tab === t.id ? 600 : 400,
             border: 'none', background: 'none', cursor: 'pointer',
-            color: tab === t.id ? 'var(--clavex-primary)' : 'var(--clavex-neutral)',
-            borderBottom: tab === t.id ? '2px solid var(--clavex-primary)' : '2px solid transparent',
+            color: tab === t.id ? 'var(--ui-action)' : 'var(--ui-muted)',
+            borderBottom: tab === t.id ? '2px solid var(--ui-action)' : '2px solid transparent',
             marginBottom: -1,
           }}>
             {t.label}
-          </button>
+          </Button>
         ))}
-      </div>
+      </TabBar>
 
       {/* ════ Targets ════════════════════════════════════════════════════════ */}
       {tab === 'targets' && (
         <>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
-            <button style={{ ...S.btnPrimary, opacity: targetFormId === 'new' ? 0.5 : 1 }}
+            <Button variant="primary" style={{ ...S.btnPrimary, opacity: targetFormId === 'new' ? 0.5 : 1 }}
               onClick={() => setTargetFormId('new')} disabled={targetFormId === 'new'}>
               <Plus size={14} /> New target
-            </button>
+            </Button>
           </div>
 
           {targetFormId === 'new' && (
-            <div style={{ ...S.card, marginBottom: 12 }}>
+            <Card style={{ ...S.card, marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
                 <h2 style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>New target</h2>
-                <button style={S.iconBtn} onClick={() => setTargetFormId(null)}><X size={14} /></button>
+                <Button aria-label="Remove item" variant="secondary" style={S.iconBtn} onClick={() => setTargetFormId(null)}><X size={14} /></Button>
               </div>
               <TargetForm initial={emptyTarget()} onSave={f => upsertTarget.mutate(f)}
                 onCancel={() => setTargetFormId(null)} pending={upsertTarget.isPending} isEdit={false} />
-            </div>
+            </Card>
           )}
 
           {tLoading ? (
-            <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+            <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
           ) : targets.length === 0 && targetFormId !== 'new' ? (
-            <div style={{ ...S.card, textAlign: 'center', padding: '48px 32px', color: 'var(--clavex-neutral)' }}>
+            <Card style={{ ...S.card, textAlign: 'center', padding: '48px 32px', color: 'var(--ui-muted)' }}>
               <Globe size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
               <p style={{ fontSize: 14, margin: '0 0 6px', fontWeight: 500 }}>No targets configured</p>
               <p style={{ fontSize: 12, margin: 0, maxWidth: 320, marginInline: 'auto' }}>
                 A target is an HTTPS endpoint that receives action payloads. Create one before adding executions.
               </p>
-            </div>
+            </Card>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {targets.map(t => (
-                <div key={t.id} style={S.card}>
+                <Card key={t.id} style={S.card}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <Globe size={16} color="var(--clavex-primary)" style={{ flexShrink: 0 }} />
+                    <Globe size={16} color="var(--ui-action)" style={{ flexShrink: 0 }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600, fontSize: 14 }}>{t.name}</div>
-                      <code style={{ fontSize: 11, color: 'var(--clavex-neutral)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <code style={{ fontSize: 11, color: 'var(--ui-muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {t.url}
                       </code>
                     </div>
-                    <span style={{ fontSize: 11, color: 'var(--clavex-neutral)', flexShrink: 0 }}>{t.timeout_ms} ms</span>
+                    <span style={{ fontSize: 11, color: 'var(--ui-muted)', flexShrink: 0 }}>{t.timeout_ms} ms</span>
                     <Badge bg={t.is_active ? '#dcfce7' : '#f1f5f9'} color={t.is_active ? '#15803d' : '#64748b'}>
                       {t.is_active ? 'active' : 'disabled'}
                     </Badge>
-                    <button style={{ ...S.iconBtn, color: targetFormId === t.id ? 'var(--clavex-primary)' : undefined }}
+                    <Button variant="secondary" style={{ ...S.iconBtn, color: targetFormId === t.id ? 'var(--ui-action)' : undefined }}
                       onClick={() => setTargetFormId(targetFormId === t.id ? null : t.id)} title="Edit target">
                       <Pencil size={13} />
-                    </button>
-                    <button style={{ ...S.iconBtn, color: '#ef4444' }}
-                      onClick={() => { if (confirm(`Delete target "${t.name}"?`)) deleteTarget.mutate(t.id) }} title="Delete target">
+                    </Button>
+                    <Button variant="danger" style={{ ...S.iconBtn, color: "var(--ui-danger-text)" }}
+                      onClick={async () => { if ((await confirmAction(`Delete target "${t.name}"?`))) deleteTarget.mutate(t.id) }} title="Delete target">
                       <Trash2 size={13} />
-                    </button>
+                    </Button>
                   </div>
                   {targetFormId === t.id && (
                     <div style={S.divider}>
@@ -489,7 +492,7 @@ export default function ActionsV2Page() {
                         pending={upsertTarget.isPending} isEdit />
                     </div>
                   )}
-                </div>
+                </Card>
               ))}
             </div>
           )}
@@ -500,34 +503,34 @@ export default function ActionsV2Page() {
       {tab === 'executions' && (
         <>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
-            <button style={{ ...S.btnPrimary, opacity: execFormId === 'new' ? 0.5 : 1 }}
+            <Button variant="primary" style={{ ...S.btnPrimary, opacity: execFormId === 'new' ? 0.5 : 1 }}
               onClick={() => setExecFormId('new')} disabled={execFormId === 'new'}>
               <Plus size={14} /> New execution
-            </button>
+            </Button>
           </div>
 
           {execFormId === 'new' && (
-            <div style={{ ...S.card, marginBottom: 12 }}>
+            <Card style={{ ...S.card, marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
                 <h2 style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>New execution</h2>
-                <button style={S.iconBtn} onClick={() => setExecFormId(null)}><X size={14} /></button>
+                <Button aria-label="Remove item" variant="secondary" style={S.iconBtn} onClick={() => setExecFormId(null)}><X size={14} /></Button>
               </div>
               <ExecutionForm initial={emptyExec()} targets={targets}
                 onSave={f => createExec.mutate(f)} onCancel={() => setExecFormId(null)}
                 pending={createExec.isPending} isEdit={false} />
-            </div>
+            </Card>
           )}
 
           {eLoading ? (
-            <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+            <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
           ) : executions.length === 0 && execFormId !== 'new' ? (
-            <div style={{ ...S.card, textAlign: 'center', padding: '48px 32px', color: 'var(--clavex-neutral)' }}>
+            <Card style={{ ...S.card, textAlign: 'center', padding: '48px 32px', color: 'var(--ui-muted)' }}>
               <Zap size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
               <p style={{ fontSize: 14, margin: '0 0 6px', fontWeight: 500 }}>No executions configured</p>
               <p style={{ fontSize: 12, margin: 0, maxWidth: 340, marginInline: 'auto' }}>
                 An execution binds an event trigger to a target. Create a target first, then add executions here.
               </p>
-            </div>
+            </Card>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {executions.map(ex => {
@@ -535,12 +538,12 @@ export default function ActionsV2Page() {
                 const isExpanded = expandedExec === ex.id
                 const isEditing  = execFormId === ex.id
                 return (
-                  <div key={ex.id} style={S.card}>
+                  <Card key={ex.id} style={S.card}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <Zap size={16} color="var(--clavex-primary)" style={{ flexShrink: 0 }} />
+                      <Zap size={16} color="var(--ui-action)" style={{ flexShrink: 0 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 600, fontSize: 14 }}>{ex.name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--clavex-neutral)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                        <div style={{ fontSize: 12, color: 'var(--ui-muted)', display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
                           <code style={{ color: g.color, fontSize: 11 }}>{ex.event_type}</code>
                           <ArrowRight size={10} style={{ opacity: 0.4, flexShrink: 0 }} />
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ex.target_name}</span>
@@ -553,23 +556,23 @@ export default function ActionsV2Page() {
                       <Badge bg={ex.is_active ? '#dcfce7' : '#f1f5f9'} color={ex.is_active ? '#15803d' : '#64748b'}>
                         {ex.is_active ? 'active' : 'off'}
                       </Badge>
-                      <button style={{ ...S.iconBtn, color: isEditing ? 'var(--clavex-primary)' : undefined }}
+                      <Button variant="secondary" style={{ ...S.iconBtn, color: isEditing ? 'var(--ui-action)' : undefined }}
                         onClick={() => { setExecFormId(isEditing ? null : ex.id); if (!isEditing) setExpandedExec(null) }}
                         title="Edit execution">
                         <Pencil size={13} />
-                      </button>
-                      <button style={{ ...S.iconBtn, color: '#ef4444' }}
-                        onClick={() => { if (confirm(`Delete "${ex.name}"?`)) deleteExec.mutate(ex.id) }} title="Delete execution">
+                      </Button>
+                      <Button variant="danger" style={{ ...S.iconBtn, color: "var(--ui-danger-text)" }}
+                        onClick={async () => { if ((await confirmAction(`Delete "${ex.name}"?`))) deleteExec.mutate(ex.id) }} title="Delete execution">
                         <Trash2 size={13} />
-                      </button>
-                      <button style={S.iconBtn}
+                      </Button>
+                      <Button aria-label="Expand or collapse section" variant="secondary" style={S.iconBtn}
                         onClick={() => { setExpandedExec(isExpanded ? null : ex.id); if (!isExpanded) setExecFormId(null) }}>
                         {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                      </button>
+                      </Button>
                     </div>
 
                     {isExpanded && !isEditing && (
-                      <div style={{ ...S.divider, fontSize: 12, color: 'var(--clavex-neutral)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <div style={{ ...S.divider, fontSize: 12, color: 'var(--ui-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div><strong>Target:</strong> {ex.target_name}{ex.target_url && <> — <code style={{ fontSize: 11 }}>{ex.target_url}</code></>}</div>
                         <div><strong>Event:</strong> <code style={{ color: g.color }}>{ex.event_type}</code></div>
                         <div><strong>Mode:</strong> {ex.mode}</div>
@@ -585,7 +588,7 @@ export default function ActionsV2Page() {
                           onCancel={() => setExecFormId(null)} pending={updateExec.isPending} isEdit />
                       </div>
                     )}
-                  </div>
+                  </Card>
                 )
               })}
             </div>

@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { EnterpriseSAMLProvider, enterpriseSAMLRoot, type EnterpriseSAMLItem } from '@/components/EnterpriseSAMLProvider'
 import NationalIdentity from '@/components/NationalIdentity'
 import { useState } from 'react'
@@ -7,7 +8,7 @@ import toast from 'react-hot-toast'
 import { Link, useParams } from 'react-router'
 import { type DirectoryProvider as IDP, isNationalBroker, schemes, useNationalInventory, brokerEnvironment } from '@/lib/federationProviders'
 import api from '@/lib/api'
-import { Button, Card, PageHeader, Spinner, Modal, ManagedBadge } from '@/components/ui'
+import { Button, Card, PageHeader, Spinner, Modal, ResourceIdentity , Input, Textarea , TableContainer } from '@/components/ui'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -240,14 +241,14 @@ function IDPFormModal({
     opts?: { type?: string; placeholder?: string; required?: boolean },
   ) => (
     <div>
-      <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
-      <input
+
+      <Input label={<>{label}</>}
         type={opts?.type ?? 'text'}
         required={opts?.required}
         placeholder={opts?.placeholder}
         value={String(form[field])}
         onChange={(e) => set(field, e.target.value as IDPForm[typeof field])}
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
       />
     </div>
   )
@@ -290,15 +291,13 @@ function IDPFormModal({
               {textField('Key ID', 'apple_key_id', { required: true, placeholder: 'XXXXXXXXXX' })}
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">
-                {editing ? 'Private key (.p8 content — leave blank to keep)' : 'Private key (.p8 content)'}
-              </label>
-              <textarea
+
+              <Textarea label={<>{editing ? 'Private key (.p8 content — leave blank to keep)' : 'Private key (.p8 content)'}</>}
                 rows={5}
                 placeholder={'-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----'}
                 value={form.apple_private_key}
                 onChange={(e) => set('apple_private_key', e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
               />
             </div>
           </div>
@@ -317,11 +316,11 @@ function IDPFormModal({
         </div>
 
         <label className="flex items-center gap-3 cursor-pointer select-none">
-          <input
+          <Input
             type="checkbox"
             checked={form.is_active}
             onChange={(e) => set('is_active', e.target.checked)}
-            className="h-4 w-4 rounded border-gray-300 text-[var(--clavex-primary)]"
+            className="h-4 w-4 rounded border-gray-300 text-[var(--ui-action)]"
           />
           <span className="text-sm text-gray-700">Active (show on login page)</span>
         </label>
@@ -335,30 +334,29 @@ function IDPFormModal({
                 Automatically create user accounts on first login via this provider.
               </p>
             </div>
-            <button
+            <Button variant="secondary"
               type="button"
               onClick={() => set('allow_jit', !form.allow_jit)}
               className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors
-                ${form.allow_jit ? 'bg-[var(--clavex-primary)]' : 'bg-gray-300'}`}
+                ${form.allow_jit ? 'bg-[var(--ui-action)]' : 'bg-gray-300'}`}
             >
               <span
                 className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow ring-0 transition-transform
                   ${form.allow_jit ? 'translate-x-4' : 'translate-x-0'}`}
               />
-            </button>
+            </Button>
           </div>
 
           {/* Role claim mappings */}
           <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Roles / groups claim name
-            </label>
-            <input
+
+            <Input label={<>Roles / groups claim name
+            </>}
               type="text"
               placeholder="e.g. groups, roles"
               value={form.roles_claim}
               onChange={(e) => set('roles_claim', e.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
             />
             <p className="mt-1 text-xs text-gray-400">
               Claim in the userinfo response that contains group/role values.
@@ -369,13 +367,13 @@ function IDPFormModal({
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-xs font-medium text-gray-600">Claim → role mappings</label>
-                <button
+                <Button variant="primary"
                   type="button"
                   onClick={() => set('role_claim_mappings', { ...form.role_claim_mappings, '': '' })}
-                  className="text-xs text-[var(--clavex-primary)] hover:underline"
+                  className="text-xs text-[var(--ui-action)] hover:underline"
                 >
                   + Add mapping
-                </button>
+                </Button>
               </div>
               {Object.entries(form.role_claim_mappings).length === 0 ? (
                 <p className="text-xs text-gray-400 italic">No mappings — add one above.</p>
@@ -383,7 +381,7 @@ function IDPFormModal({
                 <div className="space-y-2">
                   {Object.entries(form.role_claim_mappings).map(([claimVal, localRole], idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                      <input
+                      <Input
                         type="text"
                         placeholder="Claim value (e.g. admins)"
                         value={claimVal}
@@ -392,10 +390,10 @@ function IDPFormModal({
                           entries[idx][0] = e.target.value
                           set('role_claim_mappings', Object.fromEntries(entries))
                         }}
-                        className="flex-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+                        className="flex-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
                       />
                       <span className="text-gray-400 text-xs">→</span>
-                      <input
+                      <Input
                         type="text"
                         placeholder="Local role name"
                         value={localRole}
@@ -404,9 +402,9 @@ function IDPFormModal({
                           entries[idx][1] = e.target.value
                           set('role_claim_mappings', Object.fromEntries(entries))
                         }}
-                        className="flex-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--clavex-primary)]"
+                        className="flex-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--ui-action)]"
                       />
-                      <button
+                      <Button aria-label="Remove item" variant="secondary"
                         type="button"
                         onClick={() => {
                           const entries = Object.entries(form.role_claim_mappings)
@@ -416,7 +414,7 @@ function IDPFormModal({
                         className="p-1 rounded hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
                       >
                         <X className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </div>
@@ -462,7 +460,7 @@ export function ProviderDirectory({ orgId, providers, manageLifecycle = false }:
   return (
     <>
       {providers.length > 0 && <Card className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <TableContainer label="Identity Providers Page table"><table className="w-full text-left text-sm">
           <thead className="bg-gray-50 text-gray-600">
             <tr>
               {['Provider', 'Protocol', 'Ownership / environment', 'Status', ''].map(title => <th key={title} className="px-4 py-3">{title}</th>)}
@@ -473,9 +471,7 @@ export function ProviderDirectory({ orgId, providers, manageLifecycle = false }:
               const category = categories.find(group => group.types.includes(idp.provider_type))?.title
               return <tr key={idp.id}>
                 <td className="px-4 py-3">
-                  <div className="flex items-center gap-2 font-medium"><ProviderIcon type={idp.provider_type} />{idp.name}
-                    <ManagedBadge managedBy={idp.managed_by} managedRef={idp.managed_ref} />
-                  </div>
+                  <div className="flex items-start gap-2"><ProviderIcon type={idp.provider_type} /><ResourceIdentity name={idp.name} managedBy={idp.managed_by} managedRef={idp.managed_ref}/></div>
                   <span className="text-xs text-gray-600">{category ?? (isNationalBroker(idp) ? 'National identity' : 'Federated login')}{idp.allow_jit && ' · JIT provisioning'}</span>
                 </td>
                 <td className="px-4 py-3">{idp.provider_type === 'github' ? 'OAuth 2.0' : ['oidc', 'google', 'microsoft', 'gitlab', 'apple', 'linkedin', 'cie', 'bundid'].includes(idp.provider_type) ? 'OIDC' : 'OAuth / OIDC'}</td>
@@ -484,20 +480,20 @@ export function ProviderDirectory({ orgId, providers, manageLifecycle = false }:
                 <td className="px-4 py-3">
                   <div className="flex justify-end gap-3">
                     {manageLifecycle && idp.lifecycle_supported &&
-                      <button className="font-medium text-emerald-800 underline" type="button" onClick={() => {
+                      <Button variant="secondary" className="font-medium text-emerald-800 underline" type="button" onClick={() => {
                         setSection('configuration')
                         setLifecycle(idp)
-                      }}>Identity lifecycle</button>}
-                    <button type="button" onClick={() => setEditing(idp)} aria-label={`Edit ${idp.name}`}><Pencil className="h-4 w-4" /></button>
-                    <button type="button" onClick={() => {
-                      if (confirm(`Remove "${idp.name}"?`)) remove.mutate(idp.id)
-                    }} aria-label={`Delete ${idp.name}`}><Trash2 className="h-4 w-4" /></button>
+                      }}>Identity lifecycle</Button>}
+                    <Button variant="secondary" type="button" onClick={() => setEditing(idp)} aria-label={`Edit ${idp.name}`}><Pencil className="h-4 w-4" /></Button>
+                    <Button variant="danger" type="button" onClick={async () => {
+                      if ((await confirmAction(`Remove "${idp.name}"?`))) remove.mutate(idp.id)
+                    }} aria-label={`Delete ${idp.name}`}><Trash2 className="h-4 w-4" /></Button>
                   </div>
                 </td>
               </tr>
             })}
           </tbody>
-        </table>
+        </table></TableContainer>
       </Card>}
       {lifecycle && <Modal open size="xl" title={lifecycle.name + ' identity lifecycle'} onClose={() => setLifecycle(null)}>
         <div className="mb-4 flex gap-2" aria-label="Identity lifecycle sections">
@@ -534,8 +530,8 @@ export default function IdentityProvidersPage({ orgId }: Props) {
       <ProviderDirectory orgId={orgId} providers={generic} manageLifecycle />
       {samlDirectory.isError && <p role="alert">Enterprise SAML configuration could not be loaded.</p>}
       {samlDirectory.data && samlDirectory.data.length > 0 && <Card className="divide-y divide-gray-100">
-        {samlDirectory.data.map(item => <button key={item.id} className="flex w-full items-center justify-between gap-2 p-4 text-left text-sm hover:bg-gray-50"
-          onClick={() => setSaml(item.id)}><strong>{item.name}</strong><span>Enterprise · SAML 2.0 · {item.enabled ? 'Enabled' : 'Disabled'}</span></button>)}
+        {samlDirectory.data.map(item => <Button variant="secondary" key={item.id} className="flex w-full items-center justify-between gap-2 p-4 text-left text-sm hover:bg-gray-50"
+          onClick={() => setSaml(item.id)}><strong>{item.name}</strong><span>Enterprise · SAML 2.0 · {item.enabled ? 'Enabled' : 'Disabled'}</span></Button>)}
       </Card>}
       {saml && <Modal open size="xl" title="Enterprise SAML 2.0" onClose={() => setSaml(undefined)}>
         <EnterpriseSAMLProvider orgId={orgId} providerId={saml === 'new' ? undefined : saml} onSaved={setSaml} />

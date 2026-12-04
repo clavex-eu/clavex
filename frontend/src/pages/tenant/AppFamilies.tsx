@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Button, Input, Modal , Card } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -20,20 +22,20 @@ interface AppFamilyMember {
 }
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)',
+  background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)',
   borderRadius: 12, padding: '20px 24px',
 }
 
 const inputStyle: React.CSSProperties = {
   width: '100%', padding: '8px 12px', borderRadius: 8,
   border: '0.5px solid var(--clavex-border)', fontSize: 13,
-  background: 'white', color: 'var(--clavex-text)', boxSizing: 'border-box',
+  background: "var(--ui-surface)", color: 'var(--clavex-text)', boxSizing: 'border-box',
 }
 
 const btnPrimary: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6,
   padding: '8px 16px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-  background: 'var(--clavex-primary)', color: 'white', border: 'none', cursor: 'pointer',
+  background: 'var(--ui-action)', color: "var(--ui-surface)", border: 'none', cursor: 'pointer',
 }
 
 export default function AppFamiliesPage() {
@@ -86,112 +88,112 @@ export default function AppFamiliesPage() {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Layers size={22} color="var(--clavex-primary)" />
+          <Layers size={22} color="var(--ui-action)" />
           <div>
             <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>App Families</h1>
-            <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
+            <p style={{ fontSize: 13, margin: 0, color: 'var(--ui-muted)' }}>
               Group applications for shared SSO sessions and cross-app token binding
             </p>
           </div>
         </div>
-        <button style={btnPrimary} onClick={() => setCreating(true)}>
+        <Button variant="primary" style={btnPrimary} onClick={() => setCreating(true)}>
           <Plus size={14} /> New family
-        </button>
+        </Button>
       </div>
 
       {creating && (
-        <div style={{ ...card, marginBottom: 20 }}>
-          <h2 style={{ fontSize: 14, fontWeight: 600, margin: '0 0 16px' }}>New app family</h2>
+        <Modal open={creating} title="New app family" size="2xl" onClose={() => setCreating(false)}>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Name *</label>
-              <input style={inputStyle} value={form.name}
+
+              <Input label={<>Name *</>}  style={inputStyle} value={form.name}
                 onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                 placeholder="Microsoft 365 Suite" />
             </div>
             <div>
-              <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Description</label>
-              <input style={inputStyle} value={form.description}
+
+              <Input label={<>Description</>}  style={inputStyle} value={form.description}
                 onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
                 placeholder="Optional description" />
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: 'white', cursor: 'pointer' }}
-                onClick={() => setCreating(false)}>Cancel</button>
-              <button style={btnPrimary}
+              <Button variant="secondary" style={{ padding: '7px 14px', borderRadius: 8, fontSize: 13, border: '0.5px solid var(--clavex-border)', background: "var(--ui-surface)", cursor: 'pointer' }}
+                onClick={() => setCreating(false)}>Cancel</Button>
+              <Button variant="primary" style={btnPrimary}
                 onClick={() => createMutation.mutate({ name: form.name, description: form.description || undefined })}
                 disabled={!form.name || createMutation.isPending}>
                 {createMutation.isPending ? 'Creating…' : 'Create'}
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {isLoading ? (
-        <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+        <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
       ) : families.length === 0 && !creating ? (
-        <div style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--clavex-neutral)' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: 40, color: 'var(--ui-muted)' }}>
           <Layers size={36} style={{ opacity: 0.3, marginBottom: 12 }} />
           <p style={{ fontSize: 14 }}>No app families yet</p>
           <p style={{ fontSize: 12 }}>Group your apps to share SSO sessions automatically.</p>
-        </div>
+        </Card>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {families.map(fam => {
             const expanded = expandedId === fam.id
             return (
-              <div key={fam.id} style={card}>
+              <Card key={fam.id} style={card}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <Layers size={16} color="var(--clavex-primary)" style={{ flexShrink: 0 }} />
+                  <Layers size={16} color="var(--ui-action)" style={{ flexShrink: 0 }} />
                   <div style={{ flex: 1, cursor: 'pointer' }} onClick={() => setExpandedId(expanded ? null : fam.id)}>
                     <div style={{ fontWeight: 600, fontSize: 15 }}>{fam.name}</div>
-                    {fam.description && <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', margin: '2px 0 0' }}>{fam.description}</p>}
-                    <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', margin: '2px 0 0' }}>
+                    {fam.description && <p style={{ fontSize: 12, color: 'var(--ui-muted)', margin: '2px 0 0' }}>{fam.description}</p>}
+                    <p style={{ fontSize: 12, color: 'var(--ui-muted)', margin: '2px 0 0' }}>
                       {fam.members.length} member{fam.members.length !== 1 ? 's' : ''}
                     </p>
                   </div>
-                  <button style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, border: 'none', background: '#fee2e2', color: '#dc2626', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                    onClick={() => { if (confirm(`Delete "${fam.name}"?`)) deleteMutation.mutate(fam.id) }}>
+                  <Button variant="danger" style={{ padding: '6px 10px', borderRadius: 8, fontSize: 12, border: 'none', background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)", cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
+                    onClick={async () => { if ((await confirmAction(`Delete "${fam.name}"?`))) deleteMutation.mutate(fam.id) }}>
                     <Trash2 size={12} /> Delete
-                  </button>
+                  </Button>
                 </div>
 
                 {expanded && (
                   <div style={{ marginTop: 16, paddingTop: 16, borderTop: '0.5px solid var(--clavex-border)' }}>
-                    <h3 style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-neutral)', textTransform: 'uppercase', letterSpacing: '0.5px', margin: '0 0 10px' }}>Members</h3>
+                    <h3 style={{ fontSize: 12, fontWeight: 600, color: 'var(--ui-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', margin: '0 0 10px' }}>Members</h3>
                     {fam.members.length === 0 ? (
-                      <p style={{ fontSize: 13, color: 'var(--clavex-neutral)' }}>No members yet</p>
+                      <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>No members yet</p>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
                         {fam.members.map(m => (
-                          <div key={m.client_id} style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#f8fafc', padding: '8px 12px', borderRadius: 8 }}>
+                          <div key={m.client_id} style={{ display: 'flex', alignItems: 'center', gap: 10, background: "var(--ui-info-surface)", padding: '8px 12px', borderRadius: 8 }}>
                             <div style={{ flex: 1 }}>
                               <div style={{ fontWeight: 500, fontSize: 13 }}>{m.client_name || m.client_id}</div>
-                              <code style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{m.client_id}</code>
+                              <code style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{m.client_id}</code>
                             </div>
-                            <button style={{ padding: '4px 8px', borderRadius: 6, fontSize: 11, border: 'none', background: '#fee2e2', color: '#dc2626', cursor: 'pointer' }}
-                              onClick={() => { if (confirm(`Remove "${m.client_id}"?`)) removeMemberMutation.mutate({ familyId: fam.id, clientId: m.client_id }) }}>
+                            <Button variant="danger" style={{ padding: '4px 8px', borderRadius: 6, fontSize: 11, border: 'none', background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)", cursor: 'pointer' }}
+                              onClick={async () => { if ((await confirmAction(`Remove "${m.client_id}"?`))) removeMemberMutation.mutate({ familyId: fam.id, clientId: m.client_id }) }}>
                               Remove
-                            </button>
+                            </Button>
                           </div>
                         ))}
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <input style={{ ...inputStyle, flex: 1 }}
+                      <Input style={{ ...inputStyle, flex: 1 }}
                         value={memberClientId[fam.id] ?? ''}
                         onChange={e => setMemberClientId(m => ({ ...m, [fam.id]: e.target.value }))}
                         placeholder="Client ID to add…" />
-                      <button style={{ ...btnPrimary, flexShrink: 0 }}
+                      <Button variant="secondary" style={{ ...btnPrimary, flexShrink: 0 }}
                         disabled={!memberClientId[fam.id]?.trim() || addMemberMutation.isPending}
                         onClick={() => addMemberMutation.mutate({ familyId: fam.id, clientId: memberClientId[fam.id] })}>
                         <UserPlus size={13} /> Add
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 )}
-              </div>
+              </Card>
             )
           })}
         </div>

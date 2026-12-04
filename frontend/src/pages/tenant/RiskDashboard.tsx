@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -38,7 +39,7 @@ interface RiskSummary {
 }
 
 const cardStyle = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -47,14 +48,14 @@ const cardStyle = {
 function RiskBar({ value, max, color }: { value: number; max: number; color: string }) {
   const pct = max > 0 ? Math.round((value / max) * 100) : 0
   return (
-    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(93,202,165,0.08)' }}>
+    <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--ui-surface-muted)" }}>
       <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: color }} />
     </div>
   )
 }
 
 function Sparkline({ data }: { data: HourlyBucket[] }) {
-  if (!data.length) return <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No data in last 24 h</p>
+  if (!data.length) return <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No data in last 24 h</p>
   const maxLogins = Math.max(...data.map((d) => d.logins), 1)
   const h = 48
 
@@ -69,16 +70,16 @@ function Sparkline({ data }: { data: HourlyBucket[] }) {
             {/* Tooltip */}
             <div className="absolute bottom-full mb-1 hidden group-hover:block z-10 pointer-events-none">
               <div className="rounded px-2 py-1 text-[10px] whitespace-nowrap"
-                style={{ background: 'var(--clavex-dark)', color: 'var(--clavex-ink)', border: '1px solid rgba(93,202,165,0.2)' }}>
+                style={{ background: 'var(--clavex-dark)', color: 'var(--clavex-ink)', border: "1px solid var(--ui-muted)" }}>
                 {hour} · {d.logins} logins · {d.failures} fail
               </div>
             </div>
             {/* Failure bar */}
             {d.failures > 0 && (
-              <div className="w-full rounded-t-sm" style={{ height: failH, background: 'rgba(239,68,68,0.6)' }} />
+              <div className="w-full rounded-t-sm" style={{ height: failH, background: "var(--ui-danger-surface)" }} />
             )}
             {/* Login bar */}
-            <div className="w-full rounded-t-sm" style={{ height: loginH, background: 'rgba(93,202,165,0.4)' }} />
+            <div className="w-full rounded-t-sm" style={{ height: loginH, background: "var(--ui-surface-muted)" }} />
           </div>
         )
       })}
@@ -126,40 +127,40 @@ export default function RiskDashboardPage() {
             Org-level identity risk aggregation · login_history
           </p>
         </div>
-        <button
+        <Button  variant="secondary"
           onClick={load}
           disabled={loading}
           className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm"
-          style={{ background: 'rgba(93,202,165,0.1)', color: 'var(--clavex-primary)' }}
+          style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           {refreshedAt ? `Updated ${refreshedAt.toLocaleTimeString()}` : 'Refresh'}
-        </button>
+        </Button>
       </div>
 
       {loading && !data ? (
         <div className="flex items-center justify-center py-24">
-          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--clavex-primary)' }} />
+          <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
         </div>
       ) : !data ? null : (
         <>
           {/* Impossible-travel alerts */}
           {data.impossible_travel_alerts.length > 0 && (
-            <div className="rounded-xl p-4" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)' }}>
-              <h2 className="flex items-center gap-2 text-sm font-semibold mb-3" style={{ color: '#f87171' }}>
+            <div className="rounded-xl p-4" style={{ background: "var(--ui-danger-surface)", border: "1px solid var(--ui-danger-text)" }}>
+              <h2 className="flex items-center gap-2 text-sm font-semibold mb-3" style={{ color: "var(--ui-danger-text)" }}>
                 <AlertTriangle size={14} /> Impossible Travel Alerts (last 24 h)
               </h2>
               <div className="space-y-2">
                 {data.impossible_travel_alerts.map((a, i) => (
-                  <div key={i} className="flex items-center gap-4 text-sm" style={{ color: 'rgba(196,223,240,0.8)' }}>
-                    <User size={12} style={{ color: '#f87171', flexShrink: 0 }} />
+                  <div key={i} className="flex items-center gap-4 text-sm" style={{ color: "var(--ui-muted)" }}>
+                    <User size={12} style={{ color: "var(--ui-danger-text)", flexShrink: 0 }} />
                     <span className="truncate max-w-[180px]">{a.email || a.user_id.slice(0, 8)}</span>
                     <span className="flex items-center gap-1.5 font-medium">
                       <span>{flagEmoji(a.country1)} {a.country1}</span>
-                      <span style={{ color: 'var(--clavex-neutral)' }}>→</span>
+                      <span style={{ color: 'var(--ui-muted)' }}>→</span>
                       <span>{flagEmoji(a.country2)} {a.country2}</span>
                     </span>
-                    <span className="text-xs ml-auto" style={{ color: 'var(--clavex-neutral)', flexShrink: 0 }}>
+                    <span className="text-xs ml-auto" style={{ color: 'var(--ui-muted)', flexShrink: 0 }}>
                       {new Date(a.occurred_at).toLocaleString()}
                     </span>
                   </div>
@@ -172,10 +173,10 @@ export default function RiskDashboardPage() {
             {/* Top risky users */}
             <div style={cardStyle}>
               <h2 className="flex items-center gap-2 text-sm font-semibold mb-3" style={{ color: 'var(--clavex-ink)' }}>
-                <User size={14} style={{ color: '#f87171' }} /> Top Risky Users (24 h)
+                <User size={14} style={{ color: "var(--ui-danger-text)" }} /> Top Risky Users (24 h)
               </h2>
               {data.top_risky_users.length === 0 ? (
-                <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No failures in last 24 h — all clear</p>
+                <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No failures in last 24 h — all clear</p>
               ) : (
                 <div className="space-y-3">
                   {data.top_risky_users.map((u) => {
@@ -203,10 +204,10 @@ export default function RiskDashboardPage() {
             {/* Geo breakdown */}
             <div style={cardStyle}>
               <h2 className="flex items-center gap-2 text-sm font-semibold mb-3" style={{ color: 'var(--clavex-ink)' }}>
-                <Globe size={14} style={{ color: 'var(--clavex-primary)' }} /> Login Geography (7 d)
+                <Globe size={14} style={{ color: 'var(--ui-action)' }} /> Login Geography (7 d)
               </h2>
               {data.country_breakdown.length === 0 ? (
-                <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No geo data available</p>
+                <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No geo data available</p>
               ) : (
                 <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
                   {data.country_breakdown.map((c) => (
@@ -230,16 +231,16 @@ export default function RiskDashboardPage() {
             {/* 24h trend sparkline */}
             <div style={cardStyle}>
               <h2 className="flex items-center gap-2 text-sm font-semibold mb-3" style={{ color: 'var(--clavex-ink)' }}>
-                <Activity size={14} style={{ color: '#a78bfa' }} /> Anomaly Trend (24 h)
+                <Activity size={14} style={{ color: "var(--ui-accent-text)" }} /> Anomaly Trend (24 h)
               </h2>
               <Sparkline data={data.hourly_trend} />
               <div className="flex items-center gap-4 mt-3">
                 <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>
-                  <span className="inline-block w-2 h-2 rounded-sm" style={{ background: 'rgba(93,202,165,0.4)' }} />
+                  <span className="inline-block w-2 h-2 rounded-sm" style={{ background: "var(--ui-surface-muted)" }} />
                   Logins
                 </div>
                 <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--clavex-ink-subtle)' }}>
-                  <span className="inline-block w-2 h-2 rounded-sm" style={{ background: 'rgba(239,68,68,0.6)' }} />
+                  <span className="inline-block w-2 h-2 rounded-sm" style={{ background: "var(--ui-danger-surface)" }} />
                   Failures
                 </div>
               </div>
@@ -247,22 +248,22 @@ export default function RiskDashboardPage() {
                 const total24 = data.hourly_trend.reduce((s, b) => s + b.logins, 0)
                 const fail24 = data.hourly_trend.reduce((s, b) => s + b.failures, 0)
                 return (
-                  <div className="mt-4 pt-3 flex gap-6" style={{ borderTop: '1px solid rgba(93,202,165,0.08)' }}>
+                  <div className="mt-4 pt-3 flex gap-6" style={{ borderTop: "1px solid var(--ui-muted)" }}>
                     <div>
-                      <p className="text-xl font-bold" style={{ color: 'var(--clavex-primary)' }}>{total24}</p>
-                      <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>logins 24 h</p>
+                      <p className="text-xl font-bold" style={{ color: 'var(--ui-action)' }}>{total24}</p>
+                      <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>logins 24 h</p>
                     </div>
                     <div>
-                      <p className="text-xl font-bold" style={{ color: fail24 > 0 ? '#f87171' : 'var(--clavex-primary)' }}>
+                      <p className="text-xl font-bold" style={{ color: fail24 > 0 ? "var(--ui-danger-text)" : 'var(--ui-action)' }}>
                         {fail24}
                       </p>
-                      <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>failures 24 h</p>
+                      <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>failures 24 h</p>
                     </div>
                     <div>
-                      <p className="text-xl font-bold" style={{ color: '#a78bfa' }}>
+                      <p className="text-xl font-bold" style={{ color: "var(--ui-accent-text)" }}>
                         {data.impossible_travel_alerts.length}
                       </p>
-                      <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>impossible travel</p>
+                      <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>impossible travel</p>
                     </div>
                   </div>
                 )
@@ -273,7 +274,7 @@ export default function RiskDashboardPage() {
           {/* Map placeholder with country list */}
           <div style={cardStyle}>
             <h2 className="flex items-center gap-2 text-sm font-semibold mb-4" style={{ color: 'var(--clavex-ink)' }}>
-              <MapPin size={14} style={{ color: 'var(--clavex-primary)' }} /> Login Origins (last 7 days)
+              <MapPin size={14} style={{ color: 'var(--ui-action)' }} /> Login Origins (last 7 days)
             </h2>
             <div className="flex flex-wrap gap-2">
               {data.country_breakdown.map((c) => (
@@ -281,18 +282,18 @@ export default function RiskDashboardPage() {
                   key={c.country_code}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs"
                   style={{
-                    background: 'rgba(93,202,165,0.07)',
-                    border: '1px solid rgba(93,202,165,0.15)',
+                    background: "var(--ui-surface-muted)",
+                    border: "1px solid var(--ui-muted)",
                     color: 'var(--clavex-ink)',
                   }}
                 >
                   <span>{flagEmoji(c.country_code)}</span>
                   <span className="font-medium">{c.country_code}</span>
-                  <span style={{ color: 'var(--clavex-neutral)' }}>· {c.count}</span>
+                  <span style={{ color: 'var(--ui-muted)' }}>· {c.count}</span>
                 </div>
               ))}
               {data.country_breakdown.length === 0 && (
-                <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No login data in the last 7 days</p>
+                <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No login data in the last 7 days</p>
               )}
             </div>
           </div>

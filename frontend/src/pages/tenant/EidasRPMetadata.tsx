@@ -1,3 +1,4 @@
+import { Textarea, Button, Input , Card } from '@/components/ui'
 import { useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -100,7 +101,7 @@ export default function EidasRPMetadata() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <div className="flex items-center justify-center w-10 h-10 rounded-lg"
-          style={{ background: 'rgba(93,202,165,0.12)' }}>
+          style={{ background: "var(--ui-surface-muted)" }}>
           <Shield size={20} style={{ color: 'var(--clavex-accent)' }} />
         </div>
         <div>
@@ -115,7 +116,7 @@ export default function EidasRPMetadata() {
 
       {/* Info banner */}
       <div className="rounded-lg p-4 flex gap-3 text-sm"
-        style={{ background: 'rgba(93,202,165,0.06)', border: '1px solid rgba(93,202,165,0.2)' }}>
+        style={{ background: "var(--ui-surface-muted)", border: "1px solid var(--ui-muted)" }}>
         <Info size={16} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--clavex-accent)' }} />
         <span style={{ color: 'var(--clavex-muted)' }}>
           The generated JSON bundle contains an <strong>entity_configuration JWT</strong> signed with this
@@ -132,22 +133,20 @@ export default function EidasRPMetadata() {
       </div>
 
       {/* Wizard form */}
-      <div className="rounded-xl p-6 space-y-5"
+      <Card className="rounded-xl p-6 space-y-5"
         style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
 
         {/* Purpose */}
         <div>
-          <label className="block text-sm font-medium mb-1" style={{ color: 'var(--clavex-ink)' }}>
-            Data Processing Purpose <span style={{ color: '#ef4444' }}>*</span>
-          </label>
-          <textarea
+
+          <Textarea label={<>Data Processing Purpose <span style={{ color: "var(--ui-danger-text)" }}>*</span></>}
             rows={3}
             value={purpose}
             onChange={e => setPurpose(e.target.value)}
             placeholder="Describe the purpose for which the user's identity data is requested, e.g. 'Authentication and age verification for access to regulated financial services'"
             className="w-full rounded-lg px-3 py-2 text-sm resize-none"
             style={{
-              background: 'var(--clavex-surface)',
+              background: 'var(--ui-surface)',
               border: '1px solid var(--clavex-border)',
               color: 'var(--clavex-ink)',
               outline: 'none',
@@ -158,20 +157,20 @@ export default function EidasRPMetadata() {
         {/* Data categories */}
         <div>
           <label className="block text-sm font-medium mb-2" style={{ color: 'var(--clavex-ink)' }}>
-            Data Categories Requested <span style={{ color: '#ef4444' }}>*</span>
+            Data Categories Requested <span style={{ color: "var(--ui-danger-text)" }}>*</span>
           </label>
           <div className="grid grid-cols-2 gap-2">
             {DATA_CATEGORY_OPTIONS.map(opt => {
               const checked = categories.includes(opt.value)
               return (
-                <button
+                <Button variant="secondary"
                   key={opt.value}
                   type="button"
                   onClick={() => toggleCategory(opt.value)}
                   className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left transition-colors"
                   style={{
-                    background: checked ? 'rgba(93,202,165,0.15)' : 'var(--clavex-surface)',
-                    border: `1px solid ${checked ? 'rgba(93,202,165,0.5)' : 'var(--clavex-border)'}`,
+                    background: checked ? "var(--ui-muted)" : 'var(--clavex-surface)',
+                    border: `1px solid ${checked ? "var(--ui-muted)" : 'var(--clavex-border)'}`,
                     color: checked ? 'var(--clavex-accent)' : 'var(--clavex-muted)',
                     cursor: 'pointer',
                   }}
@@ -181,7 +180,7 @@ export default function EidasRPMetadata() {
                     : <div style={{ width: 14, height: 14, borderRadius: 7, border: '1.5px solid var(--clavex-border)', flexShrink: 0 }} />
                   }
                   {opt.label}
-                </button>
+                </Button>
               )
             })}
           </div>
@@ -189,10 +188,9 @@ export default function EidasRPMetadata() {
 
         {/* Retention years */}
         <div>
-          <label className="block text-sm font-medium mb-1" style={{ color: 'var(--clavex-ink)' }}>
-            Data Retention Period (years)
-          </label>
-          <input
+
+          <Input label={<>Data Retention Period (years)
+          </>}
             type="number"
             min={1}
             max={30}
@@ -200,7 +198,7 @@ export default function EidasRPMetadata() {
             onChange={e => setRetentionYears(Number(e.target.value))}
             className="w-32 rounded-lg px-3 py-2 text-sm"
             style={{
-              background: 'var(--clavex-surface)',
+              background: 'var(--ui-surface)',
               border: '1px solid var(--clavex-border)',
               color: 'var(--clavex-ink)',
               outline: 'none',
@@ -210,17 +208,16 @@ export default function EidasRPMetadata() {
 
         {/* Contact email */}
         <div>
-          <label className="block text-sm font-medium mb-1" style={{ color: 'var(--clavex-ink)' }}>
-            DPO / Contact Email
-          </label>
-          <input
+
+          <Input label={<>DPO / Contact Email
+          </>}
             type="email"
             value={contactEmail}
             onChange={e => setContactEmail(e.target.value)}
             placeholder="dpo@example.com"
             className="w-full rounded-lg px-3 py-2 text-sm"
             style={{
-              background: 'var(--clavex-surface)',
+              background: 'var(--ui-surface)',
               border: '1px solid var(--clavex-border)',
               color: 'var(--clavex-ink)',
               outline: 'none',
@@ -229,14 +226,14 @@ export default function EidasRPMetadata() {
         </div>
 
         {/* Submit */}
-        <button
+        <Button variant="primary"
           type="button"
           onClick={handleGenerate}
           disabled={loading}
           className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-opacity"
           style={{
             background: 'var(--clavex-accent)',
-            color: '#0d1f1a',
+            color: "var(--ui-nav)",
             opacity: loading ? 0.6 : 1,
             cursor: loading ? 'not-allowed' : 'pointer',
           }}
@@ -245,14 +242,14 @@ export default function EidasRPMetadata() {
             ? <><Loader2 size={15} className="animate-spin" /> Generating…</>
             : <><Download size={15} /> Generate &amp; Download</>
           }
-        </button>
-      </div>
+        </Button>
+      </Card>
 
       {/* Preview */}
       {previewData && (
         <div className="rounded-xl overflow-hidden"
           style={{ border: '1px solid var(--clavex-border)' }}>
-          <button
+          <Button  variant="secondary"
             type="button"
             onClick={() => setShowPreview(v => !v)}
             className="w-full flex items-center justify-between px-5 py-3 text-sm font-medium"
@@ -263,13 +260,13 @@ export default function EidasRPMetadata() {
               Metadata Preview
             </span>
             {showPreview ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-          </button>
+          </Button>
 
           {showPreview && (
             <pre
               className="text-xs overflow-auto p-4"
               style={{
-                background: 'var(--clavex-surface)',
+                background: 'var(--ui-surface)',
                 color: 'var(--clavex-muted)',
                 maxHeight: 400,
               }}

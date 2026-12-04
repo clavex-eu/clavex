@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
-import { Button, Select, Card, PageHeader, Spinner, Badge } from '@/components/ui'
+import { Button, Select, Card, PageHeader, Spinner, Badge , Input } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 
 interface SPIDConfig {
@@ -139,7 +139,7 @@ export default function SPIDConfigPage({ embedded = false }: { embedded?: boolea
         <Card className="p-6">
           <h3 className="text-sm font-semibold text-gray-700 mb-3">Status</h3>
           <label className="flex items-center gap-3 cursor-pointer">
-            <input
+            <Input
               type="checkbox"
               checked={form.is_active}
               onChange={(e) => set('is_active', e.target.checked)}

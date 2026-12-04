@@ -1,3 +1,4 @@
+import { Button, Input, Textarea, Select , Card , TableContainer } from '@/components/ui'
 import { useState, useRef, useCallback } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -53,14 +54,14 @@ interface BatchResponse {
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const ACTION_META: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-  allow:       { label: 'Allow',       color: '#22c55e', icon: <CheckCircle size={12} /> },
-  deny:        { label: 'Deny',        color: '#ef4444', icon: <XCircle size={12} /> },
-  require_mfa: { label: 'MFA',         color: '#f59e0b', icon: <Shield size={12} /> },
-  step_up:     { label: 'Step-up',     color: '#a855f7', icon: <Shield size={12} /> },
+  allow:       { label: 'Allow',       color: 'var(--ui-success-text)', icon: <CheckCircle size={12} /> },
+  deny:        { label: 'Deny',        color: 'var(--ui-danger-text)', icon: <XCircle size={12} /> },
+  require_mfa: { label: 'MFA',         color: 'var(--ui-warning-text)', icon: <Shield size={12} /> },
+  step_up:     { label: 'Step-up',     color: 'var(--ui-accent-text)', icon: <Shield size={12} /> },
 }
 
 function actionMeta(action: string) {
-  return ACTION_META[action] ?? { label: action, color: '#6b7280', icon: <Info size={12} /> }
+  return ACTION_META[action] ?? { label: action, color: 'var(--ui-muted)', icon: <Info size={12} /> }
 }
 
 // ── Example JSON payload ──────────────────────────────────────────────────────
@@ -81,12 +82,12 @@ const EXAMPLE_JSON = JSON.stringify(
 
 function SummaryCard({ label, value, color, sub }: { label: string; value: number | string; color: string; sub?: string }) {
   return (
-    <div className="rounded-xl p-4 space-y-1"
+    <Card className="rounded-xl p-4 space-y-1"
       style={{ background: 'var(--clavex-card)', border: `1px solid ${color}33` }}>
       <div className="text-2xl font-bold tabular-nums" style={{ color }}>{value}</div>
       <div className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>{label}</div>
       {sub && <div className="text-xs" style={{ color: 'var(--clavex-muted)' }}>{sub}</div>}
-    </div>
+    </Card>
   )
 }
 
@@ -131,7 +132,7 @@ function ResultRow({ r, expanded, onToggle }: {
         <td className="px-3 py-2">
           {r.mfa_required && (
             <span className="text-xs px-1.5 py-0.5 rounded"
-              style={{ background: 'rgba(245,158,11,0.1)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.3)' }}>
+              style={{ background: "var(--ui-warning-surface)", color: "var(--ui-warning-text)", border: "1px solid var(--ui-warning-text)" }}>
               MFA
             </span>
           )}
@@ -142,7 +143,7 @@ function ResultRow({ r, expanded, onToggle }: {
       </tr>
 
       {expanded && (
-        <tr style={{ background: 'var(--clavex-surface)', borderBottom: '1px solid var(--clavex-border)' }}>
+        <tr style={{ background: 'var(--ui-surface)', borderBottom: '1px solid var(--clavex-border)' }}>
           <td colSpan={8} className="px-4 py-3">
             <div className="space-y-2">
               {/* Trace */}
@@ -263,7 +264,7 @@ export default function PolicyBatchSimulate() {
       {/* Header */}
       <div className="flex items-center gap-3">
         <div className="flex items-center justify-center w-10 h-10 rounded-lg"
-          style={{ background: 'rgba(93,202,165,0.12)' }}>
+          style={{ background: "var(--ui-surface-muted)" }}>
           <FlaskConical size={20} style={{ color: 'var(--clavex-accent)' }} />
         </div>
         <div>
@@ -277,33 +278,33 @@ export default function PolicyBatchSimulate() {
       </div>
 
       {/* Input area */}
-      <div className="rounded-xl overflow-hidden"
+      <Card className="rounded-xl overflow-hidden"
         style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
 
         {/* Toolbar */}
         <div className="flex items-center gap-2 px-3 py-2.5 border-b"
-          style={{ borderColor: 'var(--clavex-border)', background: 'var(--clavex-surface)' }}>
+          style={{ borderColor: 'var(--clavex-border)', background: 'var(--ui-surface)' }}>
           <FileJson size={13} style={{ color: 'var(--clavex-accent)' }} />
           <span className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>Scenario payload (JSON)</span>
           <div className="ml-auto flex gap-2">
-            <button onClick={() => setJsonText(EXAMPLE_JSON)}
+            <Button variant="secondary" onClick={() => setJsonText(EXAMPLE_JSON)}
               className="text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1"
-              style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+              style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
               <Info size={11} /> Load example
-            </button>
-            <button onClick={() => fileRef.current?.click()}
+            </Button>
+            <Button variant="secondary" onClick={() => fileRef.current?.click()}
               className="text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1"
-              style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+              style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
               <Upload size={11} /> Upload file
-            </button>
-            <input ref={fileRef} type="file" accept=".json" className="hidden"
+            </Button>
+            <Input ref={fileRef} type="file" accept=".json" className="hidden"
               onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
-            <button onClick={() => { navigator.clipboard.writeText(jsonText); toast.success('Copied') }}
+            <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(jsonText); toast.success('Copied') }}
               disabled={!jsonText}
               className="text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1"
-              style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: jsonText ? 'pointer' : 'not-allowed', opacity: jsonText ? 1 : 0.5 }}>
+              style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: jsonText ? 'pointer' : 'not-allowed', opacity: jsonText ? 1 : 0.5 }}>
               <Copy size={11} /> Copy
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -312,7 +313,7 @@ export default function PolicyBatchSimulate() {
           onDrop={onDrop}
           onDragOver={e => e.preventDefault()}
           className="relative">
-          <textarea
+          <Textarea
             value={jsonText}
             onChange={e => { setJsonText(e.target.value); setJsonError('') }}
             placeholder='{"scenarios": [{"label": "alice", "user_id": "...", "ip_address": "1.2.3.4", "country": "IT"}]}'
@@ -327,7 +328,7 @@ export default function PolicyBatchSimulate() {
           />
           {!jsonText && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none"
-              style={{ color: 'var(--clavex-muted)', opacity: 0.4 }}>
+              style={{ color: 'var(--ui-muted)' }}>
               <div className="flex flex-col items-center gap-2 text-sm">
                 <Upload size={24} />
                 <span>Drop a .json file or paste scenarios above</span>
@@ -339,39 +340,39 @@ export default function PolicyBatchSimulate() {
         {/* Error */}
         {jsonError && (
           <div className="flex items-center gap-2 px-3 py-2 text-xs border-t"
-            style={{ borderColor: 'var(--clavex-border)', background: 'rgba(239,68,68,0.06)', color: '#ef4444' }}>
+            style={{ borderColor: 'var(--clavex-border)', background: "var(--ui-danger-surface)", color: "var(--ui-danger-text)" }}>
             <TriangleAlert size={12} /> {jsonError}
           </div>
         )}
 
         {/* Run button */}
         <div className="flex items-center gap-3 px-3 py-3 border-t"
-          style={{ borderColor: 'var(--clavex-border)', background: 'var(--clavex-surface)' }}>
-          <button onClick={handleRun} disabled={!jsonText || mutation.isPending}
+          style={{ borderColor: 'var(--clavex-border)', background: 'var(--ui-surface)' }}>
+          <Button variant="primary" onClick={handleRun} disabled={!jsonText || mutation.isPending}
             className="flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-medium"
             style={{
               background: 'var(--clavex-accent)',
-              color: '#0d1f1a',
+              color: "var(--ui-nav)",
               opacity: !jsonText || mutation.isPending ? 0.6 : 1,
               cursor: !jsonText || mutation.isPending ? 'not-allowed' : 'pointer',
             }}>
             {mutation.isPending
               ? <><Loader2 size={14} className="animate-spin" /> Simulating…</>
               : <><FlaskConical size={14} /> Run simulation</>}
-          </button>
+          </Button>
           {response && (
             <span className="text-xs" style={{ color: 'var(--clavex-muted)' }}>
               Evaluated at {new Date(response.evaluated_at).toLocaleTimeString()}
             </span>
           )}
-          <button onClick={() => { setResponse(null); setJsonText(''); setExpandedIdx(new Set()) }}
+          <Button variant="primary" onClick={() => { setResponse(null); setJsonText(''); setExpandedIdx(new Set()) }}
             disabled={!response && !jsonText}
             className="ml-auto flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg"
-            style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+            style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
             <Trash2 size={11} /> Clear
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Results */}
       {response && (
@@ -379,16 +380,16 @@ export default function PolicyBatchSimulate() {
           {/* Summary cards */}
           <div className="grid grid-cols-5 gap-3">
             <SummaryCard label="Total" value={response.summary.total} color="var(--clavex-accent)" />
-            <SummaryCard label="Allowed" value={response.summary.allowed} color="#22c55e"
+            <SummaryCard label="Allowed" value={response.summary.allowed} color="var(--ui-success-text)"
               sub={`${Math.round((response.summary.allowed / response.summary.total) * 100)}%`} />
-            <SummaryCard label="Denied" value={response.summary.denied} color="#ef4444"
+            <SummaryCard label="Denied" value={response.summary.denied} color="var(--ui-danger-text)"
               sub={`${Math.round(response.summary.deny_rate * 100)}% deny rate`} />
-            <SummaryCard label="MFA required" value={response.summary.mfa_required} color="#f59e0b" />
-            <SummaryCard label="Step-up" value={response.summary.step_up_needed} color="#a855f7" />
+            <SummaryCard label="MFA required" value={response.summary.mfa_required} color="var(--ui-warning-text)" />
+            <SummaryCard label="Step-up" value={response.summary.step_up_needed} color="var(--ui-accent-text)" />
           </div>
 
           {/* Deny rate progress bar */}
-          <div className="rounded-xl p-4 space-y-2"
+          <Card className="rounded-xl p-4 space-y-2"
             style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
             <div className="flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5" style={{ color: 'var(--clavex-ink)' }}>
@@ -415,53 +416,53 @@ export default function PolicyBatchSimulate() {
                 )
               })}
             </div>
-          </div>
+          </Card>
 
           {/* Result table */}
-          <div className="rounded-xl overflow-hidden"
+          <Card className="rounded-xl overflow-hidden"
             style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
 
             {/* Table toolbar */}
             <div className="flex items-center gap-2 px-3 py-2.5 border-b"
-              style={{ borderColor: 'var(--clavex-border)', background: 'var(--clavex-surface)' }}>
+              style={{ borderColor: 'var(--clavex-border)', background: 'var(--ui-surface)' }}>
               <span className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>
                 Results {filterAction ? `(filtered: ${filtered.length})` : `(${response.results.length})`}
               </span>
 
               {/* Filter */}
-              <select value={filterAction} onChange={e => setFilterAction(e.target.value)}
+              <Select value={filterAction} onChange={e => setFilterAction(e.target.value)}
                 className="ml-2 text-xs px-2 py-1 rounded-lg"
-                style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-ink)', cursor: 'pointer' }}>
+                style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-ink)', cursor: 'pointer' }}>
                 <option value="">All outcomes</option>
                 <option value="allow">Allow</option>
                 <option value="deny">Deny</option>
                 <option value="require_mfa">MFA</option>
                 <option value="step_up">Step-up</option>
-              </select>
+              </Select>
 
               <div className="ml-auto flex gap-2">
-                <button onClick={() => setExpandedIdx(new Set(filtered.map(r => r.index)))}
+                <Button variant="secondary" onClick={() => setExpandedIdx(new Set(filtered.map(r => r.index)))}
                   className="text-xs px-2.5 py-1 rounded-lg"
-                  style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+                  style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
                   Expand all
-                </button>
-                <button onClick={() => setExpandedIdx(new Set())}
+                </Button>
+                <Button variant="secondary" onClick={() => setExpandedIdx(new Set())}
                   className="text-xs px-2.5 py-1 rounded-lg"
-                  style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+                  style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
                   Collapse all
-                </button>
-                <button onClick={exportCSV}
+                </Button>
+                <Button variant="secondary" onClick={exportCSV}
                   className="flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg"
-                  style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
+                  style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)', color: 'var(--clavex-muted)', cursor: 'pointer' }}>
                   <Download size={11} /> CSV
-                </button>
+                </Button>
               </div>
             </div>
 
             <div className="overflow-auto" style={{ maxHeight: 460 }}>
-              <table className="w-full text-left border-collapse">
+              <TableContainer label="Policy Batch Simulate table"><table className="w-full text-left border-collapse">
                 <thead>
-                  <tr style={{ background: 'var(--clavex-surface)', borderBottom: '1px solid var(--clavex-border)' }}>
+                  <tr style={{ background: 'var(--ui-surface)', borderBottom: '1px solid var(--clavex-border)' }}>
                     {['#', 'Label / User', 'Outcome', 'IP', 'Country', 'Matched rule', 'MFA', ''].map(h => (
                       <th key={h} className="px-3 py-2 text-xs font-medium" style={{ color: 'var(--clavex-muted)' }}>{h}</th>
                     ))}
@@ -479,7 +480,7 @@ export default function PolicyBatchSimulate() {
                       })} />
                   ))}
                 </tbody>
-              </table>
+              </table></TableContainer>
               {filtered.length === 0 && (
                 <div className="flex items-center justify-center py-10 text-sm"
                   style={{ color: 'var(--clavex-muted)' }}>
@@ -487,12 +488,12 @@ export default function PolicyBatchSimulate() {
                 </div>
               )}
             </div>
-          </div>
+          </Card>
 
           {/* Hint for high deny rate */}
           {response.summary.deny_rate > 0.2 && (
             <div className="flex items-start gap-2 rounded-xl p-4 text-xs"
-              style={{ background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.2)', color: '#ef4444' }}>
+              style={{ background: "var(--ui-danger-surface)", border: "1px solid var(--ui-danger-text)", color: "var(--ui-danger-text)" }}>
               <TriangleAlert size={14} className="flex-shrink-0 mt-0.5" />
               <span>
                 <strong>{Math.round(response.summary.deny_rate * 100)}%</strong> of simulated users would be denied.
@@ -505,7 +506,7 @@ export default function PolicyBatchSimulate() {
 
       {/* Schema reference */}
       {!response && (
-        <div className="rounded-xl p-4 space-y-2"
+        <Card className="rounded-xl p-4 space-y-2"
           style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
           <p className="text-xs font-medium" style={{ color: 'var(--clavex-ink)' }}>Scenario fields</p>
           <div className="grid grid-cols-3 gap-2 text-xs" style={{ color: 'var(--clavex-muted)' }}>
@@ -519,16 +520,16 @@ export default function PolicyBatchSimulate() {
               ['request_time', 'RFC3339','Simulate a past or future timestamp'],
             ].map(([field, type, desc]) => (
               <div key={field} className="rounded-lg p-2.5 space-y-0.5"
-                style={{ background: 'var(--clavex-surface)', border: '1px solid var(--clavex-border)' }}>
+                style={{ background: 'var(--ui-surface)', border: '1px solid var(--clavex-border)' }}>
                 <div className="flex items-center justify-between">
                   <code style={{ color: 'var(--clavex-accent)', fontFamily: 'monospace' }}>{field}</code>
-                  <span style={{ opacity: 0.6 }}>{type}</span>
+                  <span style={{ color: 'var(--ui-muted)' }}>{type}</span>
                 </div>
                 <p className="leading-relaxed">{desc}</p>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
     </div>
   )

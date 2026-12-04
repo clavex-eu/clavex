@@ -1,4 +1,6 @@
-import { isAxiosError } from 'axios'
+import { apiErrorMessage } from '@/lib/errors'
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Select, Input, Button , Card , TableContainer } from '@/components/ui'
 import { useEffect, useState, useCallback } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -20,7 +22,7 @@ interface IPRule {
 // ── Styles ───────────────────────────────────────────────────────────────────
 
 const card = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
@@ -34,8 +36,8 @@ const badge = (type: 'allow' | 'deny') => ({
   padding: '2px 8px',
   fontSize: 12,
   fontWeight: 600,
-  background: type === 'allow' ? '#16a34a18' : '#dc262618',
-  color: type === 'allow' ? '#16a34a' : '#dc2626',
+  background: type === 'allow' ? "var(--ui-success-text)" : "var(--ui-danger-text)",
+  color: type === 'allow' ? "var(--ui-success-text)" : "var(--ui-danger-text)",
 } as const)
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -79,8 +81,8 @@ export default function IPRules() {
       setFormCIDR('')
       setFormNotes('')
       load()
-    } catch (err) {
-      toast.error((isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined) ?? 'Failed to create rule')
+    } catch (err: unknown) {
+      toast.error(apiErrorMessage(err, 'Failed to create rule'))
     } finally {
       setSubmitting(false)
     }
@@ -88,7 +90,7 @@ export default function IPRules() {
 
   const handleDelete = async (ruleId: string) => {
     if (!orgId) return
-    if (!window.confirm('Delete this IP rule?')) return
+    if (!(await confirmAction('Delete this IP rule?'))) return
     try {
       await api.delete(`/organizations/${orgId}/ip-rules/${ruleId}`)
       toast.success('Rule deleted')
@@ -106,7 +108,7 @@ export default function IPRules() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Network className="w-6 h-6" style={{ color: 'var(--clavex-primary)' }} />
+          <Network className="w-6 h-6" style={{ color: 'var(--ui-action)' }} />
           <div>
             <h1 className="text-xl font-semibold">IP Rules</h1>
             <p className="text-sm text-gray-500 mt-0.5">
@@ -118,13 +120,13 @@ export default function IPRules() {
       </div>
 
       {/* Add rule form */}
-      <div style={card}>
+      <Card style={card}>
         <h2 className="text-sm font-semibold mb-4">Add Rule</h2>
         <form onSubmit={handleCreate} className="flex flex-wrap gap-3 items-end">
           {/* Type selector */}
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-gray-500 font-medium">Type</label>
-            <select
+
+            <Select label={<>Type</>}
               value={formType}
               onChange={e => setFormType(e.target.value as 'allow' | 'deny')}
               className="border rounded px-3 py-2 text-sm"
@@ -132,13 +134,13 @@ export default function IPRules() {
             >
               <option value="deny">Deny</option>
               <option value="allow">Allow</option>
-            </select>
+            </Select>
           </div>
 
           {/* CIDR */}
           <div className="flex flex-col gap-1 flex-1" style={{ minWidth: 200 }}>
-            <label className="text-xs text-gray-500 font-medium">CIDR</label>
-            <input
+
+            <Input label={<>CIDR</>}
               type="text"
               value={formCIDR}
               onChange={e => setFormCIDR(e.target.value)}
@@ -150,8 +152,8 @@ export default function IPRules() {
 
           {/* Notes */}
           <div className="flex flex-col gap-1 flex-1" style={{ minWidth: 200 }}>
-            <label className="text-xs text-gray-500 font-medium">Notes (optional)</label>
-            <input
+
+            <Input label={<>Notes (optional)</>}
               type="text"
               value={formNotes}
               onChange={e => setFormNotes(e.target.value)}
@@ -160,42 +162,42 @@ export default function IPRules() {
             />
           </div>
 
-          <button
+          <Button variant="secondary"
             type="submit"
             disabled={submitting}
             className="flex items-center gap-2 rounded px-4 py-2 text-sm font-medium text-white"
-            style={{ background: 'var(--clavex-primary)', opacity: submitting ? 0.6 : 1 }}
+            style={{ background: 'var(--ui-action)', opacity: submitting ? 0.6 : 1 }}
           >
             <Plus className="w-4 h-4" />
             Add
-          </button>
+          </Button>
         </form>
-      </div>
+      </Card>
 
       {/* Rules list */}
       {loading ? (
         <p className="text-sm text-gray-400">Loading…</p>
       ) : rules.length === 0 ? (
-        <div style={card} className="text-center text-sm text-gray-400 py-8">
+        <Card style={card} className="text-center text-sm text-gray-400 py-8">
           No IP rules configured. All IPs are permitted by default.
-        </div>
+        </Card>
       ) : (
         <div className="flex flex-col gap-4">
           {/* Deny rules */}
           {denies.length > 0 && (
-            <div style={card}>
+            <Card style={card}>
               <h2 className="text-sm font-semibold mb-3 flex items-center gap-2">
                 <ShieldX className="w-4 h-4 text-red-500" />
                 Deny Rules
                 <span className="text-xs font-normal text-gray-400">({denies.length})</span>
               </h2>
               <RuleTable rules={denies} onDelete={handleDelete} />
-            </div>
+            </Card>
           )}
 
           {/* Allow rules */}
           {allows.length > 0 && (
-            <div style={card}>
+            <Card style={card}>
               <h2 className="text-sm font-semibold mb-3 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-green-600" />
                 Allow Rules
@@ -205,7 +207,7 @@ export default function IPRules() {
                 IPs matching allow rules bypass the policy engine (Shield, geo-blocking, etc.).
               </p>
               <RuleTable rules={allows} onDelete={handleDelete} />
-            </div>
+            </Card>
           )}
         </div>
       )}
@@ -217,7 +219,7 @@ export default function IPRules() {
 
 function RuleTable({ rules, onDelete }: { rules: IPRule[]; onDelete: (id: string) => void }) {
   return (
-    <table className="w-full text-sm">
+    <TableContainer label="IPRules table"><table className="w-full text-sm">
       <thead>
         <tr className="text-xs text-gray-400 border-b">
           <th className="text-left pb-2 font-medium">CIDR</th>
@@ -240,17 +242,17 @@ function RuleTable({ rules, onDelete }: { rules: IPRule[]; onDelete: (id: string
             <td className="py-2 text-gray-500">{rule.notes || '—'}</td>
             <td className="py-2 text-gray-400">{new Date(rule.created_at).toLocaleDateString()}</td>
             <td className="py-2 text-right">
-              <button
+              <Button variant="danger"
                 onClick={() => onDelete(rule.id)}
                 className="p-1 rounded hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
                 title="Delete rule"
               >
                 <Trash2 className="w-4 h-4" />
-              </button>
+              </Button>
             </td>
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></TableContainer>
   )
 }

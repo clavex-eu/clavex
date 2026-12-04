@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api, { toArr } from '@/lib/api'
-import { ManagedBadge } from '@/components/ui'
+import { ManagedBadge , Button, Select, Input , Card , DialogSurface } from '@/components/ui'
 import toast from 'react-hot-toast'
 import {
   Plus, Trash2, Play, CheckCircle, XCircle, AlertCircle,
@@ -51,10 +51,10 @@ const FIELDS = [
 ] as const
 
 const ACTIONS: { value: Action; label: string; color: string }[] = [
-  { value: 'allow',       label: 'Allow',       color: 'var(--clavex-primary)' },
-  { value: 'deny',        label: 'Deny',         color: '#f87171' },
-  { value: 'require_mfa', label: 'Require MFA',  color: '#fbbf24' },
-  { value: 'step_up',     label: 'Step-up MFA',  color: '#a78bfa' },
+  { value: 'allow',       label: 'Allow',       color: 'var(--ui-action)' },
+  { value: 'deny',        label: 'Deny',         color: 'var(--ui-danger-text)' },
+  { value: 'require_mfa', label: 'Require MFA',  color: 'var(--ui-warning-text)' },
+  { value: 'step_up',     label: 'Step-up MFA',  color: 'var(--ui-accent-text)' },
 ]
 
 // ── Vertical policy templates ────────────────────────────────────────────────
@@ -78,7 +78,7 @@ const VERTICAL_TEMPLATES: VerticalTemplate[] = [
     emoji: '🏥',
     description: 'GDPR Art. 9 & NIS2-compliant baseline for EHR / medical record systems: MFA L2+ mandatory, EU-only access, restricted clinical hours.',
     tags: ['GDPR Art. 9', 'NIS2', 'EHR'],
-    color: '#3b82f6',
+    color: 'var(--ui-info-text)',
     rules: [
       {
         name: 'Block non-EU access',
@@ -106,7 +106,7 @@ const VERTICAL_TEMPLATES: VerticalTemplate[] = [
     emoji: '🏦',
     description: 'FAPI 2.0 & PSD2 SCA baseline: mandatory MFA, step-up for finance/payments/trading groups, restricted operating hours.',
     tags: ['FAPI 2.0', 'PSD2 SCA', 'EBA RTS'],
-    color: '#8b5cf6',
+    color: 'var(--ui-accent-text)',
     rules: [
       {
         name: 'Require MFA for all banking sessions',
@@ -134,7 +134,7 @@ const VERTICAL_TEMPLATES: VerticalTemplate[] = [
     emoji: '🇮🇹',
     description: 'CAF / AgID compliance: SPID L2 assurance required, Italian-IP gating for internal portals, eIDAS-compatible ACR enforcement.',
     tags: ['SPID L2', 'CAF / AgID', 'eIDAS'],
-    color: '#10b981',
+    color: 'var(--ui-success-text)',
     rules: [
       {
         name: 'Block access from non-Italian IPs',
@@ -171,14 +171,10 @@ function buildRulesFromTemplate(specs: RuleSpec[]): PolicyRule[] {
 
 function TemplatesModal({ onLoad, onClose }: { onLoad: (rules: PolicyRule[]) => void; onClose: () => void }) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)' }}
-      onClick={onClose}
-    >
+    <DialogSurface open title={<>Policy Templates by Vertical</>} onClose={onClose} size="wide">
       <div
         className="w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-2xl"
-        style={{ background: 'white', boxShadow: '0 25px 60px rgba(0,0,0,0.25)' }}
+        style={{ background: "var(--ui-surface)", boxShadow: "0 25px 60px var(--ui-text)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -189,9 +185,9 @@ function TemplatesModal({ onLoad, onClose }: { onLoad: (rules: PolicyRule[]) => 
               Choose an industry baseline — rules are added in draft state and never saved until you click Deploy / Save on each one.
             </p>
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-50" style={{ color: 'var(--clavex-neutral)' }}>
+          <Button aria-label="Remove item" variant="secondary" onClick={onClose} className="p-2 rounded-lg hover:bg-gray-50" style={{ color: 'var(--ui-muted)' }}>
             <X size={18} />
-          </button>
+          </Button>
         </div>
 
         {/* Vertical cards */}
@@ -226,7 +222,7 @@ function TemplatesModal({ onLoad, onClose }: { onLoad: (rules: PolicyRule[]) => 
                 {tmpl.rules.map((rule, i) => {
                   const actionDef = ACTIONS.find((a) => a.value === rule.action)
                   return (
-                    <div key={i} className="rounded-lg px-3 py-2" style={{ background: 'white', border: '0.5px solid var(--clavex-border)' }}>
+                    <div key={i} className="rounded-lg px-3 py-2" style={{ background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)' }}>
                       <div className="flex items-start gap-2">
                         <span className="text-xs font-semibold flex-1" style={{ color: 'var(--clavex-ink)' }}>{rule.name}</span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full font-bold flex-shrink-0"
@@ -235,7 +231,7 @@ function TemplatesModal({ onLoad, onClose }: { onLoad: (rules: PolicyRule[]) => 
                         </span>
                       </div>
                       {rule.note && (
-                        <p className="text-[11px] mt-1 leading-snug" style={{ color: 'var(--clavex-neutral)' }}>{rule.note}</p>
+                        <p className="text-[11px] mt-1 leading-snug" style={{ color: 'var(--ui-muted)' }}>{rule.note}</p>
                       )}
                     </div>
                   )
@@ -244,23 +240,23 @@ function TemplatesModal({ onLoad, onClose }: { onLoad: (rules: PolicyRule[]) => 
 
               {/* Load button */}
               <div className="px-5 pb-5">
-                <button
+                <Button variant="primary"
                   onClick={() => { onLoad(buildRulesFromTemplate(tmpl.rules)); onClose() }}
                   className="w-full py-2.5 rounded-lg text-sm font-semibold transition-opacity hover:opacity-90"
-                  style={{ background: tmpl.color, color: 'white' }}
+                  style={{ background: tmpl.color, color: "var(--ui-surface)" }}
                 >
                   Add {tmpl.rules.length} rules to editor
-                </button>
+                </Button>
               </div>
             </div>
           ))}
         </div>
 
-        <p className="text-xs text-center pb-6" style={{ color: 'var(--clavex-neutral)' }}>
+        <p className="text-xs text-center pb-6" style={{ color: 'var(--ui-muted)' }}>
           Rules are added in <strong>draft state</strong> — none are persisted until you click Deploy / Save on each one.
         </p>
       </div>
-    </div>
+    </DialogSurface>
   )
 }
 
@@ -341,8 +337,8 @@ function apiToConditions(conds: Record<string, unknown>): Condition[] {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const card: React.CSSProperties = { background: 'white', border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' }
-const inp: React.CSSProperties = { background: 'white', color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border-subtle)', borderRadius: 8, padding: '6px 10px', fontSize: 13, outline: 'none', width: '100%' }
+const card: React.CSSProperties = { background: "var(--ui-surface)", border: '0.5px solid var(--clavex-border)', borderRadius: 12, padding: '20px 24px' }
+const inp: React.CSSProperties = { background: "var(--ui-surface)", color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border-subtle)', borderRadius: 8, padding: '6px 10px', fontSize: 13, outline: 'none', width: '100%' }
 const sel: React.CSSProperties = { ...inp, cursor: 'pointer' }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -358,25 +354,25 @@ function ConditionRow({ cond, onChange, onRemove }: {
 
   return (
     <div className="flex items-center gap-2">
-      <select style={sel} value={cond.field} onChange={(e) => onChange({ ...cond, field: e.target.value, operator: '', value: '' })}>
+      <Select style={sel} value={cond.field} onChange={(e) => onChange({ ...cond, field: e.target.value, operator: '', value: '' })}>
         <option value="">— pick field —</option>
         {FIELDS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-      </select>
-      <select style={{ ...sel, width: 160, flexShrink: 0 }} value={cond.operator} onChange={(e) => onChange({ ...cond, operator: e.target.value, value: '' })}>
+      </Select>
+      <Select style={{ ...sel, width: 160, flexShrink: 0 }} value={cond.operator} onChange={(e) => onChange({ ...cond, operator: e.target.value, value: '' })}>
         <option value="">— operator —</option>
         {ops.map((op) => <option key={op} value={op}>{op.replace(/_/g, ' ')}</option>)}
-      </select>
+      </Select>
       {needsValue && (
-        <input
+        <Input
           style={{ ...inp, flexShrink: 0, width: 220 }}
           value={cond.value}
           placeholder={fieldDef?.placeholder ?? 'value'}
           onChange={(e) => onChange({ ...cond, value: e.target.value })}
         />
       )}
-      <button onClick={onRemove} className="p-1 rounded hover:bg-red-50 flex-shrink-0" style={{ color: '#f87171' }}>
+      <Button aria-label="Remove item" variant="danger" onClick={onRemove} className="p-1 rounded hover:bg-red-50 flex-shrink-0" style={{ color: "var(--ui-danger-text)" }}>
         <Trash2 size={14} />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -407,11 +403,11 @@ function RuleCard({ rule, onUpdate, onDelete, onSimulate }: {
   }
 
   return (
-    <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+    <Card style={{ ...card, padding: 0, overflow: 'hidden' }}>
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: open ? '0.5px solid var(--clavex-border)' : 'none', background: rule.enabled ? 'white' : 'rgba(0,0,0,0.02)' }}>
-        <GripVertical size={14} style={{ color: 'var(--clavex-neutral)', flexShrink: 0 }} />
-        <input
+      <div className="flex items-center gap-3 px-4 py-3" style={{ borderBottom: open ? '0.5px solid var(--clavex-border)' : 'none', background: rule.enabled ? "var(--ui-surface)" : "var(--ui-text)" }}>
+        <GripVertical size={14} style={{ color: 'var(--ui-muted)', flexShrink: 0 }} />
+        <Input
           style={{ ...inp, flex: 1, fontWeight: 600, border: 'none', padding: '2px 0', background: 'transparent' }}
           value={rule.name}
           onChange={(e) => onUpdate({ ...rule, name: e.target.value })}
@@ -421,25 +417,25 @@ function RuleCard({ rule, onUpdate, onDelete, onSimulate }: {
         <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: `${actionDef?.color}22`, color: actionDef?.color }}>
           {actionDef?.label ?? rule.action}
         </span>
-        <span className="text-xs" style={{ color: 'var(--clavex-neutral)', whiteSpace: 'nowrap' }}>
+        <span className="text-xs" style={{ color: 'var(--ui-muted)', whiteSpace: 'nowrap' }}>
           Priority {rule.priority}
         </span>
-        <button
+        <Button variant="secondary"
           onClick={() => onUpdate({ ...rule, enabled: !rule.enabled })}
           className="text-xs px-2 py-0.5 rounded-full"
-          style={{ background: rule.enabled ? 'rgba(93,202,165,0.12)' : 'rgba(0,0,0,0.05)', color: rule.enabled ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }}
+          style={{ background: rule.enabled ? "var(--ui-muted)" : "var(--ui-text)", color: rule.enabled ? 'var(--ui-action)' : 'var(--ui-muted)' }}
         >
           {rule.enabled ? 'ON' : 'OFF'}
-        </button>
-        <button onClick={onSimulate} className="p-1 rounded hover:bg-green-50" style={{ color: 'var(--clavex-primary)' }} title="Preview">
+        </Button>
+        <Button variant="secondary" onClick={onSimulate} className="p-1 rounded hover:bg-green-50" style={{ color: 'var(--ui-action)' }} title="Preview">
           <Play size={14} />
-        </button>
-        <button onClick={onDelete} className="p-1 rounded hover:bg-red-50" style={{ color: '#f87171' }} title="Delete rule">
+        </Button>
+        <Button variant="danger" onClick={onDelete} className="p-1 rounded hover:bg-red-50" style={{ color: "var(--ui-danger-text)" }} title="Delete rule">
           <Trash2 size={14} />
-        </button>
-        <button onClick={() => setOpen((o) => !o)} className="p-1 rounded" style={{ color: 'var(--clavex-neutral)' }}>
+        </Button>
+        <Button aria-label="Expand or collapse section" variant="secondary" onClick={() => setOpen((o) => !o)} className="p-1 rounded" style={{ color: 'var(--ui-muted)' }}>
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
+        </Button>
       </div>
 
       {/* Body */}
@@ -449,13 +445,13 @@ function RuleCard({ rule, onUpdate, onDelete, onSimulate }: {
           <div className="flex gap-3">
             <div style={{ flex: 1 }}>
               <p className="text-xs font-semibold mb-1.5 uppercase tracking-wide" style={{ color: 'var(--clavex-ink-muted)' }}>Action</p>
-              <select style={sel} value={rule.action} onChange={(e) => onUpdate({ ...rule, action: e.target.value as Action })}>
+              <Select style={sel} value={rule.action} onChange={(e) => onUpdate({ ...rule, action: e.target.value as Action })}>
                 {ACTIONS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-              </select>
+              </Select>
             </div>
             <div style={{ width: 120 }}>
               <p className="text-xs font-semibold mb-1.5 uppercase tracking-wide" style={{ color: 'var(--clavex-ink-muted)' }}>Priority</p>
-              <input style={inp} type="number" min={1} max={9999} value={rule.priority}
+              <Input style={inp} type="number" min={1} max={9999} value={rule.priority}
                 onChange={(e) => onUpdate({ ...rule, priority: parseInt(e.target.value) || 100 })} />
             </div>
           </div>
@@ -463,21 +459,21 @@ function RuleCard({ rule, onUpdate, onDelete, onSimulate }: {
           {/* Conditions */}
           <div>
             <p className="text-xs font-semibold mb-2 uppercase tracking-wide" style={{ color: 'var(--clavex-ink-muted)' }}>
-              Conditions <span style={{ color: 'var(--clavex-neutral)', fontWeight: 400 }}>(ALL must match — leave empty = always matches)</span>
+              Conditions <span style={{ color: 'var(--ui-muted)', fontWeight: 400 }}>(ALL must match — leave empty = always matches)</span>
             </p>
             <div className="space-y-2">
               {(rule._localConditions ?? []).map((cond, i) => (
                 <ConditionRow key={cond.id} cond={cond} onChange={(c) => updateCond(i, c)} onRemove={() => removeCond(i)} />
               ))}
             </div>
-            <button onClick={addCond} className="mt-2 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
-              style={{ background: 'rgba(93,202,165,0.1)', color: 'var(--clavex-primary)' }}>
+            <Button variant="primary" onClick={addCond} className="mt-2 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg"
+              style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-action)' }}>
               <Plus size={12} /> Add condition
-            </button>
+            </Button>
           </div>
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -511,14 +507,14 @@ function SimPanel({ orgId }: { orgId: string; rules?: PolicyRule[] }) {
   }
 
   const outcome = result?.outcome
-  const outcomeColor = outcome?.action === 'allow' ? 'var(--clavex-primary)' : outcome?.action === 'deny' ? '#f87171' : '#fbbf24'
+  const outcomeColor = outcome?.action === 'allow' ? 'var(--ui-action)' : outcome?.action === 'deny' ? "var(--ui-danger-text)" : "var(--ui-warning-text)"
   const OutcomeIcon = outcome?.action === 'allow' ? CheckCircle : outcome?.action === 'deny' ? XCircle : AlertCircle
 
   return (
-    <div style={card}>
+    <Card style={card}>
       <h3 className="text-sm font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--clavex-ink)' }}>
-        <Play size={14} style={{ color: 'var(--clavex-primary)' }} /> Live Preview
-        {loading && <RefreshCw size={12} className="animate-spin ml-auto" style={{ color: 'var(--clavex-neutral)' }} />}
+        <Play size={14} style={{ color: 'var(--ui-action)' }} /> Live Preview
+        {loading && <RefreshCw size={12} className="animate-spin ml-auto" style={{ color: 'var(--ui-muted)' }} />}
       </h3>
       <div className="space-y-2 mb-4">
         {[
@@ -529,7 +525,7 @@ function SimPanel({ orgId }: { orgId: string; rules?: PolicyRule[] }) {
         ].map(({ k, label }) => (
           <div key={k}>
             <p className="text-[11px] font-medium mb-1 uppercase tracking-wide" style={{ color: 'var(--clavex-ink-muted)' }}>{label}</p>
-            <input style={inp} value={form[k]} onChange={set(k)} placeholder="leave empty = any" />
+            <Input style={inp} value={form[k]} onChange={set(k)} placeholder="leave empty = any" />
           </div>
         ))}
       </div>
@@ -542,18 +538,18 @@ function SimPanel({ orgId }: { orgId: string; rules?: PolicyRule[] }) {
           {result.trace.map((t, i) => (
             <div key={i} className="flex items-center gap-2 text-xs py-0.5">
               <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: t.matched ? outcomeColor : 'var(--clavex-border)' }} />
-              <span style={{ color: t.matched ? 'var(--clavex-ink)' : 'var(--clavex-neutral)' }}>{t.rule_name}</span>
+              <span style={{ color: t.matched ? 'var(--clavex-ink)' : 'var(--ui-muted)' }}>{t.rule_name}</span>
               {t.matched && <span className="ml-auto font-medium" style={{ color: outcomeColor }}>→ {t.action}</span>}
             </div>
           ))}
         </div>
       )}
       {!result && !loading && (
-        <p className="text-xs text-center py-4" style={{ color: 'var(--clavex-neutral)' }}>
+        <p className="text-xs text-center py-4" style={{ color: 'var(--ui-muted)' }}>
           Fill in the fields above — result appears automatically
         </p>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -644,7 +640,7 @@ export default function PolicyEditorPage() {
 
   if (loading) return (
     <div className="flex items-center justify-center py-24">
-      <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--clavex-primary)' }} />
+      <RefreshCw size={24} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
     </div>
   )
 
@@ -658,17 +654,17 @@ export default function PolicyEditorPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
+          <Button variant="secondary"
             onClick={() => setShowTemplates(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
-            style={{ background: 'white', color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border)' }}
+            style={{ background: "var(--ui-surface)", color: 'var(--clavex-ink)', border: '0.5px solid var(--clavex-border)' }}
           >
             <Layers size={14} /> From template
-          </button>
-          <button onClick={addRule} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
-            style={{ background: 'var(--clavex-primary)', color: 'white' }}>
+          </Button>
+          <Button variant="primary" onClick={addRule} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold"
+            style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}>
             <Plus size={14} /> New rule
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -676,11 +672,11 @@ export default function PolicyEditorPage() {
         {/* Rules list — 2/3 width */}
         <div className="xl:col-span-2 space-y-4">
           {rules.length === 0 && (
-            <div className="text-center py-16" style={card}>
+            <Card className="text-center py-16" style={card}>
               <Shield size={32} className="mx-auto mb-3" style={{ color: 'var(--clavex-border)' }} />
               <p className="font-semibold" style={{ color: 'var(--clavex-ink)' }}>No rules yet</p>
-              <p className="text-sm mt-1" style={{ color: 'var(--clavex-neutral)' }}>Click "New rule" to add your first policy.</p>
-            </div>
+              <p className="text-sm mt-1" style={{ color: 'var(--ui-muted)' }}>Click "New rule" to add your first policy.</p>
+            </Card>
           )}
           {rules.map((rule, idx) => (
             <div key={rule.id ?? `new-${idx}`} className="relative">
@@ -691,17 +687,17 @@ export default function PolicyEditorPage() {
                 onSimulate={() => {/* focus simulate panel */}}
               />
               <div className="flex justify-end mt-2">
-                <button
+                <Button  variant="primary"
                   onClick={() => saveRule(idx)}
                   disabled={saving === (rule.id ?? `new-${idx}`)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold"
-                  style={{ background: 'var(--clavex-primary)', color: 'white' }}
+                  style={{ background: 'var(--ui-action)', color: "var(--ui-surface)" }}
                 >
                   {saving === (rule.id ?? `new-${idx}`)
                     ? <RefreshCw size={12} className="animate-spin" />
                     : <Save size={12} />}
                   {rule.id ? 'Save' : 'Deploy'}
-                </button>
+                </Button>
               </div>
             </div>
           ))}

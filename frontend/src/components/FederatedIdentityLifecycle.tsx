@@ -1,3 +1,4 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -153,12 +154,12 @@ export function FederatedIdentityLifecycle(props: LifecycleProps) {
       </div>
       {isPending && state === 'verified' && <div className="flex flex-wrap items-center gap-2">
         {props.allowVerifiedAttribute && item.verified_attribute && <label className="text-xs">
-          <input type="checkbox" className="mr-1" checked={!!attributeEnrollment[item.id]}
+          <Input type="checkbox" className="mr-1" checked={!!attributeEnrollment[item.id]}
             onChange={e => setAttributeEnrollment(previous => ({ ...previous, [item.id]: e.target.checked }))} />
           Authorize verified fiscal-number matching
         </label>}
-        <Button size="sm" disabled={busy} onClick={() => {
-          if (window.confirm(`Approve this verified ${provider} identity for the selected local account?`)) props.onDecision(item.id, true, !!props.allowVerifiedAttribute && !!item.verified_attribute && !!attributeEnrollment[item.id])
+        <Button size="sm" disabled={busy} onClick={async () => {
+          if ((await confirmAction(`Approve this verified ${provider} identity for the selected local account?`))) props.onDecision(item.id, true, !!props.allowVerifiedAttribute && !!item.verified_attribute && !!attributeEnrollment[item.id])
         }}>Approve</Button>
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => props.onDecision(item.id, false)}>Reject</Button>
       </div>}
@@ -173,8 +174,8 @@ export function FederatedIdentityLifecycle(props: LifecycleProps) {
         {binding.verified_attribute_matching && <p className="text-xs text-gray-600">Verified fiscal-number matching authorized</p>}
         <p className="break-all font-mono text-xs text-gray-500">{binding.id}</p>
       </div>
-      {!binding.revoked_at && <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
-        if (window.confirm(`Revoke binding ${binding.id} for future login?`)) props.onRevoke(binding.id)
+      {!binding.revoked_at && <Button size="sm" variant="secondary" disabled={busy} onClick={async () => {
+        if ((await confirmAction(`Revoke binding ${binding.id} for future login?`))) props.onRevoke(binding.id)
       }}>Revoke</Button>}
     </li>
   }
@@ -211,7 +212,7 @@ export function FederatedIdentityLifecycle(props: LifecycleProps) {
 
 export function FederationSelfServiceControl({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
   return <label className="block text-sm">
-    <input type="checkbox" className="mr-2" checked={enabled} onChange={event => onChange(event.target.checked)} />
+    <Input type="checkbox" className="mr-2" checked={enabled} onChange={event => onChange(event.target.checked)} />
     Allow self-service linking
     <span className="ml-6 mt-1 block text-gray-600">
       Eligible users must confirm their current password, authenticate upstream and approve the link in Account Security.

@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
 import toast from 'react-hot-toast'
 import { Gauge, Plus, Trash2 } from 'lucide-react'
-import { Button, Card, Input, PageHeader, Spinner, ManagedBadge } from '@/components/ui'
+import { Button, Card, Input, PageHeader, Spinner, ManagedBadge , TableContainer } from '@/components/ui'
 
 interface RateLimits {
   login_per_ip_per_min: number
@@ -30,7 +30,7 @@ export default function RateLimitsPage() {
 
   useEffect(() => {
     if (data && !form) setForm({ ...data, endpoint_limits: data.endpoint_limits ?? {} })
-  }, [data])
+  }, [data, form])
 
   const save = useMutation({
     mutationFn: (body: RateLimits) =>
@@ -86,9 +86,9 @@ export default function RateLimitsPage() {
         <div className="flex items-center gap-3 pb-3" style={{ borderBottom: '0.5px solid var(--clavex-border)' }}>
           <div
             className="flex items-center justify-center w-9 h-9 rounded-lg flex-shrink-0"
-            style={{ background: 'rgba(93,202,165,0.12)' }}
+            style={{ background: "var(--ui-surface-muted)" }}
           >
-            <Gauge size={18} style={{ color: 'var(--clavex-accent, #5DCAA5)' }} />
+            <Gauge size={18} style={{ color: "var(--clavex-accent, var(--ui-success-text))" }} />
           </div>
           <p className="text-sm font-semibold">Global limits</p>
         </div>
@@ -133,9 +133,9 @@ export default function RateLimitsPage() {
 
         {endpointEntries.length > 0 && (
           <div className="rounded-lg overflow-hidden" style={{ border: '0.5px solid var(--clavex-border)' }}>
-            <table className="w-full text-sm">
+            <TableContainer label="Rate Limits table"><table className="w-full text-sm">
               <thead>
-                <tr style={{ background: 'var(--clavex-surface)' }}>
+                <tr style={{ background: 'var(--ui-surface)' }}>
                   <th className="text-left px-4 py-2 text-xs font-semibold">Path</th>
                   <th className="text-left px-4 py-2 text-xs font-semibold">req / min</th>
                   <th className="px-4 py-2" />
@@ -147,17 +147,17 @@ export default function RateLimitsPage() {
                     <td className="px-4 py-2 font-mono text-xs">{path}</td>
                     <td className="px-4 py-2 text-xs">{limit}</td>
                     <td className="px-4 py-2 text-right">
-                      <button
+                      <Button aria-label="Remove item" variant="danger"
                         onClick={() => removeEndpointLimit(path)}
                         className="text-red-400 hover:text-red-600"
                       >
                         <Trash2 size={14} />
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></TableContainer>
           </div>
         )}
 

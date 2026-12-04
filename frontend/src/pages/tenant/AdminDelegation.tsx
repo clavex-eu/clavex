@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Input, Button , Card , TableContainer , Modal } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -48,13 +50,13 @@ interface User {
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const card: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   border: '0.5px solid var(--clavex-border)',
   borderRadius: 12,
   padding: '20px 24px',
 }
 const inp: React.CSSProperties = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -83,10 +85,10 @@ const btn = (variant: 'primary' | 'ghost' | 'danger' = 'primary'): React.CSSProp
   cursor: 'pointer',
   border: variant === 'ghost' ? '0.5px solid var(--clavex-border-subtle)' : 'none',
   background:
-    variant === 'primary' ? 'var(--clavex-primary)'
-    : variant === 'danger'  ? '#ef4444'
-    : 'white',
-  color: variant === 'ghost' ? 'var(--clavex-ink)' : 'white',
+    variant === 'primary' ? 'var(--ui-action)'
+    : variant === 'danger'  ? "var(--ui-danger-text)"
+    : "var(--ui-surface)",
+  color: variant === 'ghost' ? 'var(--clavex-ink)' : "var(--ui-surface)",
 })
 
 // ── Permissions picker ────────────────────────────────────────────────────────
@@ -115,7 +117,7 @@ function PermissionsPicker({
         const perms = all.filter(p => p.resource === resource)
         return (
           <div key={resource} style={{ border: '0.5px solid var(--clavex-border)', borderRadius: 8, overflow: 'hidden' }}>
-            <div style={{ background: 'var(--clavex-surface)', padding: '8px 14px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--clavex-ink-muted)' }}>
+            <div style={{ background: 'var(--ui-surface)', padding: '8px 14px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--clavex-ink-muted)' }}>
               {resource.replace(/_/g, ' ')}
             </div>
             <div style={{ padding: '10px 14px', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -125,11 +127,11 @@ function PermissionsPicker({
                   style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
                   title={p.description}
                 >
-                  <input
+                  <Input
                     type="checkbox"
                     checked={selected.includes(p.token)}
                     onChange={() => toggle(p.token)}
-                    style={{ accentColor: 'var(--clavex-primary)', width: 14, height: 14 }}
+                    style={{ accentColor: 'var(--ui-action)', width: 14, height: 14 }}
                   />
                   <span style={{ fontSize: 12, fontFamily: 'monospace', color: 'var(--clavex-ink)', fontWeight: 500 }}>
                     {p.action}
@@ -187,28 +189,28 @@ function RoleForm({
   }
 
   return (
-    <div style={{ ...card, borderColor: 'var(--clavex-primary)' }} className="space-y-4">
+    <Card style={{ ...card, borderColor: 'var(--ui-action)' }} className="space-y-4">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--clavex-ink)' }}>
           {initial ? 'Edit Admin Role' : 'Create Admin Role'}
         </span>
-        <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-ink-muted)' }} onClick={onCancel}>
+        <Button aria-label="Remove item" variant="unstyled" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--clavex-ink-muted)' }} onClick={onCancel}>
           <X size={16} />
-        </button>
+        </Button>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label style={lbl}>Role Name</label>
-          <input style={inp} value={name} onChange={e => setName(e.target.value)}
+
+          <Input label={<>Role Name</>}  style={inp} value={name} onChange={e => setName(e.target.value)}
             placeholder="e.g. Helpdesk Read-Only" disabled={initial?.is_system} />
           {initial?.is_system && (
-            <p style={{ fontSize: 11, color: '#f59e0b', marginTop: 4 }}>System role — name is immutable.</p>
+            <p style={{ fontSize: 11, color: "var(--ui-warning-text)", marginTop: 4 }}>System role — name is immutable.</p>
           )}
         </div>
         <div>
-          <label style={lbl}>Description</label>
-          <input style={inp} value={desc} onChange={e => setDesc(e.target.value)}
+
+          <Input label={<>Description</>}  style={inp} value={desc} onChange={e => setDesc(e.target.value)}
             placeholder="Optional description for this role" />
         </div>
       </div>
@@ -217,20 +219,20 @@ function RoleForm({
         <label style={{ ...lbl, marginBottom: 8 }}>Permissions</label>
         <PermissionsPicker all={visiblePerms} selected={perms} onChange={setPerms} />
         {hasUnheldSelected && (
-          <p style={{ fontSize: 11, color: '#f59e0b', marginTop: 6 }}>
+          <p style={{ fontSize: 11, color: "var(--ui-warning-text)", marginTop: 6 }}>
             This role includes permissions you don't hold. Remove them to save — you cannot grant permissions beyond your own.
           </p>
         )}
       </div>
 
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-        <button style={btn('ghost')} onClick={onCancel}>Cancel</button>
-        <button style={btn('primary')} onClick={handle} disabled={saving || hasUnheldSelected}>
+        <Button variant="secondary" style={btn('ghost')} onClick={onCancel}>Cancel</Button>
+        <Button variant="secondary" style={btn('primary')} onClick={handle} disabled={saving || hasUnheldSelected}>
           {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
           {initial ? 'Save Changes' : 'Create Role'}
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -295,16 +297,16 @@ function AssignmentsPanel({ orgId, role }: { orgId: string; role: AdminRole }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink)' }}>Assigned Users</span>
         {!showUserSearch && (
-          <button style={btn('ghost')} onClick={() => setShowUserSearch(true)}>
+          <Button variant="secondary" style={btn('ghost')} onClick={() => setShowUserSearch(true)}>
             <Plus size={13} /> Assign User
-          </button>
+          </Button>
         )}
       </div>
 
       {showUserSearch && (
-        <div style={{ ...card, padding: '14px 18px' }} className="space-y-3">
-          <label style={lbl}>Search user by email or name</label>
-          <input
+        <Card style={{ ...card, padding: '14px 18px' }} className="space-y-3">
+
+          <Input label={<>Search user by email or name</>}
             style={inp}
             value={search}
             onChange={e => setSearch(e.target.value)}
@@ -329,23 +331,23 @@ function AssignmentsPanel({ orgId, role }: { orgId: string; role: AdminRole }) {
             </div>
           )}
           {selectedUser && (
-            <div style={{ padding: '8px 12px', background: '#f0fdf4', borderRadius: 8, border: '0.5px solid #86efac', fontSize: 13, color: '#166534' }}>
+            <div style={{ padding: '8px 12px', background: "var(--ui-success-surface)", borderRadius: 8, border: "0.5px solid var(--ui-success-text)", fontSize: 13, color: "var(--ui-success-text)" }}>
               <CheckCircle size={13} style={{ display: 'inline', marginRight: 6 }} />
               {selectedUser.email}
             </div>
           )}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button style={btn('ghost')} onClick={() => { setShowUserSearch(false); setSelectedUser(null); setSearch('') }}>Cancel</button>
-            <button
+            <Button variant="unstyled" style={btn('ghost')} onClick={() => { setShowUserSearch(false); setSelectedUser(null); setSearch('') }}>Cancel</Button>
+            <Button variant="secondary"
               style={btn('primary')}
               disabled={!selectedUser || assign.isPending}
               onClick={() => selectedUser && assign.mutate(selectedUser.id)}
             >
               {assign.isPending ? <Loader2 size={14} className="animate-spin" /> : <UserCheck size={13} />}
               Assign {role.name}
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       {list.length === 0 && !showUserSearch && (
@@ -354,16 +356,16 @@ function AssignmentsPanel({ orgId, role }: { orgId: string; role: AdminRole }) {
         </p>
       )}
       {list.map(a => (
-        <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: 'var(--clavex-surface)', borderRadius: 8, fontSize: 13 }}>
+        <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: 'var(--ui-surface)', borderRadius: 8, fontSize: 13 }}>
           <code style={{ color: 'var(--clavex-ink)', fontSize: 12 }}>{a.user_id}</code>
           <span style={{ color: 'var(--clavex-ink-muted)', fontSize: 11 }}>{new Date(a.created_at).toLocaleDateString()}</span>
-          <button
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#ef4444', padding: 4 }}
+          <Button variant="unstyled"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: "var(--ui-danger-text)", padding: 4 }}
             onClick={() => unassign.mutate({ userId: a.user_id })}
             title="Unassign"
           >
             <UserMinus size={14} />
-          </button>
+          </Button>
         </div>
       ))}
     </div>
@@ -422,7 +424,7 @@ function RoleCard({
   }
 
   return (
-    <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+    <Card style={{ ...card, padding: 0, overflow: 'hidden' }}>
       {/* Header row */}
       <div
         style={{ padding: '14px 20px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12 }}
@@ -434,7 +436,7 @@ function RoleCard({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontWeight: 700, color: 'var(--clavex-ink)', fontSize: 14 }}>{role.name}</span>
             {role.is_system && (
-              <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 20, background: '#f0f9ff', color: '#0369a1', border: '0.5px solid #bae6fd', display: 'flex', alignItems: 'center', gap: 3 }}>
+              <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 20, background: "var(--ui-info-surface)", color: "var(--ui-info-text)", border: "0.5px solid var(--ui-info-surface)", display: 'flex', alignItems: 'center', gap: 3 }}>
                 <Lock size={9} /> system
               </span>
             )}
@@ -445,21 +447,21 @@ function RoleCard({
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           <span style={{ fontSize: 11, color: 'var(--clavex-ink-muted)' }}>{role.permissions.length} permission{role.permissions.length !== 1 ? 's' : ''}</span>
-          <button
+          <Button variant="unstyled"
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: 'var(--clavex-ink-muted)' }}
             onClick={e => { e.stopPropagation(); setEditing(true) }}
             title="Edit"
           >
             <Pencil size={13} />
-          </button>
+          </Button>
           {!role.is_system && (
-            <button
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#ef4444' }}
-              onClick={e => { e.stopPropagation(); if (confirm(`Delete role "${role.name}"?`)) del.mutate() }}
+            <Button variant="unstyled"
+              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: "var(--ui-danger-text)" }}
+              onClick={async e => { e.stopPropagation(); if ((await confirmAction(`Delete role "${role.name}"?`))) del.mutate() }}
               title="Delete"
             >
               <Trash2 size={13} />
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -469,7 +471,7 @@ function RoleCard({
           {/* Permission tags */}
           <div style={{ paddingTop: 14, display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
             {role.permissions.map(p => (
-              <span key={p} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4, fontFamily: 'monospace', background: '#f0fdf4', color: '#166534', border: '0.5px solid #86efac' }}>
+              <span key={p} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4, fontFamily: 'monospace', background: "var(--ui-success-surface)", color: "var(--ui-success-text)", border: "0.5px solid var(--ui-success-text)" }}>
                 {p}
               </span>
             ))}
@@ -477,7 +479,7 @@ function RoleCard({
           <AssignmentsPanel orgId={orgId} role={role} />
         </div>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -543,7 +545,7 @@ export default function AdminDelegationPage() {
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 28 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-            <Shield size={20} style={{ color: 'var(--clavex-primary)' }} />
+            <Shield size={20} style={{ color: 'var(--ui-action)' }} />
             <h1 style={{ fontSize: 20, fontWeight: 700, color: 'var(--clavex-ink)', margin: 0 }}>
               Delegated Admin Roles
             </h1>
@@ -554,51 +556,51 @@ export default function AdminDelegationPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-          <button style={btn('ghost')} onClick={() => qc.invalidateQueries({ queryKey: ['admin-roles', orgId] })}>
+          <Button aria-label="Refresh data" variant="secondary" style={btn('ghost')} onClick={() => qc.invalidateQueries({ queryKey: ['admin-roles', orgId] })}>
             <RefreshCw size={13} />
-          </button>
+          </Button>
           {systemRoles.length === 0 && (
-            <button style={btn('ghost')} onClick={() => ensureSystem.mutate()} disabled={ensureSystem.isPending}>
+            <Button variant="secondary" style={btn('ghost')} onClick={() => ensureSystem.mutate()} disabled={ensureSystem.isPending}>
               {ensureSystem.isPending ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
               Seed System Roles
-            </button>
+            </Button>
           )}
-          <button style={btn('primary')} onClick={() => setCreating(true)} disabled={creating}>
+          <Button variant="primary" style={btn('primary')} onClick={() => setCreating(true)} disabled={creating}>
             <Plus size={13} /> New Role
-          </button>
+          </Button>
         </div>
       </div>
 
       {creating && (
-        <div style={{ marginBottom: 20 }}>
+        <Modal open={creating} title="Create administrative role" size="2xl" onClose={() => setCreating(false)}>
           <RoleForm
             allPerms={allPerms}
             heldTokens={heldTokens}
             onSave={async (name, desc, perms) => { await createRole.mutateAsync({ name, desc, perms }) }}
             onCancel={() => setCreating(false)}
           />
-        </div>
+        </Modal>
       )}
 
       {isLoading && <p style={{ color: 'var(--clavex-ink-muted)', fontSize: 13 }}>Loading…</p>}
 
       {!isLoading && roles.length === 0 && !creating && (
-        <div style={{ ...card, textAlign: 'center', padding: '48px 24px', borderStyle: 'dashed' }}>
+        <Card style={{ ...card, textAlign: 'center', padding: '48px 24px', borderStyle: 'dashed' }}>
           <Shield size={36} style={{ color: 'var(--clavex-ink-muted)', margin: '0 auto 12px' }} />
           <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 8 }}>No admin roles yet</p>
           <p style={{ fontSize: 13, color: 'var(--clavex-ink-muted)', marginBottom: 20 }}>
             Create a custom role or seed the built-in system roles (Org Admin, Read-Only, Helpdesk).
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-            <button style={btn('ghost')} onClick={() => ensureSystem.mutate()} disabled={ensureSystem.isPending}>
+            <Button variant="secondary" style={btn('ghost')} onClick={() => ensureSystem.mutate()} disabled={ensureSystem.isPending}>
               {ensureSystem.isPending ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
               Seed System Roles
-            </button>
-            <button style={btn('primary')} onClick={() => setCreating(true)}>
+            </Button>
+            <Button variant="primary" style={btn('primary')} onClick={() => setCreating(true)}>
               <Plus size={14} /> New Role
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       )}
 
       {systemRoles.length > 0 && (
@@ -625,10 +627,10 @@ export default function AdminDelegationPage() {
           <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--clavex-ink-muted)', userSelect: 'none' }}>
             Permission reference ({allPerms.length} tokens)
           </summary>
-          <div style={{ ...card, marginTop: 10 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+          <Card style={{ ...card, marginTop: 10 }}>
+            <TableContainer label="Admin Delegation table"><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
-                <tr style={{ background: 'var(--clavex-surface)' }}>
+                <tr style={{ background: 'var(--ui-surface)' }}>
                   {['Token', 'Description'].map(h => (
                     <th key={h} style={{ padding: '8px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--clavex-ink-muted)', borderBottom: '0.5px solid var(--clavex-border)' }}>
                       {h}
@@ -644,8 +646,8 @@ export default function AdminDelegationPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
-          </div>
+            </table></TableContainer>
+          </Card>
         </details>
       )}
     </div>

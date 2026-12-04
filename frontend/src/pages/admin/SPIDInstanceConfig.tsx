@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios'
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Download, ShieldCheck } from 'lucide-react'
@@ -49,7 +50,7 @@ export default function SPIDInstanceConfigPage() {
       try {
         const r = await api.get('/spid/instance-config')
         return r.data
-      } catch (err) {
+      } catch (err: unknown) {
         if (isAxiosError(err) && err.response?.status === 404) {
           setIsNew(true)
           return null
@@ -179,9 +180,9 @@ export default function SPIDInstanceConfigPage() {
             )}
           </div>
           {data?.updated_at && !data.managed_credential_id && (
-            <Button variant="secondary" disabled={save.isPending || importCredential.isPending} onClick={() => {
+            <Button variant="secondary" disabled={save.isPending || importCredential.isPending} onClick={async () => {
               const revision = data.updated_at
-              if (revision && window.confirm('Move the registered SPID key to managed custody and keep the existing certificate?')) {
+              if (revision && (await confirmAction('Move the registered SPID key to managed custody and keep the existing certificate?'))) {
                 importCredential.mutate(revision)
               }
             }}>Import existing credential</Button>

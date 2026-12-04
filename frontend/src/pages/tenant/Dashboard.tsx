@@ -2,7 +2,7 @@ import { useParams, Link, useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Users, Shield, KeyRound, Palette, FileText, ArrowRight, ShieldCheck, ShieldAlert, Rocket } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth'
-import { Card } from '@/components/ui'
+import { Card , Button } from '@/components/ui'
 import api, { toArr } from '@/lib/api'
 
 interface SecurityPosture {
@@ -46,7 +46,7 @@ function DonutRing({ pct, center, caption, color }: { pct: number; center: strin
       </svg>
       <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
         <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--clavex-ink)', lineHeight: 1 }}>{center}</span>
-        <span style={{ fontSize: 10, color: 'var(--clavex-neutral)', marginTop: 2 }}>{caption}</span>
+        <span style={{ fontSize: 10, color: 'var(--ui-muted)', marginTop: 2 }}>{caption}</span>
       </div>
     </div>
   )
@@ -58,7 +58,7 @@ function RingMetric({ name, pct, center, caption, raw, color }: { name: string; 
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
       <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)' }}>{name}</p>
       <DonutRing pct={pct} center={center} caption={caption} color={color} />
-      <p style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>{raw}</p>
+      <p style={{ fontSize: 11, color: 'var(--ui-muted)' }}>{raw}</p>
     </div>
   )
 }
@@ -74,7 +74,7 @@ function SecurityPostureWidget({ orgId }: { orgId: string }) {
   if (isLoading || !data) {
     return (
       <Card className="p-5">
-        <div style={{ height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--clavex-neutral)', fontSize: 13 }}>
+        <div style={{ height: 140, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ui-muted)', fontSize: 13 }}>
           Computing posture…
         </div>
       </Card>
@@ -82,7 +82,7 @@ function SecurityPostureWidget({ orgId }: { orgId: string }) {
   }
 
   const score = data.score
-  const color = score >= 80 ? '#16a34a' : score >= 55 ? '#d97706' : '#dc2626'
+  const color = score >= 80 ? "var(--ui-success-text)" : score >= 55 ? "var(--ui-warning-text)" : "var(--ui-danger-text)"
   const Icon = score >= 55 ? ShieldCheck : ShieldAlert
   const label = score >= 80 ? 'Good' : score >= 55 ? 'Fair' : 'Poor'
 
@@ -102,7 +102,7 @@ function SecurityPostureWidget({ orgId }: { orgId: string }) {
       center: data.active_policy_rules > 0 ? `${data.active_policy_rules}` : '—',
       caption: data.active_policy_rules > 0 ? 'rules' : 'no rules',
       raw: data.active_policy_rules > 0 ? `${data.active_policy_rules} rules active` : 'No rules configured',
-      color: data.active_policy_rules > 0 ? pctColor(data.policy_engine) : 'var(--clavex-neutral)',
+      color: data.active_policy_rules > 0 ? pctColor(data.policy_engine) : 'var(--ui-muted)',
     },
     {
       name: 'Anomaly score', pct: data.anomaly_score,
@@ -114,7 +114,7 @@ function SecurityPostureWidget({ orgId }: { orgId: string }) {
   return (
     <Card className="p-5">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase' }}>Security posture</p>
+        <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase' }}>Security posture</p>
         <div
           style={{
             display: 'flex', alignItems: 'center', gap: 6,
@@ -124,7 +124,7 @@ function SecurityPostureWidget({ orgId }: { orgId: string }) {
         >
           <Icon style={{ width: 15, height: 15, color }} />
           <span style={{ fontSize: 15, fontWeight: 800, color, lineHeight: 1 }}>{score}</span>
-          <span style={{ fontSize: 11, color: 'var(--clavex-neutral)' }}>/ 100 · {label}</span>
+          <span style={{ fontSize: 11, color: 'var(--ui-muted)' }}>/ 100 · {label}</span>
         </div>
       </div>
       <div className="grid grid-cols-4 gap-4">
@@ -144,7 +144,7 @@ function DashboardStatCard({ label, value, icon: Icon }: { label: string; value:
     <Card className="relative overflow-hidden px-5 pt-4 pb-5">
       <div className="flex items-start justify-between">
         <div>
-          <p style={{ fontSize: 11, color: 'var(--clavex-neutral)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.6px' }}>{label}</p>
+          <p style={{ fontSize: 11, color: 'var(--ui-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.6px' }}>{label}</p>
           <p style={{ fontSize: 32, fontWeight: 800, color: 'var(--clavex-ink)', letterSpacing: '-1px', lineHeight: 1.1, marginTop: 8 }}>{value}</p>
         </div>
         <div
@@ -157,7 +157,7 @@ function DashboardStatCard({ label, value, icon: Icon }: { label: string; value:
       <div
         style={{
           position: 'absolute', left: 0, right: 0, bottom: 0, height: 3,
-          background: 'linear-gradient(90deg, var(--clavex-primary), var(--clavex-300, #86dcbf))',
+          background: "linear-gradient(90deg, var(--ui-action), var(--clavex-300, var(--ui-success-text)))",
         }}
       />
     </Card>
@@ -201,34 +201,34 @@ export default function TenantDashboard() {
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
             gap: 16, padding: '16px 20px', marginBottom: 28, borderRadius: 10,
-            background: 'linear-gradient(135deg, rgba(93,202,165,0.08) 0%, rgba(29,158,117,0.06) 100%)',
-            border: '0.5px solid rgba(93,202,165,0.35)',
+            background: "linear-gradient(135deg, var(--ui-muted) 0%, var(--ui-success-text) 100%)",
+            border: "0.5px solid var(--ui-muted)",
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--clavex-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <Rocket size={18} color="#fff" />
+            <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--ui-action)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <Rocket size={18} color="var(--ui-muted)" />
             </div>
             <div>
               <p style={{ fontSize: 14, fontWeight: 700, color: 'var(--clavex-ink)', margin: 0 }}>
                 Complete your setup — 5 minutes to first login
               </p>
-              <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', margin: '2px 0 0' }}>
+              <p style={{ fontSize: 12, color: 'var(--ui-muted)', margin: '2px 0 0' }}>
                 Configure branding, create your first user, and generate working code for your app.
               </p>
             </div>
           </div>
-          <button
+          <Button variant="unstyled"
             onClick={() => navigate(`${base}/onboarding`)}
             style={{
               padding: '8px 18px', borderRadius: 8, cursor: 'pointer',
-              background: 'var(--clavex-primary)', color: '#fff',
+              background: 'var(--ui-action)', color: "var(--ui-surface)",
               fontWeight: 600, fontSize: 13, border: 'none', flexShrink: 0,
               display: 'flex', alignItems: 'center', gap: 6,
             }}
           >
             Start setup <ArrowRight size={14} />
-          </button>
+          </Button>
         </div>
       )}
 
@@ -247,7 +247,7 @@ export default function TenantDashboard() {
       )}
 
       {/* Quick links */}
-      <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--clavex-neutral)', textTransform: 'uppercase', marginBottom: 12 }}>
+      <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--ui-muted)', textTransform: 'uppercase', marginBottom: 12 }}>
         Quick access
       </p>
       <div className="grid grid-cols-2 gap-3">
@@ -262,7 +262,7 @@ export default function TenantDashboard() {
               </div>
               <div className="flex-1 min-w-0">
                 <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', fontSize: 14 }}>{label}</p>
-                <p style={{ fontSize: 12, color: 'var(--clavex-neutral)', marginTop: 2 }} className="line-clamp-1">{description}</p>
+                <p style={{ fontSize: 12, color: 'var(--ui-muted)', marginTop: 2 }} className="line-clamp-1">{description}</p>
               </div>
               <ArrowRight className="h-4 w-4 flex-shrink-0 transition-transform group-hover:translate-x-0.5" style={{ color: 'var(--clavex-border)' }} />
             </Card>

@@ -1,9 +1,10 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { ShieldCheck } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
-import { Button, Input, Select, PageHeader, Spinner } from '@/components/ui'
+import { Button, Input, Select, PageHeader, Spinner , Card } from '@/components/ui'
 
 interface CaptchaConfig {
   configured: boolean
@@ -87,7 +88,7 @@ export default function CaptchaPage({ orgId, breadcrumb }: Props) {
               <Button
                 variant="danger"
                 loading={remove.isPending}
-                onClick={() => { if (confirm('Remove CAPTCHA protection?')) remove.mutate() }}
+                onClick={async () => { if ((await confirmAction('Remove CAPTCHA protection?'))) remove.mutate() }}
               >
                 Remove
               </Button>
@@ -99,8 +100,8 @@ export default function CaptchaPage({ orgId, breadcrumb }: Props) {
         }
       />
 
-      <div style={{
-        background: 'white',
+      <Card style={{
+        background: "var(--ui-surface)",
         border: '0.5px solid var(--clavex-border)',
         borderRadius: 'var(--clavex-radius-lg)',
         padding: 28,
@@ -110,12 +111,12 @@ export default function CaptchaPage({ orgId, breadcrumb }: Props) {
         {data?.configured && (
           <div style={{
             display: 'inline-flex', alignItems: 'center', gap: 6,
-            background: isActive ? 'rgba(29,158,117,0.08)' : 'var(--clavex-surface)',
-            border: `0.5px solid ${isActive ? 'rgba(29,158,117,0.3)' : 'var(--clavex-border)'}`,
+            background: isActive ? "var(--ui-success-text)" : 'var(--clavex-surface)',
+            border: `0.5px solid ${isActive ? "var(--ui-success-text)" : 'var(--clavex-border)'}`,
             borderRadius: 20, padding: '4px 12px', marginBottom: 20,
           }}>
-            <ShieldCheck className="h-3.5 w-3.5" style={{ color: isActive ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }} />
-            <span style={{ fontSize: 12, fontWeight: 600, color: isActive ? 'var(--clavex-primary)' : 'var(--clavex-neutral)' }}>
+            <ShieldCheck className="h-3.5 w-3.5" style={{ color: isActive ? 'var(--ui-action)' : 'var(--ui-muted)' }} />
+            <span style={{ fontSize: 12, fontWeight: 600, color: isActive ? 'var(--ui-action)' : 'var(--ui-muted)' }}>
               {isActive ? 'Active' : 'Disabled'}
             </span>
           </div>
@@ -149,11 +150,11 @@ export default function CaptchaPage({ orgId, breadcrumb }: Props) {
           />
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-            <input
+            <Input
               type="checkbox"
               checked={isActive}
               onChange={(e) => { setIsActive(e.target.checked); setDirty(true) }}
-              style={{ accentColor: 'var(--clavex-primary)', width: 16, height: 16 }}
+              style={{ accentColor: 'var(--ui-action)', width: 16, height: 16 }}
             />
             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--clavex-ink)' }}>
               Enable on login page
@@ -162,19 +163,19 @@ export default function CaptchaPage({ orgId, breadcrumb }: Props) {
         </div>
 
         {provider === 'turnstile' && !data?.configured && (
-          <p style={{ marginTop: 20, fontSize: 12, color: 'var(--clavex-neutral)', lineHeight: 1.6 }}>
+          <p style={{ marginTop: 20, fontSize: 12, color: 'var(--ui-muted)', lineHeight: 1.6 }}>
             Get your free Turnstile keys at{' '}
             <a
               href="https://dash.cloudflare.com/?to=/:account/turnstile"
               target="_blank"
               rel="noopener noreferrer"
-              style={{ color: 'var(--clavex-primary)' }}
+              style={{ color: 'var(--ui-action)' }}
             >
               dash.cloudflare.com
             </a>. No account tracking; privacy-friendly.
           </p>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

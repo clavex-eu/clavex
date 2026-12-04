@@ -1,3 +1,4 @@
+import { Input, Button } from '@/components/ui'
 import { useState } from 'react'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
@@ -30,10 +31,10 @@ interface SimulateResponse {
 }
 
 const OUTCOME_STYLES: Record<string, { color: string; bg: string; icon: typeof CheckCircle }> = {
-  allow:  { color: 'var(--clavex-primary)', bg: 'rgba(93,202,165,0.1)',  icon: CheckCircle  },
-  deny:   { color: '#f87171',               bg: 'rgba(239,68,68,0.1)',   icon: XCircle      },
-  mfa:    { color: '#fbbf24',               bg: 'rgba(234,179,8,0.1)',   icon: AlertCircle  },
-  block:  { color: '#f87171',               bg: 'rgba(239,68,68,0.12)',  icon: XCircle      },
+  allow:  { color: 'var(--ui-action)', bg: "var(--ui-surface-muted)",  icon: CheckCircle  },
+  deny:   { color: "var(--ui-danger-text)",               bg: "var(--ui-danger-surface)",   icon: XCircle      },
+  mfa:    { color: "var(--ui-warning-text)",               bg: "var(--ui-warning-surface)",   icon: AlertCircle  },
+  block:  { color: "var(--ui-danger-text)",               bg: "var(--ui-danger-surface)",  icon: XCircle      },
 }
 
 function outcomeStyle(action: string) {
@@ -41,7 +42,7 @@ function outcomeStyle(action: string) {
 }
 
 const fieldStyle = {
-  background: 'white',
+  background: "var(--ui-surface)",
   color: 'var(--clavex-ink)',
   border: '0.5px solid var(--clavex-border-subtle)',
   borderRadius: 8,
@@ -88,7 +89,7 @@ export default function PolicySimulatePage() {
   }
 
   const cardStyle = {
-    background: 'white',
+    background: "var(--ui-surface)",
     border: '0.5px solid var(--clavex-border)',
     borderRadius: 12,
     padding: '20px 24px',
@@ -121,10 +122,8 @@ export default function PolicySimulatePage() {
                 { key: 'request_time', label: 'Request Time',  ph: '2025-06-15T14:00:00Z' },
               ] as { key: keyof SimulateRequest; label: string; ph: string }[]).map(({ key, label, ph }) => (
                 <div key={key}>
-                  <label className="block text-xs font-medium mb-1" style={{ color: 'var(--clavex-ink-subtle)' }}>
-                    {label}
-                  </label>
-                  <input
+
+                  <Input label={<>{label}</>}
                     style={fieldStyle}
                     placeholder={ph}
                     value={form[key]}
@@ -133,19 +132,19 @@ export default function PolicySimulatePage() {
                 </div>
               ))}
             </div>
-            <button
+            <Button variant="primary"
               onClick={run}
               disabled={loading}
               className="mt-5 w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-opacity"
               style={{
-                background: 'var(--clavex-primary)',
-                color: 'white',
+                background: 'var(--ui-action)',
+                color: "var(--ui-surface)",
                 opacity: loading ? 0.6 : 1,
               }}
             >
               <Play size={14} />
               {loading ? 'Running…' : 'Run Simulation'}
-            </button>
+            </Button>
           </div>
 
           {/* Quick presets */}
@@ -159,15 +158,15 @@ export default function PolicySimulatePage() {
                 { label: 'Unusual hour (2 AM UTC)', time: new Date(Date.UTC(new Date().getFullYear(), 0, 15, 2, 0)).toISOString() },
                 { label: 'Unknown country', country: 'KP' },
               ].map(({ label, ...patch }) => (
-                <button
+                <Button  variant="secondary"
                   key={label}
                   onClick={() => setForm((f) => ({ ...f, ...patch }))}
                   className="w-full text-left px-3 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors"
-                  style={{ background: 'rgba(93,202,165,0.04)', color: 'var(--clavex-ink-muted)', border: '1px solid rgba(93,202,165,0.08)' }}
+                  style={{ background: "var(--ui-surface-muted)", color: 'var(--clavex-ink-muted)', border: "1px solid var(--ui-muted)" }}
                 >
-                  <ChevronRight size={10} style={{ color: 'var(--clavex-primary)' }} />
+                  <ChevronRight size={10} style={{ color: 'var(--ui-action)' }} />
                   {label}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -176,7 +175,7 @@ export default function PolicySimulatePage() {
         {/* Results panel */}
         <div className="col-span-3 space-y-4">
           {!result ? (
-            <div className="flex items-center justify-center h-64" style={{ ...cardStyle, color: 'var(--clavex-neutral)', fontSize: 13 }}>
+            <div className="flex items-center justify-center h-64" style={{ ...cardStyle, color: 'var(--ui-muted)', fontSize: 13 }}>
               Run a simulation to see results
             </div>
           ) : (
@@ -192,14 +191,14 @@ export default function PolicySimulatePage() {
                     {result.outcome.action}
                   </p>
                   {result.mfa_required && (
-                    <p className="text-xs mt-0.5" style={{ color: '#fbbf24' }}>⚠ MFA would be required</p>
+                    <p className="text-xs mt-0.5" style={{ color: "var(--ui-warning-text)" }}>⚠ MFA would be required</p>
                   )}
                   {result.outcome.reason && (
                     <p className="text-xs mt-0.5" style={{ color: 'var(--clavex-ink-subtle)' }}>{result.outcome.reason}</p>
                   )}
                 </div>
                 <div className="ml-auto text-right">
-                  <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>evaluated at</p>
+                  <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>evaluated at</p>
                   <p className="text-xs font-mono" style={{ color: 'var(--clavex-ink-subtle)' }}>
                     {new Date(result.evaluated_at).toLocaleTimeString()}
                   </p>
@@ -210,7 +209,7 @@ export default function PolicySimulatePage() {
               <div style={cardStyle}>
                 <h2 className="text-sm font-semibold mb-3" style={{ color: 'var(--clavex-ink)' }}>Rule Evaluation Trace</h2>
                 {result.trace.length === 0 ? (
-                  <p className="text-xs" style={{ color: 'var(--clavex-neutral)' }}>No rules configured for this org</p>
+                  <p className="text-xs" style={{ color: 'var(--ui-muted)' }}>No rules configured for this org</p>
                 ) : (
                   <div className="space-y-2">
                     {result.trace.map((item, i) => (
@@ -219,16 +218,16 @@ export default function PolicySimulatePage() {
                         className="flex items-center gap-3 px-3 py-2.5 rounded-lg"
                         style={{
                           background: item.matched
-                            ? 'rgba(93,202,165,0.06)'
-                            : 'rgba(93,202,165,0.02)',
-                          border: `1px solid ${item.matched ? 'rgba(93,202,165,0.2)' : 'rgba(93,202,165,0.05)'}`,
+                            ? "var(--ui-muted)"
+                            : "var(--ui-muted)",
+                          border: `1px solid ${item.matched ? "var(--ui-muted)" : "var(--ui-muted)"}`,
                           opacity: item.enabled ? 1 : 0.45,
                         }}
                       >
                         {/* Match indicator */}
                         <span
                           className="flex-shrink-0 w-2 h-2 rounded-full"
-                          style={{ background: item.matched ? 'var(--clavex-primary)' : 'rgba(196,223,240,0.15)' }}
+                          style={{ background: item.matched ? 'var(--ui-action)' : "var(--ui-muted)" }}
                         />
                         {/* Rule info */}
                         <div className="flex-1 min-w-0">
@@ -237,12 +236,12 @@ export default function PolicySimulatePage() {
                               {item.rule_name}
                             </span>
                             {!item.enabled && (
-                              <span className="text-[10px] px-1.5 rounded" style={{ background: 'rgba(196,223,240,0.08)', color: 'var(--clavex-neutral)' }}>
+                              <span className="text-[10px] px-1.5 rounded" style={{ background: "var(--ui-surface-muted)", color: 'var(--ui-muted)' }}>
                                 disabled
                               </span>
                             )}
                           </div>
-                          <p className="text-[10px] mt-0.5" style={{ color: 'var(--clavex-neutral)' }}>
+                          <p className="text-[10px] mt-0.5" style={{ color: 'var(--ui-muted)' }}>
                             priority {item.priority}
                           </p>
                         </div>
@@ -259,7 +258,7 @@ export default function PolicySimulatePage() {
                         {/* Matched indicator */}
                         <span
                           className="flex-shrink-0 text-[10px] font-semibold"
-                          style={{ color: item.matched ? 'var(--clavex-primary)' : 'rgba(196,223,240,0.2)' }}
+                          style={{ color: item.matched ? 'var(--ui-action)' : "var(--ui-muted)" }}
                         >
                           {item.matched ? '✓ matched' : '—'}
                         </span>

@@ -1,3 +1,5 @@
+import { confirmAction } from '@/components/ui/ConfirmationHost'
+import { Select, Input, Button , Card } from '@/components/ui'
 import FederationCredentials from '@/components/FederationCredentials'
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -27,12 +29,12 @@ const LABELS: Record<string, { title: string; subtitle: string; rotatePath: stri
 }
 
 const card: React.CSSProperties = {
-  background: 'var(--clavex-surface)', border: '0.5px solid var(--clavex-border)',
+  background: 'var(--ui-surface)', border: '0.5px solid var(--clavex-border)',
   borderRadius: 12, padding: '20px 24px', marginBottom: 16,
 }
 const inputStyle: React.CSSProperties = {
   padding: '6px 10px', borderRadius: 8, border: '0.5px solid var(--clavex-border)',
-  fontSize: 13, background: 'white', color: 'var(--clavex-text)', width: 90,
+  fontSize: 13, background: "var(--ui-surface)", color: 'var(--clavex-text)', width: 90,
 }
 const btn: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 6, padding: '7px 14px', borderRadius: 8,
@@ -68,40 +70,40 @@ function KeyCard({ entry }: { entry: KeyEntry }) {
   const dirty = policy !== entry.rotation_policy || interval !== entry.rotation_interval_days
 
   return (
-    <div style={card}>
+    <Card style={card}>
       <h2 style={{ fontSize: 15, fontWeight: 600, margin: 0 }}>{meta.title}</h2>
-      <p style={{ fontSize: 12, margin: '2px 0 0', color: 'var(--clavex-neutral)' }}>{meta.subtitle}</p>
-      <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--clavex-neutral)' }}>
+      <p style={{ fontSize: 12, margin: '2px 0 0', color: 'var(--ui-muted)' }}>{meta.subtitle}</p>
+      <p style={{ fontSize: 12, margin: '6px 0 0', color: 'var(--ui-muted)' }}>
         Last rotated: <strong>{formatDate(entry.last_rotated_at)}</strong>
       </p>
 
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, marginTop: 16, flexWrap: 'wrap' }}>
         <div>
-          <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Rotation policy</label>
-          <select value={policy} onChange={e => setPolicy(e.target.value)} style={{ ...inputStyle, width: 140 }}>
+
+          <Select label={<>Rotation policy</>}  value={policy} onChange={e => setPolicy(e.target.value)} style={{ ...inputStyle, width: 140 }}>
             <option value="manual">Manual</option>
             <option value="scheduled">Scheduled</option>
-          </select>
+          </Select>
         </div>
         {policy === 'scheduled' && (
           <div>
-            <label style={{ fontSize: 12, fontWeight: 500, display: 'block', marginBottom: 4 }}>Every (days)</label>
-            <input type="number" min={1} max={3650} value={interval}
+
+            <Input label={<>Every (days)</>}  type="number" min={1} max={3650} value={interval}
               onChange={e => setInterval(parseInt(e.target.value) || 90)} style={inputStyle} />
           </div>
         )}
-        <button style={{ ...btn, background: 'var(--clavex-primary)', color: 'white', opacity: dirty && !save.isPending ? 1 : 0.5 }}
+        <Button variant="primary" style={{ ...btn, background: 'var(--ui-action)', color: "var(--ui-surface)", opacity: dirty && !save.isPending ? 1 : 0.5 }}
           disabled={!dirty || save.isPending}
           onClick={() => save.mutate({ rotation_policy: policy, rotation_interval_days: interval })}>
           Save policy
-        </button>
-        <button style={{ ...btn, background: 'transparent', color: 'var(--clavex-text)', border: '0.5px solid var(--clavex-border)' }}
+        </Button>
+        <Button  variant="unstyled" style={{ ...btn, background: 'transparent', color: 'var(--clavex-text)', border: '0.5px solid var(--clavex-border)' }}
           disabled={rotate.isPending}
-          onClick={() => { if (confirm('Rotate this global signing key now? The retired key stays in JWKS during the grace window.')) rotate.mutate() }}>
+          onClick={async () => { if ((await confirmAction('Rotate this global signing key now? The retired key stays in JWKS during the grace window.'))) rotate.mutate() }}>
           <RotateCw size={14} /> {rotate.isPending ? 'Rotating…' : 'Rotate now'}
-        </button>
+        </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -116,11 +118,11 @@ function WalletSigningAdministration() {
     <h2 className="text-lg font-semibold">Wallet issuing certificates</h2>
     <p className="text-sm text-slate-600">Manage mdoc Document Signers for each organisation. Metadata and SD-JWT certificates currently use installation configuration.</p>
     <label className="block text-sm" htmlFor="wallet-signing-org">Organisation
-      <select aria-label="Organisation" id="wallet-signing-org" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2"
+      <Select aria-label="Organisation" id="wallet-signing-org" className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2"
         value={orgId} onChange={e => setSelected(e.target.value)}>
         <option value="">Select an organisation</option>
         {orgs.data?.map(o => <option key={o.id} value={o.id}>{o.name} ({o.slug})</option>)}
-      </select>
+      </Select>
     </label>
     {orgs.isError && <p role="alert" className="text-sm text-red-700">Unable to load organisations.</p>}
     {orgId && <WalletIssuerCertificates key={orgId} orgId={orgId} />}
@@ -136,16 +138,16 @@ export default function SuperadminSigningKeysPage() {
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
-        <KeyRound size={22} color="var(--clavex-primary)" />
+        <KeyRound size={22} color="var(--ui-action)" />
         <div>
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Installation Signing Keys</h1>
-          <p style={{ fontSize: 13, margin: 0, color: 'var(--clavex-neutral)' }}>
+          <p style={{ fontSize: 13, margin: 0, color: 'var(--ui-muted)' }}>
             Installation OIDC and PQC keys. Tenant administrators manage their own signing keys from the tenant console; these actions do not rotate tenant keys.
           </p>
         </div>
       </div>
       {isLoading ? (
-        <p style={{ color: 'var(--clavex-neutral)', fontSize: 13 }}>Loading…</p>
+        <p style={{ color: 'var(--ui-muted)', fontSize: 13 }}>Loading…</p>
       ) : (
         (data?.keys ?? []).map(k => <KeyCard key={k.key_kind} entry={k} />)
       )}
