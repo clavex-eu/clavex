@@ -10,9 +10,9 @@ RUN dpkg-deb -x /tmp/ca-certificates.deb /ca-package \
     && echo 'e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7  /out/ca-certificates.crt' | sha256sum -c - \
     && dpkg-deb -e /tmp/ca-certificates.deb /ca-control \
     && sed '/^Package:/a Status: install ok installed' /ca-control/control > /out/dpkg/ca-certificates \
-    && cp /ca-control/md5sums /out/dpkg/ca-certificates \
+    && cp /ca-control/md5sums /out/dpkg/ca-certificates.md5sums \
     && dpkg-query -s tzdata > /out/dpkg/tzdata \
-    && cp /var/lib/dpkg/info/tzdata.md5sums /out/dpkg/tzdata.md5sums.md5sums
+    && cp /var/lib/dpkg/info/tzdata.md5sums /out/dpkg/tzdata.md5sums
 
 FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 RUN apk update && apk upgrade --no-cache && apk add --no-cache git ca-certificates tzdata
