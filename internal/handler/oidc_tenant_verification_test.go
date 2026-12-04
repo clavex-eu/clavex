@@ -85,7 +85,10 @@ func TestTenantTokenIntrospectionAndRevocation(t *testing.T) {
 	f := vciFixture(t)
 	h, clientID, secret := confidentialWallet(t, f)
 	ctx := context.Background()
-	h.WithOrgSigners(oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{43}, f.h.keys))
+	cache := oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{43}, f.h.keys)
+	_, err := cache.GenerateForOrg(ctx, f.org.ID)
+	require.NoError(t, err)
+	h.WithOrgSigners(cache)
 	tc := h.newTC("https://issuer.example/" + f.org.Slug)
 	require.NoError(t, h.applyOrgOverrides(ctx, tc, f.org, nil))
 	token, jti, err := tc.IssueAccessToken(clientID, "openid", nil, nil, nil)
@@ -96,11 +99,17 @@ func TestTenantTokenIntrospectionAndRevocation(t *testing.T) {
 		_, err := f.pool.Exec(ctx, `DELETE FROM organizations WHERE id=$1`, other.ID)
 		require.NoError(t, err)
 	})
+	otherClient, otherSecret, err := h.clients.Create(ctx, other.ID, "cache-other-"+uuid.NewString(), "cache", []string{}, nil, nil, nil, nil, false)
+	require.NoError(t, err)
 	call := func(slug, path string, fn echo.HandlerFunc) *httptest.ResponseRecorder {
 		body := url.Values{"token": {token}, "token_type_hint": {"access_token"}}
 		req := httptest.NewRequest(http.MethodPost, "https://issuer.example/"+slug+"/"+path, strings.NewReader(body.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.SetBasicAuth(clientID, secret)
+		if slug == other.Slug {
+			req.SetBasicAuth(otherClient.ClientID, otherSecret)
+		} else {
+			req.SetBasicAuth(clientID, secret)
+		}
 		rec := httptest.NewRecorder()
 		e := echo.New()
 		c := e.NewContext(req, rec)

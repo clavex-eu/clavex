@@ -18,12 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/clavex-eu/clavex/internal/config"
 	"github.com/clavex-eu/clavex/internal/mdoc"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oid4w"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/session"
+	managementjwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
@@ -248,8 +250,12 @@ func linkAPICall(t *testing.T, f cibaWalletFixture, method string, user uuid.UUI
 	c := e.NewContext(req, rec)
 	c.SetParamNames("org_id", "user_id", "link_id")
 	c.SetParamValues(f.org.ID.String(), user.String(), link)
+	authConfig := &config.Config{}
+	authConfig.Auth.AdminSecret = "wallet-identity-isolated-management-secret"
 	if claims != nil {
-		c.Set("claims", claims)
+		token, err := managementjwt.NewWithClaims(managementjwt.SigningMethodHS256, claims).SignedString([]byte(authConfig.Auth.AdminSecret))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	h := NewWalletIdentityHandler(f.pool, f.vciIssuanceFixture.h.cfg)
 	var handler echo.HandlerFunc
@@ -261,7 +267,7 @@ func linkAPICall(t *testing.T, f cibaWalletFixture, method string, user uuid.UUI
 	default:
 		handler = h.List
 	}
-	if err := middleware.RequireResourcePermission("users")(handler)(c); err != nil {
+	if err := middleware.RequireAdminJWT(authConfig)(middleware.RequireResourcePermission("users")(handler))(c); err != nil {
 		e.HTTPErrorHandler(err, c)
 	}
 	return rec

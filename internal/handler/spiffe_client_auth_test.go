@@ -271,7 +271,13 @@ func TestPublicSPIFFERegistrationValidation(t *testing.T) {
 	tests[2].Scope = ""
 	tests[3].DpopBoundAccessTokens = true
 	tests[4].TLSClientCertBoundAccessTokens = true
+	// Approved experimental registration syntax does not itself admit token use;
+	// actual WIT authentication still requires the explicit pinned runtime policy.
+	wit := base
+	wit.TokenEndpointAuthMethod = "spiffe_wit"
+	require.NoError(t, validateSPIFFERegistration(wit))
 	tests[5].TokenEndpointAuthMethod = "spiffe_wit"
+	tests[5].SPIFFEID = ""
 	tests[6].TokenEndpointAuthMethod = "spiffe_unknown"
 	tests[7].TokenEndpointAuthMethod = spiffe.X509Method
 	tests[7].SPIFFEID = "spiffe://r1.invalid"

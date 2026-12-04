@@ -2342,7 +2342,10 @@
             "format": "int64"
           },
           "authority_hints": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string",
               "format": "uri"
@@ -13234,6 +13237,326 @@
           }
         },
         "additionalProperties": false
+      },
+      "FederationSubordinateInput": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "jwks_uri": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "jwks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "metadata_override": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "metadata_policy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "constraints": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "entity_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "trust_mark_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "statement_lifetime_seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity_id"
+        ]
+      },
+      "FederationSubordinateUpdate": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "jwks_uri": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "jwks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "metadata_override": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "metadata_policy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "constraints": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "entity_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "trust_mark_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "statement_lifetime_seconds": {
+            "type": "integer"
+          }
+        }
+      },
+      "FederationSubordinateRecord": {
+        "type": "object",
+        "properties": {
+          "entity_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "jwks_uri": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "jwks": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "metadata_override": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "metadata_policy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "constraints": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "entity_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "trust_mark_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "statement_lifetime_seconds": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "entity_id",
+          "name",
+          "jwks_uri",
+          "status",
+          "jwks",
+          "metadata_override",
+          "metadata_policy",
+          "constraints",
+          "entity_types",
+          "trust_mark_ids",
+          "statement_lifetime_seconds",
+          "id",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "FederationTrustMarkTypeInput": {
+        "type": "object",
+        "properties": {
+          "trust_mark_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "logo_uri": {
+            "type": "string"
+          },
+          "ref_uri": {
+            "type": "string"
+          },
+          "lifetime_seconds": {
+            "type": "integer",
+            "description": "Zero or omitted uses 31536000 seconds."
+          }
+        },
+        "required": [
+          "trust_mark_id"
+        ]
+      },
+      "FederationTrustMarkTypeRecord": {
+        "type": "object",
+        "properties": {
+          "TrustMarkID": {
+            "type": "string"
+          },
+          "Name": {
+            "type": "string"
+          },
+          "Description": {
+            "type": "string"
+          },
+          "LogoURI": {
+            "type": "string"
+          },
+          "RefURI": {
+            "type": "string"
+          },
+          "ID": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "OrgID": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "LifetimeSecs": {
+            "type": "integer"
+          },
+          "CreatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "TrustMarkID",
+          "Name",
+          "Description",
+          "LogoURI",
+          "RefURI",
+          "ID",
+          "OrgID",
+          "LifetimeSecs",
+          "CreatedAt"
+        ]
+      },
+      "FederationTrustMarkRevocation": {
+        "type": "object",
+        "properties": {
+          "trust_mark_id": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trust_mark_id",
+          "sub"
+        ]
       }
     },
     "securitySchemes": {
@@ -37509,7 +37832,7 @@
       "post": {
         "operationId": "adminFederationSubordinateRegister",
         "summary": "adminFederationSubordinateRegister",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Validate and upsert the organization-scoped record.",
         "tags": [
           "Federation contracts"
         ],
@@ -37519,7 +37842,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -37536,19 +37860,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -37558,6 +37870,19 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "201": {
+            "description": "Persisted subordinate record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationSubordinateRecord"
+                }
+              }
+            }
           }
         },
         "x-clavex-route-registration": {
@@ -37599,12 +37924,21 @@
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
         ],
-        "x-clavex-currently-unavailable": true
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationSubordinateInput"
+              }
+            }
+          }
+        }
       },
       "get": {
         "operationId": "adminFederationSubordinatesList",
         "summary": "adminFederationSubordinatesList",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Read the organization-scoped persisted federation record(s).",
         "tags": [
           "Federation contracts"
         ],
@@ -37614,8 +37948,18 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional status filter. all disables filtering; omitted/empty is passed through to the repository."
           }
         ],
         "security": [
@@ -37631,19 +37975,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -37653,6 +37985,34 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "200": {
+            "description": "Subordinate records and count; an empty collection is [].",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "subordinates": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FederationSubordinateRecord"
+                      }
+                    },
+                    "count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "subordinates",
+                    "count"
+                  ]
+                }
+              }
+            }
           }
         },
         "x-clavex-route-registration": {
@@ -37693,13 +38053,12 @@
           "internal/middleware/middleware.go",
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
-        ],
-        "x-clavex-currently-unavailable": true
+        ]
       },
       "put": {
         "operationId": "adminFederationSubordinateUpdate",
         "summary": "adminFederationSubordinateUpdate",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Validate and upsert the subordinate identified by entity_id; query identifier takes precedence over body.",
         "tags": [
           "Federation contracts"
         ],
@@ -37709,8 +38068,18 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact subordinate entity identifier; URLs must be query encoded."
           }
         ],
         "security": [
@@ -37726,19 +38095,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -37748,6 +38105,19 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "200": {
+            "description": "Persisted subordinate record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationSubordinateRecord"
+                }
+              }
+            }
           }
         },
         "x-clavex-route-registration": {
@@ -37789,12 +38159,21 @@
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
         ],
-        "x-clavex-currently-unavailable": true
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationSubordinateUpdate"
+              }
+            }
+          }
+        }
       },
       "delete": {
         "operationId": "adminFederationSubordinateRevoke",
         "summary": "adminFederationSubordinateRevoke",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Revoke the identified organization-scoped record; this does not delete another organization’s data.",
         "tags": [
           "Federation contracts"
         ],
@@ -37804,8 +38183,18 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact subordinate entity identifier; URLs must be query encoded."
           }
         ],
         "security": [
@@ -37821,19 +38210,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -37843,6 +38220,12 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "204": {
+            "description": "Subordinate status set to revoked."
           }
         },
         "x-clavex-route-registration": {
@@ -37883,15 +38266,14 @@
           "internal/middleware/middleware.go",
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
-        ],
-        "x-clavex-currently-unavailable": true
+        ]
       }
     },
     "/api/v1/organizations/{org_id}/federation/subordinates/detail": {
       "get": {
         "operationId": "adminFederationSubordinateGet",
         "summary": "adminFederationSubordinateGet",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Read the organization-scoped persisted federation record(s).",
         "tags": [
           "Federation contracts"
         ],
@@ -37901,8 +38283,18 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact subordinate entity identifier; URLs must be query encoded."
           }
         ],
         "security": [
@@ -37918,19 +38310,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -37940,6 +38320,19 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "200": {
+            "description": "Subordinate record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationSubordinateRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Subordinate not found (including repository lookup failure)."
           }
         },
         "x-clavex-route-registration": {
@@ -37980,15 +38373,14 @@
           "internal/middleware/middleware.go",
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
-        ],
-        "x-clavex-currently-unavailable": true
+        ]
       }
     },
     "/api/v1/organizations/{org_id}/federation/trust-mark-types": {
       "post": {
         "operationId": "adminFederationTrustMarkTypeSet",
         "summary": "adminFederationTrustMarkTypeSet",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Validate and upsert the organization-scoped record.",
         "tags": [
           "Federation contracts"
         ],
@@ -37998,7 +38390,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -38015,19 +38408,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -38037,6 +38418,19 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "201": {
+            "description": "Saved type; repository field names are capitalized.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationTrustMarkTypeRecord"
+                }
+              }
+            }
           }
         },
         "x-clavex-route-registration": {
@@ -38078,12 +38472,21 @@
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
         ],
-        "x-clavex-currently-unavailable": true
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationTrustMarkTypeInput"
+              }
+            }
+          }
+        }
       },
       "get": {
         "operationId": "adminFederationTrustMarkTypesList",
         "summary": "adminFederationTrustMarkTypesList",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Read the organization-scoped persisted federation record(s).",
         "tags": [
           "Federation contracts"
         ],
@@ -38093,7 +38496,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -38110,19 +38514,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -38132,6 +38524,25 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "200": {
+            "description": "Repository records; no records serializes as null.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/components/schemas/FederationTrustMarkTypeRecord"
+                  }
+                }
+              }
+            }
           }
         },
         "x-clavex-route-registration": {
@@ -38172,15 +38583,14 @@
           "internal/middleware/middleware.go",
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
-        ],
-        "x-clavex-currently-unavailable": true
+        ]
       }
     },
     "/api/v1/organizations/{org_id}/federation/trust-marks": {
       "delete": {
         "operationId": "adminFederationTrustMarkRevoke",
         "summary": "adminFederationTrustMarkRevoke",
-        "description": "RequireAdminJWT (management HMAC bearer/session or X-API-Key), cookie CSRF on mutations, RequireOrgAccess and security read/write permission (federation permission for fedTAG) apply. Explicit empty permissions deny; legacy nil permissions are unrestricted. Currently unavailable after successful management authorization: mounted parameter is org_id, but handler unconditionally parses id first and returns 400 invalid UUID: id. The source comment describing :id or /:entity_id is not the real route. No body/query, persistence or trust issuance is reached. R13-CONTRACT-004 requires a separately approved runtime compatibility patch.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Revoke the identified organization-scoped record; this does not delete another organization’s data.",
         "tags": [
           "Federation contracts"
         ],
@@ -38190,7 +38600,8 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
@@ -38207,19 +38618,7 @@
         ],
         "responses": {
           "400": {
-            "description": "After valid tenant/permission authentication: invalid UUID: id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
+            "description": "Invalid organization UUID, malformed body or invalid/missing required identifier."
           },
           "401": {
             "description": "Missing/invalid management credentials"
@@ -38229,6 +38628,15 @@
           },
           "503": {
             "description": "Existing global periodic licensing/grace enforcement blocks data-plane access; it does not waive tenant or permission checks"
+          },
+          "500": {
+            "description": "Repository/authority mutation failure."
+          },
+          "204": {
+            "description": "Trust mark revoked."
+          },
+          "404": {
+            "description": "Trust mark not found."
           }
         },
         "x-clavex-route-registration": {
@@ -38270,7 +38678,16 @@
           "internal/middleware/csrf.go",
           "internal/handler/federation_ta.go"
         ],
-        "x-clavex-currently-unavailable": true
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationTrustMarkRevocation"
+              }
+            }
+          }
+        }
       },
       "post": {
         "operationId": "adminIssueFederationTrustMark",
@@ -50201,7 +50618,10 @@
                       "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
                     },
                     "shared_anchors": {
-                      "type": "array",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
                       "items": {
                         "type": "object",
                         "properties": {
@@ -50511,7 +50931,10 @@
                       "$ref": "#/components/schemas/OpenIDFederationAuthoritySettings"
                     },
                     "shared_anchors": {
-                      "type": "array",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
                       "items": {
                         "type": "object",
                         "properties": {
