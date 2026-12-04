@@ -106,53 +106,28 @@ func (s *EncKeySet) load(ctx context.Context) error {
 // bootstrap generates a fresh RSA-2048 key and stores it as the first active
 // encryption key.
 func (s *EncKeySet) bootstrap(ctx context.Context) error {
-	priv, kid, keyEnc, err := s.generateAndEncrypt()
+	_, kid, encrypted, err := s.generateAndEncrypt()
 	if err != nil {
 		return fmt.Errorf("enc keyset: bootstrap generate key: %w", err)
 	}
-
-	if err := s.repo.InsertEnc(ctx, kid, EncKeyAlgorithm, keyEnc); err != nil {
-		return fmt.Errorf("enc keyset: bootstrap insert key: %w", err)
+	if err = s.repo.ReplaceInstallationEncryptionKey(ctx, kid, EncKeyAlgorithm, encrypted, true); err != nil {
+		return fmt.Errorf("enc keyset: bootstrap persist key: %w", err)
 	}
-
-	s.mu.Lock()
-	s.activeKey = priv
-	s.kid = kid
-	s.decryptKeys = []*rsa.PrivateKey{priv}
-	s.jwkObject = buildEncJWKObject(&priv.PublicKey, kid)
-	s.mu.Unlock()
-	return nil
+	// A concurrent replica may have won. Load the authoritative winner, never
+	// publish a generated private key that was not committed.
+	return s.load(ctx)
 }
 
-// Rotate retires the current active encryption key and promotes a freshly
-// generated one. The retired key remains in the decrypt set for the grace
-// window so request objects encrypted to the old public key still decrypt.
+// Rotate preserves the existing grace window while replacing keys atomically.
 func (s *EncKeySet) Rotate(ctx context.Context) error {
-	priv, kid, keyEnc, err := s.generateAndEncrypt()
+	_, kid, encrypted, err := s.generateAndEncrypt()
 	if err != nil {
 		return fmt.Errorf("enc keyset: rotate generate key: %w", err)
 	}
-
-	if err := s.repo.RetireActiveEnc(ctx); err != nil {
-		return fmt.Errorf("enc keyset: rotate retire active key: %w", err)
+	if err = s.repo.ReplaceInstallationEncryptionKey(ctx, kid, EncKeyAlgorithm, encrypted, false); err != nil {
+		return fmt.Errorf("enc keyset: rotate persist key: %w", err)
 	}
-
-	if err := s.repo.InsertEnc(ctx, kid, EncKeyAlgorithm, keyEnc); err != nil {
-		return fmt.Errorf("enc keyset: rotate insert new key: %w", err)
-	}
-
-	decryptKeys, err := s.loadDecryptKeys(ctx)
-	if err != nil {
-		return fmt.Errorf("enc keyset: rotate reload decrypt keys: %w", err)
-	}
-
-	s.mu.Lock()
-	s.activeKey = priv
-	s.kid = kid
-	s.decryptKeys = decryptKeys
-	s.jwkObject = buildEncJWKObject(&priv.PublicKey, kid)
-	s.mu.Unlock()
-	return nil
+	return s.load(ctx)
 }
 
 // DecryptJWE decrypts a compact JWE request object, trying the active key first

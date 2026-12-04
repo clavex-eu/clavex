@@ -569,3 +569,32 @@ func (r *SigningKeyRepository) PendingPQCResetScopes(ctx context.Context) ([]*uu
 	}
 	return scopes, rows.Err()
 }
+
+// ReplaceInstallationEncryptionKey serializes JAR encryption bootstrap/rotation
+// with the existing installation custody lock. Retirement and insertion commit
+// together; a failed insert cannot remove the currently usable key.
+func (r *SigningKeyRepository) ReplaceInstallationEncryptionKey(ctx context.Context, kid, algorithm string, encrypted []byte, provisionOnly bool) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('clavex:signing:installation',0))`); err != nil {
+		return err
+	}
+	var current string
+	err = tx.QueryRow(ctx, `SELECT kid FROM signing_keys WHERE org_id IS NULL AND key_use='enc' AND pqc_algorithm IS NULL AND status='active' FOR UPDATE`).Scan(&current)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil && provisionOnly {
+		return tx.Commit(ctx)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE signing_keys SET status='retired',retired_at=NOW(),expires_at=NOW()+$1 WHERE org_id IS NULL AND key_use='enc' AND pqc_algorithm IS NULL AND status='active'`, signingKeyGracePeriod); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO signing_keys(kid,algorithm,key_enc,status,org_id,key_use) VALUES($1,$2,$3,'active',NULL,'enc')`, kid, algorithm, encrypted); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
