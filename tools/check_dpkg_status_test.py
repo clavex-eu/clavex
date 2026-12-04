@@ -16,6 +16,9 @@ class DpkgStatusTest(unittest.TestCase):
                 (root / name).write_text(f'Package: {name}\nStatus: install ok installed\nVersion: 1\n\n')
                 (root / (name + '.md5sums')).write_text('0' * 32 + '  file\n')
             self.assertEqual({'ca-certificates': '1', 'tzdata': '1'}, module.inspect(root))
+            # Distroless also carries package-control records without a Status field.
+            (root / 'base-files').write_text('Package: base-files\nVersion: 12\n\n')
+            self.assertEqual('12', module.inspect(root)['base-files'])
             (root / 'ca-certificates').write_text('0' * 32 + '  usr/sbin/update-ca-certificates\n')
             with self.assertRaises(ValueError):
                 module.inspect(root)

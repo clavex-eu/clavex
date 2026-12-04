@@ -12,7 +12,7 @@ def inspect(directory):
         if not path.is_file() or path.name.endswith('.md5sums'):
             continue
         record = Parser().parsestr(path.read_text())
-        if record.defects or not all(record.get(k) for k in ('Package', 'Version', 'Status')):
+        if record.defects or not all(record.get(k) for k in ('Package', 'Version')):
             raise ValueError(f'malformed package status: {path.name}')
         packages[record['Package']] = record['Version']
     for required in ('ca-certificates', 'tzdata'):
