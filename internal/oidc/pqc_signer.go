@@ -1,42 +1,5 @@
-// Package oidc — Post-Quantum Cryptography signing support.
-//
-// # Standards
-//
-//   - NIST FIPS 203 (ML-KEM / Kyber):  key encapsulation — not yet wired in Clavex;
-//     included here for reference as the transport-layer complement to ML-DSA.
-//   - NIST FIPS 204 (ML-DSA / Dilithium): digital signatures — implemented below via
-//     ML-DSA-65 (security level 3, equivalent to AES-192).
-//   - NIST FIPS 205 (SLH-DSA / SPHINCS+): hash-based signatures — roadmap item;
-//     conservative alternative that makes no lattice assumptions.
-//
-// # IANA / JOSE algorithm identifiers
-//
-// The IANA JWT/JWK algorithm registry has not yet assigned identifiers for PQC
-// algorithms.  The draft draft-ietf-cose-dilithium (ML-DSA for COSE/JOSE) is under
-// active review.  Until registration completes, Clavex uses the vendor-prefixed
-// identifier "CV-ML-DSA-65" ("CV" = Clavex Vendor, pending IANA registration).
-// The JWK key type uses "MLWE" following the draft convention.
-//
-// # Hybrid approach
-//
-// PQCSigner is intentionally "passive": it exposes the ML-DSA-65 public key in the
-// JWKS endpoint alongside the classical RSA key but does NOT sign JWTs with PQC yet.
-// This lets PQC-aware clients discover the capability via JWKS discovery without
-// breaking any existing OIDC/FAPI client.
-//
-// Pattern recommended by NIST SP 800-208 and BSI TR-02102-1:
-//  1. Keep the classical signature as the primary trust anchor.
-//  2. Add PQC key to JWKS for discovery (this release).
-//  3. Issue dual-signed tokens once the IANA registration is stable (~2026-2027).
-//  4. Deprecate classical signatures once PQC library ecosystem matures (~2030-2035).
-//
-// # EU / EUDIW roadmap
-//
-// The EUDI Wallet Architecture Reference Framework (ARF 1.4, §6.6) mandates
-// PQC readiness for credential issuers by 2030 (aligned with the NIS2 / eIDAS 2.0
-// revision cycle).  Clavex tracks this via the experimental pqc_enabled flag.
-//
-// Reference: https://eu-digital-identity-wallet.github.io/eudi-doc-architecture-and-reference-framework/
+// Package oidc provides experimental passive RFC 9964 ML-DSA-65 public keys.
+// Keys use Go crypto/mldsa, encrypted seed custody and no ML-DSA token issuance.
 package oidc
 
 import (
@@ -48,7 +11,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"crypto/mldsa"
 	clavexcrypto "github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/jackc/pgx/v5"
@@ -59,12 +22,11 @@ const (
 	// PQCAlgorithmMLDSA65 is the NIST FIPS 204 algorithm identifier stored in DB.
 	PQCAlgorithmMLDSA65 = "ml-dsa-65"
 
-	// PQCJWAAlgorithm is the Clavex vendor-prefixed JWA identifier for ML-DSA-65,
-	// pending IANA registration (draft-ietf-cose-dilithium).
-	PQCJWAAlgorithm = "CV-ML-DSA-65"
+	// PQCJWAAlgorithm is the RFC 9964 JOSE algorithm identifier.
+	PQCJWAAlgorithm = "ML-DSA-65"
 
-	// PQCKeyType is the JWK key type for module-lattice keys (draft convention).
-	PQCKeyType = "MLWE"
+	// PQCKeyType is the RFC 9964 algorithm key pair type.
+	PQCKeyType = "AKP"
 )
 
 // PQCSigner holds an ML-DSA-65 key pair and exposes the public key as a JWK
@@ -78,8 +40,8 @@ type PQCSigner struct {
 	enc  *clavexcrypto.Encryptor
 	repo *repository.SigningKeyRepository
 
-	priv   *mldsa65.PrivateKey
-	pub    *mldsa65.PublicKey
+	priv   *mldsa.PrivateKey
+	pub    *mldsa.PublicKey
 	kid    string
 	jwkObj []byte // pre-serialised single PQC JWK object (not a JWKS set)
 }
@@ -90,10 +52,34 @@ type PQCSigner struct {
 // If no active PQC key is found, a fresh ML-DSA-65 key pair is generated and
 // persisted so the server can start without manual key provisioning.
 func NewPQCSigner(ctx context.Context, pool *pgxpool.Pool, kek [32]byte) (*PQCSigner, error) {
+	if err := PreparePQCUpgrade(ctx, pool, base64.RawURLEncoding.EncodeToString(kek[:])); err != nil {
+		return nil, err
+	}
 	s := &PQCSigner{
 		pool: pool,
 		enc:  clavexcrypto.NewEncryptorFromKey(kek),
 		repo: repository.NewSigningKeyRepository(pool),
+	}
+	// Complete only remembered active legacy scopes, without changing ordinary
+	// missing-org inheritance/provisioning policy. Each scope is claimed atomically.
+	scopes, err := s.repo.PendingPQCResetScopes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, scope := range scopes {
+		pub, _, kid, encrypted, err := s.generateAndEncrypt()
+		if err != nil {
+			return nil, err
+		}
+		replacement := repository.OrgKeyReplacement{KID: kid, Algorithm: PQCJWAAlgorithm, PQCAlgorithm: PQCAlgorithmMLDSA65, KeyEnc: encrypted, PQCPublicKey: pub.Bytes(), ProvisionOnly: true, CompleteLegacyReset: true}
+		if scope == nil {
+			_, err = s.repo.ReplaceInstallationKey(ctx, replacement)
+		} else {
+			_, err = s.repo.ReplaceForOrg(ctx, *scope, replacement)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := s.load(ctx); err != nil {
 		return nil, err
@@ -112,9 +98,9 @@ func (s *PQCSigner) KID() string {
 // in JWK format.  This is a single object (not a JWKS set); callers merge it into
 // an existing JWKS document via MergeJWKS.
 //
-// Format (draft-ietf-cose-dilithium):
+// Format (RFC 9964):
 //
-//	{"kty":"MLWE","alg":"CV-ML-DSA-65","kid":"…","use":"sig","pub":"<base64url>"}
+//	{"kty":"AKP","alg":"ML-DSA-65","kid":"…","use":"sig","pub":"<base64url>"}
 func (s *PQCSigner) JWKObject() []byte {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -134,11 +120,7 @@ func (s *PQCSigner) Sign(_ context.Context, msg []byte) ([]byte, error) {
 	// signature is returned separately from msg. ctx=nil (empty context string);
 	// randomised=true selects hedged signing per FIPS 204 §3.4 for side-channel
 	// margin over the deterministic mode.
-	var sig [mldsa65.SignatureSize]byte
-	if err := mldsa65.SignTo(priv, msg, nil, true, sig[:]); err != nil {
-		return nil, fmt.Errorf("pqc signer: sign: %w", err)
-	}
-	return sig[:], nil
+	return priv.Sign(nil, msg, &mldsa.Options{})
 }
 
 // Verify verifies a raw ML-DSA-65 signature against msg using the active public key.
@@ -146,7 +128,7 @@ func (s *PQCSigner) Verify(msg, sig []byte) bool {
 	s.mu.RLock()
 	pub := s.pub
 	s.mu.RUnlock()
-	return mldsa65.Verify(pub, msg, nil, sig)
+	return pub != nil && mldsa.Verify(pub, msg, sig, &mldsa.Options{}) == nil
 }
 
 // PublicKeyBytes returns the raw bytes of the active ML-DSA-65 public key.
@@ -167,7 +149,7 @@ func (s *PQCSigner) load(ctx context.Context) error {
 		return fmt.Errorf("pqc signer: load active key: %w", err)
 	}
 
-	priv, pub, err := s.decryptKey(row.KeyEnc)
+	priv, pub, err := decryptPQCRow(s.enc, row)
 	if err != nil {
 		return fmt.Errorf("pqc signer: decrypt active key (kid=%s): %w", row.KID, err)
 	}
@@ -217,14 +199,16 @@ func (s *PQCSigner) Rotate(ctx context.Context) error {
 	return nil
 }
 
-func (s *PQCSigner) generateAndEncrypt() (*mldsa65.PublicKey, *mldsa65.PrivateKey, string, []byte, error) {
-	pub, priv, err := mldsa65.GenerateKey(nil)
+func (s *PQCSigner) generateAndEncrypt() (*mldsa.PublicKey, *mldsa.PrivateKey, string, []byte, error) {
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA65())
 	if err != nil {
 		return nil, nil, "", nil, fmt.Errorf("generate ML-DSA-65 key: %w", err)
 	}
 
+	pub := priv.PublicKey()
 	kid := computePQCKID(pub)
 	privBytes := priv.Bytes()
+	defer clear(privBytes)
 
 	keyEnc, err := s.enc.EncryptBytes(privBytes)
 	if err != nil {
@@ -234,39 +218,32 @@ func (s *PQCSigner) generateAndEncrypt() (*mldsa65.PublicKey, *mldsa65.PrivateKe
 	return pub, priv, kid, keyEnc, nil
 }
 
-func (s *PQCSigner) decryptKey(keyEnc []byte) (*mldsa65.PrivateKey, *mldsa65.PublicKey, error) {
+func (s *PQCSigner) decryptKey(keyEnc []byte) (*mldsa.PrivateKey, *mldsa.PublicKey, error) {
 	raw, err := s.enc.DecryptBytes(keyEnc)
 	if err != nil {
 		return nil, nil, fmt.Errorf("decrypt: %w", err)
 	}
 
-	var priv mldsa65.PrivateKey
-	if err := priv.UnmarshalBinary(raw); err != nil {
-		return nil, nil, fmt.Errorf("unmarshal ML-DSA-65 private key: %w", err)
+	defer clear(raw)
+	priv, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid native ML-DSA-65 seed: %w", err)
 	}
-
-	pubKey := priv.Public()
-	pub, ok := pubKey.(*mldsa65.PublicKey)
-	if !ok {
-		return nil, nil, fmt.Errorf("unexpected public key type %T", pubKey)
-	}
-
-	return &priv, pub, nil
+	return priv, priv.PublicKey(), nil
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
 // computePQCKID derives a stable key ID from the raw public key bytes.
-// Same derivation as computeKID for RSA keys (SHA-256 first 8 bytes → base64url).
-func computePQCKID(pub *mldsa65.PublicKey) string {
-	sum := sha256.Sum256(pub.Bytes())
-	return base64.RawURLEncoding.EncodeToString(sum[:8])
+// RFC 9964 / RFC 7638 canonical AKP thumbprint (SHA-256).
+func computePQCKID(pub *mldsa.PublicKey) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf(`{"alg":"ML-DSA-65","kty":"AKP","pub":%q}`, base64.RawURLEncoding.EncodeToString(pub.Bytes()))))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // buildPQCJWKObject serializses a ML-DSA-65 public key as a single JWK JSON object.
-// kty="MLWE" follows draft-ietf-cose-dilithium.  alg="CV-ML-DSA-65" is the
-// Clavex vendor-prefixed identifier pending IANA registration.
-func buildPQCJWKObject(pub *mldsa65.PublicKey, kid string) []byte {
+// Only the RFC 9964 public parameters are published; private seeds never leave custody.
+func buildPQCJWKObject(pub *mldsa.PublicKey, kid string) []byte {
 	pubB64 := base64.RawURLEncoding.EncodeToString(pub.Bytes())
 	return []byte(fmt.Sprintf(
 		`{"kty":%q,"alg":%q,"kid":%q,"use":"sig","pub":%q}`,
@@ -277,8 +254,8 @@ func buildPQCJWKObject(pub *mldsa65.PublicKey, kid string) []byte {
 // MergeJWKS appends a PQC JWK object into an existing JWKS JSON document.
 //
 //	classical: {"keys":[…existing keys…]}
-//	pqcKey:    {"kty":"MLWE",…} — a single JWK object
-//	result:    {"keys":[…existing keys…,{"kty":"MLWE",…}]}
+//	pqcKey:    {"kty":"AKP",…} — a single JWK object
+//	result:    {"keys":[…existing keys…,{"kty":"AKP",…}]}
 //
 // Returns classical unchanged if it is nil or malformed.
 func MergeJWKS(classical, pqcKey []byte) []byte {

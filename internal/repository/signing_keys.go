@@ -252,19 +252,20 @@ var _ = pgx.ErrNoRows
 
 // PQCSigningKeyRow represents a PQC signing key row (pqc_algorithm IS NOT NULL).
 type PQCSigningKeyRow struct {
-	ID           uuid.UUID
-	KID          string
-	PQCAlgorithm string // 'ml-dsa-65' | 'slh-dsa-sha2-128s'
-	KeyEnc       []byte // AES-256-GCM encrypted raw private key bytes
-	PQCPublicKey []byte // raw public key bytes (JWKS cache)
-	Status       string
-	CreatedAt    time.Time
+	ID                           uuid.UUID
+	KID                          string
+	Algorithm, KeyUse, KeyFormat string
+	PQCAlgorithm                 string // 'ml-dsa-65' | 'slh-dsa-sha2-128s'
+	KeyEnc                       []byte // AES-256-GCM encrypted raw private key bytes
+	PQCPublicKey                 []byte // raw public key bytes (JWKS cache)
+	Status                       string
+	CreatedAt                    time.Time
 }
 
 // GetActivePQC returns the global active PQC signing key, or pgx.ErrNoRows if none.
 func (r *SigningKeyRepository) GetActivePQC(ctx context.Context) (*PQCSigningKeyRow, error) {
 	const q = `
-		SELECT id, kid, pqc_algorithm, key_enc, pqc_public_key, status, created_at
+		SELECT id, kid, pqc_algorithm, key_enc, pqc_public_key, status, created_at, algorithm, key_use, COALESCE(pqc_key_format,'')
 		FROM signing_keys
 		WHERE status = 'active' AND org_id IS NULL AND pqc_algorithm IS NOT NULL
 		LIMIT 1`
@@ -272,7 +273,7 @@ func (r *SigningKeyRepository) GetActivePQC(ctx context.Context) (*PQCSigningKey
 	row := r.pool.QueryRow(ctx, q)
 	var k PQCSigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.PQCAlgorithm, &k.KeyEnc, &k.PQCPublicKey,
-		&k.Status, &k.CreatedAt)
+		&k.Status, &k.CreatedAt, &k.Algorithm, &k.KeyUse, &k.KeyFormat)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +315,7 @@ func (r *SigningKeyRepository) RetireActivePQC(ctx context.Context) error {
 // pgx.ErrNoRows if the org has not registered its own PQC key.
 func (r *SigningKeyRepository) GetActivePQCForOrg(ctx context.Context, orgID uuid.UUID) (*PQCSigningKeyRow, error) {
 	const q = `
-		SELECT id, kid, pqc_algorithm, key_enc, pqc_public_key, status, created_at
+		SELECT id, kid, pqc_algorithm, key_enc, pqc_public_key, status, created_at, algorithm, key_use, COALESCE(pqc_key_format,'')
 		FROM signing_keys
 		WHERE status = 'active' AND org_id = $1 AND pqc_algorithm IS NOT NULL
 		LIMIT 1`
@@ -322,7 +323,7 @@ func (r *SigningKeyRepository) GetActivePQCForOrg(ctx context.Context, orgID uui
 	row := r.pool.QueryRow(ctx, q, orgID)
 	var k PQCSigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.PQCAlgorithm, &k.KeyEnc, &k.PQCPublicKey,
-		&k.Status, &k.CreatedAt)
+		&k.Status, &k.CreatedAt, &k.Algorithm, &k.KeyUse, &k.KeyFormat)
 	if err != nil {
 		return nil, err
 	}
@@ -437,6 +438,7 @@ type OrgKeyReplacement struct {
 	KID, Algorithm, PQCAlgorithm, Source string
 	KeyEnc, PQCPublicKey                 []byte
 	ProvisionOnly, RejectImported        bool
+	CompleteLegacyReset                  bool
 }
 
 // ReplaceForOrg commits retirement and insertion together. The scope lock also
@@ -464,6 +466,18 @@ func (r *SigningKeyRepository) replaceSigningKey(ctx context.Context, orgID *uui
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "clavex:signing:"+scope); err != nil {
 		return false, err
 	}
+	if key.CompleteLegacyReset {
+		var pending bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM signing_keys WHERE org_id IS NOT DISTINCT FROM $1 AND pqc_replacement_pending)`, orgID).Scan(&pending); err != nil {
+			return false, err
+		}
+		if !pending {
+			return false, tx.Commit(ctx)
+		}
+		if _, err = tx.Exec(ctx, `UPDATE signing_keys SET pqc_replacement_pending=false WHERE org_id IS NOT DISTINCT FROM $1 AND pqc_replacement_pending`, orgID); err != nil {
+			return false, err
+		}
+	}
 	var source string
 	err = tx.QueryRow(ctx, `SELECT key_source FROM signing_keys WHERE org_id IS NOT DISTINCT FROM $1 AND key_use='sig' AND status='active' AND COALESCE(pqc_algorithm,'')=$2 FOR UPDATE`, orgID, key.PQCAlgorithm).Scan(&source)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -485,8 +499,73 @@ func (r *SigningKeyRepository) replaceSigningKey(ctx context.Context, orgID *uui
 	if key.PQCAlgorithm != "" {
 		pqc = key.PQCAlgorithm
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO signing_keys (kid,algorithm,key_enc,status,org_id,key_use,key_source,pqc_algorithm,pqc_public_key) VALUES ($1,$2,$3,'active',$4,'sig',$5,$6,$7)`, key.KID, key.Algorithm, key.KeyEnc, orgID, key.Source, pqc, key.PQCPublicKey); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO signing_keys (kid,algorithm,key_enc,status,org_id,key_use,key_source,pqc_algorithm,pqc_public_key,pqc_key_format) VALUES ($1,$2,$3,'active',$4,'sig',$5,$6,$7,CASE WHEN $6::text IS NULL THEN NULL ELSE 'mldsa65-seed-v1' END)`, key.KID, key.Algorithm, key.KeyEnc, orgID, key.Source, pqc, key.PQCPublicKey); err != nil {
 		return false, fmt.Errorf("insert replacement key: %w", err)
 	}
 	return true, tx.Commit(ctx)
+}
+
+// InvalidateLegacyPQC serializes upgrade authentication, invalidation and audit.
+// A table-level transaction lock also excludes concurrent old/new key writers.
+// No key material or external identifiers enter the audit metadata.
+func (r *SigningKeyRepository) InvalidateLegacyPQC(ctx context.Context, validate func(*PQCSigningKeyRow) error) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `LOCK TABLE signing_keys IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT id,kid,pqc_algorithm,key_enc,pqc_public_key,status,created_at,algorithm,key_use,COALESCE(pqc_key_format,'') FROM signing_keys WHERE pqc_algorithm IS NOT NULL ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var legacy []PQCSigningKeyRow
+	for rows.Next() {
+		var k PQCSigningKeyRow
+		if err = rows.Scan(&k.ID, &k.KID, &k.PQCAlgorithm, &k.KeyEnc, &k.PQCPublicKey, &k.Status, &k.CreatedAt, &k.Algorithm, &k.KeyUse, &k.KeyFormat); err != nil {
+			rows.Close()
+			return err
+		}
+		if err = validate(&k); err != nil {
+			rows.Close()
+			return fmt.Errorf("PQC upgrade record %s: %w", k.ID, err)
+		}
+		if k.KeyFormat == "circl-expanded-v0" {
+			legacy = append(legacy, k)
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, k := range legacy {
+		if _, err = tx.Exec(ctx, `UPDATE signing_keys SET status='expired', retired_at=COALESCE(retired_at,NOW()), expires_at=NOW(),pqc_replacement_pending=(status='active'),pqc_key_format='circl-invalidated-v0' WHERE id=$1`, k.ID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO audit.audit_logs (org_id,action,resource_type,resource_id,status,metadata,event_id,spec_version,event_source,event_type) SELECT org_id,'key.pqc.experimental_invalidated','signing_key',id::text,'success','{"reason":"native-seed-transition","previous_format":"circl-expanded-v0"}'::jsonb,$2,'1.0','clavex','clavex.key.pqc.experimental_invalidated' FROM signing_keys WHERE id=$1`, k.ID, uuid.NewString()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// PendingPQCResetScopes retains explicit overrides across a disabled upgrade.
+func (r *SigningKeyRepository) PendingPQCResetScopes(ctx context.Context) ([]*uuid.UUID, error) {
+	rows, err := r.pool.Query(ctx, `SELECT DISTINCT org_id FROM signing_keys WHERE pqc_replacement_pending`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var scopes []*uuid.UUID
+	for rows.Next() {
+		var id *uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		scopes = append(scopes, id)
+	}
+	return scopes, rows.Err()
 }

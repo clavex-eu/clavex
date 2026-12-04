@@ -163,6 +163,11 @@ func main() {
 		}
 	}
 
+	// Authenticate and invalidate historical experimental keys even when PQC is off.
+	if err := oidc.PreparePQCUpgrade(context.Background(), dbMgr.Pool, cfg.Auth.KeyEncryptionKey); err != nil {
+		log.Fatal().Err(err).Msg("experimental PQC upgrade failed closed")
+	}
+
 	// ── PQC signing key (NIST FIPS 204 / ML-DSA-65, passive JWKS mode) ──────
 	var pqcSigner *oidc.PQCSigner
 	var orgPQCSigners *oidc.OrgPQCSignerCache // per-org PQC keys (default when PQC enabled)

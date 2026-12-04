@@ -10,7 +10,7 @@ package oidc
 //
 // Like the global PQCSigner it stays "passive": JWKObject publishes the org's
 // single active PQC public key for discovery. It does not sign real tokens yet
-// (pending IANA JWT PQC algorithm registration — see docs/PQC-ROADMAP.md). The
+// (profile negotiation is out of scope — see docs/PQC-ROADMAP.md). The
 // per-org isolation is orthogonal to when signing becomes "real".
 
 import (
@@ -19,7 +19,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"crypto/mldsa"
 	clavexcrypto "github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
@@ -47,8 +47,8 @@ type OrgPQCSigner struct {
 	repo   *repository.SigningKeyRepository
 	enc    *clavexcrypto.Encryptor
 	orgID  uuid.UUID
-	priv   *mldsa65.PrivateKey
-	pub    *mldsa65.PublicKey
+	priv   *mldsa.PrivateKey
+	pub    *mldsa.PublicKey
 	kid    string
 	jwkObj []byte
 }
@@ -67,7 +67,7 @@ func (s *OrgPQCSigner) load(ctx context.Context) error {
 		return err // pgx.ErrNoRows if no org PQC key
 	}
 
-	priv, pub, err := s.decryptKey(row.KeyEnc)
+	priv, pub, err := decryptPQCRow(s.enc, row)
 	if err != nil {
 		return fmt.Errorf("org pqc signer (org=%s): decrypt key (kid=%s): %w", s.orgID, row.KID, err)
 	}
@@ -100,18 +100,14 @@ func (s *OrgPQCSigner) Sign(_ context.Context, msg []byte) ([]byte, error) {
 	if priv == nil {
 		return nil, errors.New("org pqc signer: no private key loaded")
 	}
-	var sig [mldsa65.SignatureSize]byte
-	if err := mldsa65.SignTo(priv, msg, nil, true, sig[:]); err != nil {
-		return nil, fmt.Errorf("org pqc signer: sign: %w", err)
-	}
-	return sig[:], nil
+	return priv.Sign(nil, msg, &mldsa.Options{})
 }
 
 func (s *OrgPQCSigner) Verify(msg, sig []byte) bool {
 	s.mu.RLock()
 	pub := s.pub
 	s.mu.RUnlock()
-	return mldsa65.Verify(pub, msg, nil, sig)
+	return pub != nil && mldsa.Verify(pub, msg, sig, &mldsa.Options{}) == nil
 }
 
 func (s *OrgPQCSigner) PublicKeyBytes() []byte {
@@ -120,33 +116,8 @@ func (s *OrgPQCSigner) PublicKeyBytes() []byte {
 	return s.pub.Bytes()
 }
 
-func (s *OrgPQCSigner) generateAndEncrypt() (*mldsa65.PublicKey, *mldsa65.PrivateKey, string, []byte, error) {
-	pub, priv, err := mldsa65.GenerateKey(nil)
-	if err != nil {
-		return nil, nil, "", nil, fmt.Errorf("generate ML-DSA-65 key: %w", err)
-	}
-	kid := computePQCKID(pub)
-	keyEnc, err := s.enc.EncryptBytes(priv.Bytes())
-	if err != nil {
-		return nil, nil, "", nil, fmt.Errorf("encrypt PQC key: %w", err)
-	}
-	return pub, priv, kid, keyEnc, nil
-}
-
-func (s *OrgPQCSigner) decryptKey(keyEnc []byte) (*mldsa65.PrivateKey, *mldsa65.PublicKey, error) {
-	raw, err := s.enc.DecryptBytes(keyEnc)
-	if err != nil {
-		return nil, nil, fmt.Errorf("decrypt: %w", err)
-	}
-	var priv mldsa65.PrivateKey
-	if err := priv.UnmarshalBinary(raw); err != nil {
-		return nil, nil, fmt.Errorf("unmarshal ML-DSA-65 private key: %w", err)
-	}
-	pub, ok := priv.Public().(*mldsa65.PublicKey)
-	if !ok {
-		return nil, nil, fmt.Errorf("unexpected public key type %T", priv.Public())
-	}
-	return &priv, pub, nil
+func (s *OrgPQCSigner) generateAndEncrypt() (*mldsa.PublicKey, *mldsa.PrivateKey, string, []byte, error) {
+	return (&PQCSigner{enc: s.enc}).generateAndEncrypt()
 }
 
 // Ensure both PQC signers satisfy the shared interface at compile time.
@@ -240,10 +211,7 @@ func (c *OrgPQCSignerCache) Resolve(ctx context.Context, orgID uuid.UUID) (PQCKe
 // GenerateForOrg mints a fresh ML-DSA-65 key for orgID, retiring any existing
 // one atomically. Returns the new kid.
 //
-// Note: unlike OIDC there is no ImportForOrg. "Bring your own PQC key material"
-// is deliberately out of scope while the PQC/JOSE standards are immature (no
-// stable IANA algorithm, no interop for external ML-DSA custody); orgs get a
-// generated key only. Revisit alongside dual-signing.
+// Private-JWK import/export and PQC token issuance remain out of scope.
 func (c *OrgPQCSignerCache) GenerateForOrg(ctx context.Context, orgID uuid.UUID) (string, error) {
 	tmp := &OrgPQCSigner{repo: c.repo, enc: c.enc, orgID: orgID}
 	pub, _, kid, keyEnc, err := tmp.generateAndEncrypt()

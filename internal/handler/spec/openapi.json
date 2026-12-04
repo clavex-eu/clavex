@@ -191,7 +191,7 @@
       "JWKS": {
         "properties": {
           "keys": {
-            "description": "Array of JWK objects (RFC 7517). Includes the ML-DSA-65 PQC key when pqc_enabled.",
+            "description": "Array of public JWK objects (RFC 7517). With experimental pqc_enabled, includes an RFC 9964 AKP key (alg ML-DSA-65, unpadded base64url pub); private seeds are never returned. PQC is disabled by default and token signing remains classical. Some consumers reject mixed JWKS with AKP keys.",
             "items": {
               "additionalProperties": true,
               "type": "object"

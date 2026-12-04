@@ -84,7 +84,8 @@ auth:
   # the database alongside the classical RSA key.  The PQC public key appears in
   # the JWKS endpoint so PQC-aware clients can discover the capability.
   # JWT signing remains classical (hybrid / passive mode).
-  # Requires: key_backend=db and key_encryption_key to be set.
+  # Requires: PostgreSQL and a valid key_encryption_key; see docs/PQC-ROADMAP.md.
+  # Historical experimental PQC keys are invalidated; classical keys are unaffected.
   # pqc_enabled: false
   # pqc_algorithm: ml-dsa-65   # NIST FIPS 204 — only supported value for now
 
