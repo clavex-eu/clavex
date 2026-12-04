@@ -48,7 +48,7 @@ Never capture actual secrets, tokens, private keys or real identity attributes i
 
 ## Development and verification
 
-Run `npm run typecheck`, `npm run build`, `node scripts/ui-contract-check.mjs`, and the design-system guard. The contract check compares routes/guards, API methods/arguments and authentication infrastructure with the approved baseline; it is source evidence, not backend acceptance.
+Run `npm run typecheck`, `npm run build`, `npm run ui:contracts`, and the design-system guard. The contract check compares routes/guards, API methods/arguments and authentication infrastructure with the reviewed downstream presentation-port checkpoint; it is source evidence, not backend acceptance.
 
 Local catalog: `npm run dev -- --host 127.0.0.1`, open `/ui-catalog.html`. It is not a production administration route or a new product capability. Use its dialog, errors, disabled fields, native choices and tabs when implementing new screens.
 

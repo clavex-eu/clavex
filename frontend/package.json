@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "ui:check": "node scripts/design-system-check.mjs",
     "ui:inventory": "node scripts/ui-inventory.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "ui:contracts": "node scripts/ui-contract-check.mjs"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.10",

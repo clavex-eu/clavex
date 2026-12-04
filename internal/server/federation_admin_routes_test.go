@@ -99,7 +99,8 @@ func TestPublicFederationAdminMountedOrgContract(t *testing.T) {
 
 	const entityID = "https://rp.example.invalid"
 	const selector = "?entity_id=" + entityID
-	const subordinate = `{"entity_id":"` + entityID + `","name":"Owned RP","entity_types":["openid_relying_party"],"jwks":{"keys":[]},"status":"active"}`
+	subordinate := `{"entity_id":"` + entityID + `","name":"Owned RP","entity_types":["openid_relying_party"],"jwks":` + string(keys.JWKS()) + `,"status":"active"}`
+	call(http.MethodPost, "/subordinates", `{"entity_id":"`+entityID+`","jwks":{"keys":[]}}`, bearer, http.StatusBadRequest)
 	require.Contains(t, call(http.MethodPost, "/subordinates", subordinate, bearer, http.StatusCreated), entityID)
 	require.Contains(t, call(http.MethodGet, "/subordinates", "", bearer, http.StatusOK), entityID)
 	require.Contains(t, call(http.MethodGet, "/subordinates/detail"+selector, "", bearer, http.StatusOK), entityID)
