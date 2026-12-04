@@ -306,15 +306,19 @@ jobs:
           cp LICENSE FEATURES.md dist/
           go mod download
           go run ./tools/notices -output dist/THIRD_PARTY_NOTICES.txt
-          printf '{"version":"%s","commit":"%s","schema":195}\n' "$VERSION" "$GITHUB_SHA" > dist/source.json
+          python3 tools/release_metadata.py --version "$VERSION" --revision "$GITHUB_SHA" --output dist/source.json
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
             GOOS="${target%/*}"; GOARCH="${target#*/}"
             out="clavex-${VERSION}-${GOOS}-${GOARCH}"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
               -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${GITHUB_SHA}" \
               -o "dist/clavex" ./cmd/server
-            tar -C dist -czf "dist/${out}.tar.gz" clavex LICENSE FEATURES.md THIRD_PARTY_NOTICES.txt source.json
-            rm dist/clavex
+            for command in migrate seed clavex-delegation-recovery; do
+              CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
+                -ldflags="-s -w" -o "dist/${command}" "./cmd/${command}"
+            done
+            tar -C dist -czf "dist/${out}.tar.gz" clavex migrate seed clavex-delegation-recovery LICENSE FEATURES.md THIRD_PARTY_NOTICES.txt source.json
+            rm dist/clavex dist/migrate dist/seed dist/clavex-delegation-recovery
           done
           ( cd dist && sha256sum *.tar.gz > checksums.txt )
       - name: Create / update GitHub Release
