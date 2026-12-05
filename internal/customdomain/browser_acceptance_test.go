@@ -25,7 +25,7 @@ import (
 // Actual UI/backend, synthetic account and service-created DNS fixture. Paid
 // fixture setup is typed and explicitly does not prove official Business admission.
 func TestR5C1ProductBrowser(t *testing.T) {
-	binary, python, root := os.Getenv("R3_SERVER_BINARY"), os.Getenv("R5C1_BROWSER_PYTHON"), os.Getenv("R3_ARTIFACT_DIR")
+	binary, python, root := os.Getenv("R3_SERVER_BINARY"), os.Getenv("R5C1_BROWSER_PYTHON"), os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 	if binary == "" || python == "" || root == "" {
 		t.Skip("owned native binary, approved Playwright runner and protected output required")
 	}
@@ -104,5 +104,5 @@ func TestR5C1ProductBrowser(t *testing.T) {
 	runner := exec.Command(python, filepath.Join(repo, "conformance/domain_product_acceptance.py"), "--input", filepath.Join(dir, "input.json"))
 	runner.Stdout = log
 	runner.Stderr = log
-	require.NoError(t, runner.Run(), "real product-browser acceptance; sanitized result in protected directory")
+	require.NoError(t, runner.Run(), "real product-browser acceptance; sanitised result in protected directory")
 }

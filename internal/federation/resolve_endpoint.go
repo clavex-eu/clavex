@@ -267,7 +267,7 @@ func (r *Resolver) resolveVerifiedMarks(ctx context.Context, proof *UpstreamChai
 		return nil, fmt.Errorf("too many trust marks")
 	}
 	for _, entry := range proof.leaf.TrustMarks {
-		if _, recognized := proof.root.TrustMarkIssuers[entry.Kind]; !recognized {
+		if _, recognised := proof.root.TrustMarkIssuers[entry.Kind]; !recognised {
 			continue
 		}
 		expiry, err := r.validateRequiredMark(ctx, *proof, entry.Kind, entry.JWT)

@@ -67,7 +67,7 @@ func TestR42OfficialNativePrePollExpiry(t *testing.T) {
 	}
 	bh := sha256.Sum256(data)
 	if hex.EncodeToString(bh[:]) != "e4cac2fdd87d7475750d3cff1a9302bb7777675bee0cb63c18a9588fe643f28d" {
-		t.Fatal("native binary differs from pinned R4.1 accepted artifact")
+		t.Fatal("native binary differs from pinned R4.1 accepted artefact")
 	}
 	var count int
 	if pool.QueryRow(ctx, `SELECT count(*) FROM organizations`).Scan(&count) != nil || count != 0 {
@@ -81,9 +81,9 @@ func TestR42OfficialNativePrePollExpiry(t *testing.T) {
 	if _, err = pool.Exec(ctx, `UPDATE installation SET license_token=NULL,first_violation_at=NULL WHERE id=1`); err != nil {
 		t.Fatal("owned initial authority reset failed")
 	}
-	root := os.Getenv("R3_ARTIFACT_DIR")
+	root := os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 	if root == "" {
-		t.Fatal("protected artifact root required")
+		t.Fatal("protected artefact root required")
 	}
 	dir, err := os.MkdirTemp(root, "short-expiry-")
 	if err != nil {

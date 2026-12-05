@@ -28,7 +28,7 @@ func suppliedTrustHeader(headers jws.Headers, name string) ([]string, error) {
 }
 
 // checkPeerView binds every supplied statement to a current, independently
-// resolved view. Reissued statements may differ in serialization or lifetime.
+// resolved view. Reissued statements may differ in serialisation or lifetime.
 func (r *Resolver) checkPeerView(ctx context.Context, supplied []string, expected UpstreamChain, role, mode string) (int64, error) {
 	if supplied == nil {
 		return expected.ExpiresAt, nil

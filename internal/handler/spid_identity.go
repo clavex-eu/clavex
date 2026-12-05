@@ -77,7 +77,7 @@ func (h *SPIDHandler) signedSPIDIdentity(p *repository.FederationProvider, audie
 	}
 	fiscal := strings.ToUpper(identity.VerifiedFiscalNumber)
 	if settings.VerifiedAttributeMatching && strings.HasPrefix(fiscal, "TINIT-") && len(fiscal) == 22 &&
-		!strings.ContainsFunc(fiscal[6:], func(c rune) bool { return !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') }) {
+		!strings.ContainsFunc(fiscal[6:], func(c rune) bool { return (c < 'A' || c > 'Z') && (c < '0' || c > '9') }) {
 		attr := repository.VerifiedFederatedIdentity{Issuer: issuer, Scope: audience, Protocol: verified.Protocol, Format: "spid:fiscalNumber"}
 		if err := attr.DigestSubject(h.identityOIDC.federationDigestKey(), p.OrgID, p.ID, fiscal); err != nil {
 			return verified, echo.ErrForbidden

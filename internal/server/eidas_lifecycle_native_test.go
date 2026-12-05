@@ -305,5 +305,5 @@ func verifyBundIDSAMLCustody(t *testing.T, pool *pgxpool.Pool, org uuid.UUID, pa
 	credentials := repository.NewSigningKeyRepository(pool)
 	require.NoError(t, credentials.TransitionFederationCredential(t.Context(), &org, *imported.ManagedCredentialID, "revoked"))
 	req("GET", path+"/bundid-saml/metadata", admin, "", nil, 500)
-	t.Log("BundID SAML managed import preserved exact metadata, removed legacy private key, and honored revocation")
+	t.Log("BundID SAML managed import preserved exact metadata, removed legacy private key, and honoured revocation")
 }

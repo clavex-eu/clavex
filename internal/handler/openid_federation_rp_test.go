@@ -351,7 +351,7 @@ func TestUpstreamFederationMounted(t *testing.T) {
 				}})
 				require.NoError(t, e)
 				// Hold the revocation write open while another connection
-				// tries to finalize issuance. The share lock must observe the
+				// tries to finalise issuance. The share lock must observe the
 				// committed revision before allowing the persistence callback.
 				revocation, e := pool.Begin(ctx)
 				require.NoError(t, e)

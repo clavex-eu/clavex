@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Guards the actual mounted parameter name and the repository's capitalized
+// Guards the actual mounted parameter name and the repository's capitalised
 // wire fields; neither route coverage nor TypeScript fixtures establish these.
 func TestFederationTAAdministrativeContracts(t *testing.T) {
 	raw, err := os.ReadFile("spec/openapi.json")

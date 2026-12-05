@@ -37,7 +37,7 @@ func TestNativeSQLAuthorityTwoServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if base := os.Getenv("R3_ARTIFACT_DIR"); base != "" {
+	if base := os.Getenv("R3_ARTIFACT_DIR"); base != "" { //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 		if err := os.MkdirAll(base, 0700); err != nil {
 			t.Fatal(err)
 		}

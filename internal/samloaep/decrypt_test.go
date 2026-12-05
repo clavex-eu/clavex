@@ -92,7 +92,7 @@ func TestOAEPRejectsIncorrectParametersAndTampering(t *testing.T) {
 	cases := map[string]func(*etree.Element){
 		"RSA15": func(e *etree.Element) {
 			mutateAlgorithm(e, encNS+"rsa-1_5")
-			v, err := rsa.EncryptPKCS1v15(rand.Reader, &key.PublicKey, []byte("0123456789abcdef"))
+			v, err := rsa.EncryptPKCS1v15(rand.Reader, &key.PublicKey, []byte("0123456789abcdef")) //nolint:staticcheck // SA1019: intentional forbidden RSA1_5 ciphertext; this negative test requires rejection before decryption.
 			require.NoError(t, err)
 			e.FindElement("./e:CipherData/e:CipherValue").SetText(base64.StdEncoding.EncodeToString(v))
 		},

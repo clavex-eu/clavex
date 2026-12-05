@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -29,7 +30,7 @@ func main() {
 	seen := map[string]bool{}
 	for _, target := range []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"} {
 		parts := strings.Split(target, "/")
-		command := exec.Command("go", "list", "-deps", "-json", "./cmd/server", "./cmd/migrate", "./cmd/seed")
+		command := exec.CommandContext(context.Background(), "go", "list", "-deps", "-json", "./cmd/server", "./cmd/migrate", "./cmd/seed")
 		command.Env = append(os.Environ(), "GOOS="+parts[0], "GOARCH="+parts[1], "CGO_ENABLED=0")
 		raw, err := command.Output()
 		check(err)
@@ -54,8 +55,10 @@ func main() {
 	}
 	sort.Slice(modules, func(i, j int) bool { return modules[i].Path < modules[j].Path })
 	var text strings.Builder
-	text.WriteString("Clavex public Go dependency notices\nIncludes the runtime dependency union for the four supported executable targets.\nApplication terms: LICENSE and FEATURES.md. The artifact SBOM identifies linked dependencies.\n\n")
-	goLicense, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "LICENSE"))
+	text.WriteString("Clavex public Go dependency notices\nIncludes the runtime dependency union for the four supported executable targets.\nApplication terms: LICENSE and FEATURES.md. The artefact SBOM identifies linked dependencies.\n\n")
+	goRoot, err := exec.CommandContext(context.Background(), "go", "env", "GOROOT").Output()
+	check(err)
+	goLicense, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(goRoot)), "LICENSE"))
 	check(err)
 	fmt.Fprintf(&text, "=== Go toolchain %s ===\n%s\n", runtime.Version(), goLicense)
 	for _, m := range modules {
@@ -68,7 +71,7 @@ func main() {
 		found := false
 		for _, entry := range entries {
 			name := strings.ToUpper(entry.Name())
-			if entry.IsDir() || !(strings.HasPrefix(name, "LICENSE") || strings.HasPrefix(name, "LICENCE") || strings.HasPrefix(name, "COPYING") || strings.HasPrefix(name, "NOTICE")) {
+			if entry.IsDir() || (!strings.HasPrefix(name, "LICENSE") && !strings.HasPrefix(name, "LICENCE") && !strings.HasPrefix(name, "COPYING") && !strings.HasPrefix(name, "NOTICE")) {
 				continue
 			}
 			info, err := entry.Info()

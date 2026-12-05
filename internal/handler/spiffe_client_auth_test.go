@@ -206,10 +206,10 @@ func TestPublicSPIFFEJWTHTTPAdmissionAndNegatives(t *testing.T) {
 		require.NotContains(t, data, "access_token")
 		require.Equal(t, before, f.authority(t))
 	}
-	deny(valid(), endpoint, nil) // default disabled, registration alone never authorizes.
+	deny(valid(), endpoint, nil) // default disabled, registration alone never authorises.
 	_, discovery := spiffeJSON(t, f.server.Client(), "GET", f.server.URL+"/"+f.org.Slug+"/.well-known/openid-configuration", nil, nil)
 	require.NotContains(t, discovery["token_endpoint_auth_methods_supported"], spiffe.Method)
-	file := f.install(t, p)
+	f.install(t, p)
 	for i := 0; i < 2; i++ {
 		code, data := spiffeForm(t, f.server.Client(), endpoint, valid(), nil)
 		require.Equal(t, 200, code)
@@ -253,7 +253,7 @@ func TestPublicSPIFFEJWTHTTPAdmissionAndNegatives(t *testing.T) {
 	f.install(t, p)
 	deny(valid(), endpoint, nil)
 	p.Bindings[0].Enabled = true
-	file = f.install(t, p)
+	file := f.install(t, p)
 	require.NoError(t, os.Remove(file))
 	deny(valid(), endpoint, nil)
 	f.install(t, p)
@@ -395,7 +395,7 @@ func TestPublicSPIFFERejectsValidIndependentFederationGrant(t *testing.T) {
 		return signed
 	}
 	endpoint := f.server.URL + "/" + f.org.Slug + "/token"
-	// Existing generic authorization-grant behavior requires the registered client credential.
+	// Existing generic authorization-grant behaviour requires the registered client credential.
 	legacy, secret, err := f.h.clients.RegisterClient(context.Background(), repository.RegisterClientParams{OrgID: f.org.ID, TokenEndpointAuthMethod: "client_secret_basic", GrantTypes: []string{"urn:ietf:params:oauth:grant-type:jwt-bearer"}, RedirectURIs: []string{"https://rp.invalid/cb"}})
 	require.NoError(t, err)
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "client_id": {legacy.ClientID}, "assertion": {assertion()}, "scope": {"openid"}}

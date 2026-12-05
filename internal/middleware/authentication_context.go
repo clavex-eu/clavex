@@ -30,11 +30,9 @@ const (
 )
 
 type credentialEvidence struct {
-	kind         credentialKind
-	reference    string // verified record/JTI reference only; never a credential
-	verifier     string
-	authority    string
-	policyDigest string
+	kind      credentialKind
+	reference string // verified record/JTI reference only; never a credential
+	verifier  string
 }
 type entityIdentity struct {
 	kind    identityKind

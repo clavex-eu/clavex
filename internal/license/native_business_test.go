@@ -69,12 +69,12 @@ func r41NativeLab(t *testing.T) *r41Lab {
 		}
 		h.fixtures[name] = string(b)
 	}
-	root := os.Getenv("R3_ARTIFACT_DIR")
+	root := os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 	if root == "" {
-		t.Fatal("protected native artifact directory required")
+		t.Fatal("protected native artefact directory required")
 	}
 	if err := os.MkdirAll(root, 0700); err != nil {
-		t.Fatal("artifact directory failed")
+		t.Fatal("artefact directory failed")
 	}
 	var err error
 	h.dir, err = os.MkdirTemp(root, "trusted-")
@@ -152,7 +152,7 @@ func (h *r41Lab) start(t *testing.T, index int) *r41Process {
 			t.Fatal("owned DNS/container boundary required")
 		}
 		containerName = fmt.Sprintf("clavex-r5c3-native-%d-%s", index, filepath.Base(h.dir))
-		cmd = exec.Command("docker", "run", "--rm", "--name", containerName, "--label", "clavex.lab=r5c3-a", "--network", "host", "--dns", dns, "--mount", "type=bind,src="+os.Getenv("R3_ARTIFACT_DIR")+",dst="+os.Getenv("R3_ARTIFACT_DIR")+",readonly", "--env", "CLAVEX_RUN_MIGRATIONS=false", "--env", "CLAVEX_CLOUD_CNAME_TARGET=edge.r5c3.invalid", "debian:bookworm-slim", h.binary, "-config", file)
+		cmd = exec.Command("docker", "run", "--rm", "--name", containerName, "--label", "clavex.lab=r5c3-a", "--network", "host", "--dns", dns, "--mount", "type=bind,src="+os.Getenv("R3_ARTIFACT_DIR")+",dst="+os.Getenv("R3_ARTIFACT_DIR")+",readonly", "--env", "CLAVEX_RUN_MIGRATIONS=false", "--env", "CLAVEX_CLOUD_CNAME_TARGET=edge.r5c3.invalid", "debian:bookworm-slim", h.binary, "-config", file) //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 	}
 
 	for _, v := range os.Environ() {

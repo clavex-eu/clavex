@@ -232,7 +232,7 @@ func (h *OIDCHandler) EnterpriseSAMLACS(c echo.Context) error {
 		return echo.ErrBadRequest
 	}
 	relay := form.Get("RelayState")
-	if len(relay) != 26 || strings.ContainsFunc(relay, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '2' && r <= '7') }) {
+	if len(relay) != 26 || strings.ContainsFunc(relay, func(r rune) bool { return (r < 'A' || r > 'Z') && (r < '2' || r > '7') }) {
 		return echo.ErrBadRequest
 	}
 	cookie, err := c.Cookie("__Host-clavex-enterprise-saml-" + relay)

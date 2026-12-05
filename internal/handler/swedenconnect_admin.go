@@ -594,7 +594,7 @@ func (h *OIDCHandler) SwedenEnrollmentBrowserStart(c echo.Context) error {
 		return echo.ErrBadRequest
 	}
 	challenge := req.PostForm.Get("challenge")
-	if len(challenge) != 52 || strings.ContainsFunc(challenge, func(ch rune) bool { return !(ch >= 'A' && ch <= 'Z' || ch >= '2' && ch <= '7') }) {
+	if len(challenge) != 52 || strings.ContainsFunc(challenge, func(ch rune) bool { return (ch < 'A' || ch > 'Z') && (ch < '2' || ch > '7') }) {
 		return echo.ErrBadRequest
 	}
 	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)

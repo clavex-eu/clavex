@@ -118,7 +118,7 @@ func (r *FederatedIdentityRepository) binding(ctx context.Context, p *Federation
 }
 
 // ProvisionBinding rechecks lifecycle policy in the same transaction that
-// creates the user, binding and audit event. The provider row lock serializes
+// creates the user, binding and audit event. The provider row lock serialises
 // first logins and policy changes across instances.
 func (r *FederatedIdentityRepository) ProvisionBinding(ctx context.Context, p *FederationProvider, identity VerifiedFederatedIdentity) (FederatedBinding, error) {
 	return r.provisionBinding(ctx, p, identity, "")

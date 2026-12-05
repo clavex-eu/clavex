@@ -96,7 +96,7 @@ func (h *OIDCHandler) swedenCandidate(ctx context.Context, org, provider uuid.UU
 func (h *OIDCHandler) swedenCandidateWithTrust(ctx context.Context, org, provider uuid.UUID, client string, cfg swedenProviderConfig, feed []byte, runtime bool, cachedTrust *swedenconnect.IdPTrust) (*swedenConnectRuntime, error) {
 	legacy := h.swedenConnect
 	if legacy == nil || org.String() != legacy.config.TenantID || client != legacy.config.ClientID {
-		return nil, errors.New("Sweden Connect custody is unavailable for this tenant and client")
+		return nil, errors.New("Sweden Connect custody is unavailable for this tenant and client") //nolint:staticcheck // ST1005: Sweden Connect is the proper name of the upstream federation.
 	}
 	if cfg.Version != 1 || !cfg.IdentityPolicy.Valid() || cfg.EntityID != legacy.sp.EntityID || cfg.ACS != legacy.sp.ACS ||
 		(cfg.MetadataSource != swedenMountedTrustRef && cfg.MetadataSource != swedenOfficialFeed) || legacy.anchors[cfg.TrustPin] == nil {
@@ -173,7 +173,7 @@ func (h *OIDCHandler) swedenCandidateWithTrust(ctx context.Context, org, provide
 	} else {
 		trust, err := swedenconnect.VerifyFeed(feed, r.anchor, cfg.Issuer, time.Now())
 		if err != nil {
-			return nil, errors.New("Sweden Connect metadata verification failed")
+			return nil, errors.New("Sweden Connect metadata verification failed") //nolint:staticcheck // ST1005: Sweden Connect is the proper name of the upstream federation.
 		}
 		r.cached = trust
 	}

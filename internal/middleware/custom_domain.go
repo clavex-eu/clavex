@@ -5,7 +5,7 @@ package middleware
 //
 // Cache key schema:  clavex:custom_domain:{hostname}  → org_id (UUID string)
 // Positive entries are hints only: SQL revalidates ownership/active status.
-// Cache TTL:         5 minutes; no cached entry authorizes a revoked domain.
+// Cache TTL:         5 minutes; no cached entry authorises a revoked domain.
 // Negative TTL:      30 seconds for unknown/inactive domains (avoids DB hammering)
 //
 // When a matching active domain is found, the context key "custom_domain_org_id"

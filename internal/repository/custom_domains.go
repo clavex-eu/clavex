@@ -274,7 +274,7 @@ type DomainMutation struct {
 	Expiry  *time.Time
 }
 
-// MutateLocked serializes customer transitions with delete and ownership
+// MutateLocked serialises customer transitions with delete and ownership
 // revocation. DNS/TLS work happens before this transaction. admit only reads the
 // current immutable licence snapshot; no licensing writer lock is acquired.
 func (r *CustomDomainRepository) MutateLocked(ctx context.Context, id, orgID uuid.UUID, hostname string, admit func(*CustomDomain) (DomainMutation, error)) (*CustomDomain, error) {

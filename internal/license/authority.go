@@ -17,7 +17,7 @@ const observationBudget = 10 * time.Second
 
 var (
 	ErrAuthorityUnavailable = errors.New("license authority unavailable or commit outcome unconfirmed")
-	ErrConflict             = errors.New("license authority is already initialized with a different state")
+	ErrConflict             = errors.New("license authority is already initialised with a different state")
 	ErrInvalidToken         = errors.New("invalid license credential")
 	ErrBindingMismatch      = errors.New("license installation binding mismatch")
 )
@@ -156,8 +156,8 @@ func (c *Checker) Reload(ctx context.Context, raw string) error {
 	return c.mutate(ctx, "upload", raw, false)
 }
 
-// Bootstrap explicitly initializes legacy NULL only, or idempotently repeats the
-// same initialized value. A licence file is submitted by an authorized operator.
+// Bootstrap explicitly initialises legacy NULL only, or idempotently repeats the
+// same initialised value. A licence file is submitted by an authorized operator.
 func (c *Checker) Bootstrap(ctx context.Context, raw string, community bool) error {
 	return c.mutate(ctx, "bootstrap", raw, community)
 }

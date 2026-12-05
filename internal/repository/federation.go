@@ -299,7 +299,7 @@ ORDER  BY trust_mark_id`
 
 // ── Trust Mark Issuance ───────────────────────────────────────────────────────
 
-// WithTrustMarkIssuance serializes issuance against tenant disablement,
+// WithTrustMarkIssuance serialises issuance against tenant disablement,
 // subordinate status changes and trust-mark type edits.
 func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uuid.UUID, version, markType, subject string, issue func(context.Context, *FederationTrustMarkType) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

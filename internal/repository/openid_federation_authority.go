@@ -83,7 +83,7 @@ func (r *FederationRepository) UpdateOpenIDAuthority(ctx context.Context, orgID 
 	return result, err
 }
 
-// LockOpenIDAuthority serializes short SQL decisions with trust mutations.
+// LockOpenIDAuthority serialises short SQL decisions with trust mutations.
 func LockOpenIDAuthority(ctx context.Context, q Querier, orgID uuid.UUID, expected string) error {
 	if _, err := q.Exec(ctx, `SELECT 1 FROM identity.openid_federation_platform WHERE singleton FOR SHARE`); err != nil {
 		return err

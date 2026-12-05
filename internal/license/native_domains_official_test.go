@@ -121,7 +121,7 @@ func r53Cert(t *testing.T, host string) (string, string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
 }
 func TestR53NativeOfficialDomains(t *testing.T) {
-	binary, redis, root := os.Getenv("R3_SERVER_BINARY"), os.Getenv("R3_REDIS_ADDR"), os.Getenv("R3_ARTIFACT_DIR")
+	binary, redis, root := os.Getenv("R3_SERVER_BINARY"), os.Getenv("R3_REDIS_ADDR"), os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 	if binary == "" || redis == "" || root == "" || os.Getenv("R53_DNS_ADDR") == "" {
 		t.Skip("owned native/DNS/SQL/Redis laboratory required")
 	}
@@ -513,7 +513,7 @@ func TestR53NativeOfficialDomains(t *testing.T) {
 		if err != nil {
 			_ = os.WriteFile(filepath.Join(dir, "browser-error.log"), out, 0600)
 		}
-		require.NoError(t, err, "official product-browser runner; protected sanitized evidence")
+		require.NoError(t, err, "official product-browser runner; protected sanitised evidence")
 		results["browser"] = "executed; separate structured cases"
 	}
 	for time.Now().Before(exp) {

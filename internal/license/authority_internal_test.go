@@ -49,7 +49,7 @@ func (x *fixtureTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.R
 			return nil
 		}}
 	}
-	return x.db.fixtureDB.QueryRow(ctx, sql, args...)
+	return x.db.QueryRow(ctx, sql, args...)
 }
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
@@ -68,7 +68,7 @@ func (x *fixtureTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.C
 			return pgconn.NewCommandTag("UPDATE 0"), nil
 		}
 	}
-	return x.db.fixtureDB.Exec(ctx, sql, args...)
+	return x.db.Exec(ctx, sql, args...)
 }
 func (x *fixtureTx) Commit(context.Context) error {
 	x.db.commits++

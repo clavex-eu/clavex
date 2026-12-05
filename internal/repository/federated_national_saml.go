@@ -124,10 +124,11 @@ func lockNationalSAMLTrust(ctx context.Context, tx pgx.Tx, org uuid.UUID, proof 
 	var id uuid.UUID
 	q := `SELECT ` + key + ` FROM ` + table + ` WHERE ` + key + `=$1 AND org_id=$2 AND updated_at=$3 AND is_active AND entity_id=$4`
 	args := []any{proof.RegistrationID, org, proof.SettingsAt, proof.EntityID}
-	if proof.Scheme == "eidas" {
+	switch proof.Scheme {
+	case "eidas":
 		q += ` AND managed_signing_id IS NOT DISTINCT FROM $5`
 		args = append(args, proof.SigningID)
-	} else if proof.Scheme == "bundid-saml" {
+	case "bundid-saml":
 		q += ` AND managed_credential_id IS NOT DISTINCT FROM $5`
 		args = append(args, proof.SigningID)
 	}

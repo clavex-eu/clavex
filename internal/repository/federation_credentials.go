@@ -131,7 +131,7 @@ func (r *SigningKeyRepository) ResolveSPIDCredential(ctx context.Context, regist
 }
 
 // SPIDPlatformCredentialUsable protects legacy resume and federated session
-// reuse after a managed key is revoked while preserving pre-import behavior.
+// reuse after a managed key is revoked while preserving pre-import behaviour.
 func (r *SigningKeyRepository) SPIDPlatformCredentialUsable(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

@@ -247,7 +247,7 @@ func (r *Resolver) readUpstream(ctx context.Context, method, endpoint, body, med
 	}
 	defer res.Body.Close()
 	actual, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	if res.StatusCode != status || actual != media && !(media == "application/json" && actual == "application/jwk-set+json") {
+	if res.StatusCode != status || actual != media && (media != "application/json" || actual != "application/jwk-set+json") {
 		return nil, fmt.Errorf("unexpected upstream status or media type")
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxStatementSize+1))
@@ -363,7 +363,7 @@ func (r *Resolver) RegisterUpstreamRP(ctx context.Context, p RPEntity, op Upstre
 		return result, fmt.Errorf("OP and RP have no shared selected trust anchor")
 	}
 	// Both supplied chains were independently validated with the same selected
-	// anchor. Only the matched immediate OP superior authorizes the response key.
+	// anchor. Only the matched immediate OP superior authorises the response key.
 	req, err := p.configuration(op.Issuer, []string{own.Superior}, map[string]any{
 		"trust_chain": own.Statements, "peer_trust_chain": peer.Statements})
 	if err != nil {

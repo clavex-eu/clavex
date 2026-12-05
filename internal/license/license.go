@@ -298,7 +298,7 @@ type acceptedSnapshot struct {
 type Checker struct {
 	pool           complianceDB
 	enforceBinding bool
-	// transition serializes the entire observation-to-publication operation,
+	// transition serialises the entire observation-to-publication operation,
 	// including SQL. Readers only load the immutable atomic snapshot. There is
 	// no nested reader lock and no asynchronous publication outside this lock.
 	transition sync.Mutex

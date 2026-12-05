@@ -55,7 +55,7 @@ func NormalizeHostname(raw string) (string, error) {
 			return "", ErrHostname
 		}
 		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
 				return "", ErrHostname
 			}
 		}

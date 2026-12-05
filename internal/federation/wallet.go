@@ -92,7 +92,7 @@ type WalletRoleProof struct {
 func (v AuthorityView) ResolveWalletRole(ctx context.Context, slug string, conformance bool, entity, role string, supplied []string) (WalletRoleProof, error) {
 	var result WalletRoleProof
 	if !v.Config.Enabled || v.Wallet == nil || !walletRole(role) || !slices.Contains(v.Config.TrustAnchors, v.Wallet.Anchor) {
-		return result, fmt.Errorf("Wallet Federation authority unavailable")
+		return result, fmt.Errorf("wallet federation authority unavailable")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -114,7 +114,7 @@ func (v AuthorityView) ResolveWalletRole(ctx context.Context, slug string, confo
 		return e
 	})
 	if err != nil || expiry <= time.Now().Unix() {
-		return result, fmt.Errorf("Wallet Federation role proof rejected")
+		return result, fmt.Errorf("wallet federation role proof rejected")
 	}
 	if raw := meta["jwks"]; len(raw) != 0 {
 		result.Keys, err = parseJWKS(raw)

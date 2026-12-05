@@ -173,7 +173,7 @@ func binary(el *etree.Element, max int) ([]byte, error) {
 		return nil, errors.New("invalid SAML encryption binary value")
 	}
 	for _, a := range el.Attr {
-		if a.Space != "xmlns" && !(a.Space == "" && a.Key == "xmlns") {
+		if a.Space != "xmlns" && (a.Space != "" || a.Key != "xmlns") {
 			return nil, errors.New("invalid SAML encryption binary attribute")
 		}
 	}

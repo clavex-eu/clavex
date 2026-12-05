@@ -169,7 +169,7 @@ func encryptCompatibilityAssertion(t *testing.T, plaintext []byte, pub *rsa.Publ
 	switch {
 	case rsa15:
 		transport = "http://www.w3.org/2001/04/xmlenc#rsa-1_5"
-		wrapped, err = rsa.EncryptPKCS1v15(rand.Reader, pub, key)
+		wrapped, err = rsa.EncryptPKCS1v15(rand.Reader, pub, key) //nolint:staticcheck // SA1019: intentional forbidden RSA1_5 ciphertext; negative fixture must verify its rejection.
 	case legacyOAEP:
 		transport = "http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"
 		wrapped, err = rsa.EncryptOAEP(sha1.New(), rand.Reader, pub, key, nil)

@@ -213,7 +213,7 @@ func verifyRedis(ctx context.Context, installation uuid.UUID, marker string) err
 	defer client.Close()
 	info, err := client.Info(ctx, "server").Result()
 	if err != nil {
-		return errors.New("Redis incarnation could not be verified")
+		return errors.New("Redis incarnation could not be verified") //nolint:staticcheck // ST1005: Redis is the proper name of the required dependency.
 	}
 	var current string
 	for _, line := range strings.Split(info, "\n") {
@@ -224,7 +224,7 @@ func verifyRedis(ctx context.Context, installation uuid.UUID, marker string) err
 	}
 	observed, err := client.Get(ctx, "delegation:continuity:"+installation.String()).Result()
 	if err != nil || expected != current || observed != marker {
-		return errors.New("Redis incarnation or installation marker differs")
+		return errors.New("Redis incarnation or installation marker differs") //nolint:staticcheck // ST1005: Redis is the proper name of the required dependency.
 	}
 	return nil
 }

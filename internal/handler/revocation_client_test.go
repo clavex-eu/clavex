@@ -133,7 +133,7 @@ func TestRevocationClientAdmissionAndOwnership(t *testing.T) {
 	require.Equal(t, 400, revokeRequest(e, f.org.Slug, url.Values{}, owner.ClientID, secret).Code)
 	tc, err := f.h.verificationTC(ctx, "https://issuer.example/"+f.org.Slug, f.org.Slug)
 	require.NoError(t, err)
-	// A forged owner in an otherwise recognizable JWT payload is not evidence.
+	// A forged owner in an otherwise recognisable JWT payload is not evidence.
 	foreignRaw, foreignJTI, err := tc.IssueAccessToken(other.ClientID, "openid", nil, nil, nil)
 	require.NoError(t, err)
 	parts := strings.Split(foreignRaw, ".")

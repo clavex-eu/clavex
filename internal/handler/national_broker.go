@@ -271,7 +271,7 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	if scheme == "cie" && policy.VerifiedAttributeMatching {
 		fiscal := strings.ToUpper(claims.FiscalNumber)
 		if strings.HasPrefix(fiscal, "TINIT-") && len(fiscal) == 22 &&
-			!strings.ContainsFunc(fiscal[6:], func(c rune) bool { return !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') }) {
+			!strings.ContainsFunc(fiscal[6:], func(c rune) bool { return (c < 'A' || c > 'Z') && (c < '0' || c > '9') }) {
 			attr := repository.VerifiedFederatedIdentity{Issuer: identity.Issuer, Protocol: identity.Protocol, Format: "cie:fiscal_number", Scope: identity.Scope}
 			if err := attr.DigestSubject(h.federationDigestKey(), p.OrgID, p.ID, fiscal); err != nil {
 				return echo.ErrForbidden
@@ -293,7 +293,7 @@ func (h *OIDCHandler) managedBrokerCallback(c echo.Context, registrations *repos
 	}
 	provision := errors.Is(err, pgx.ErrNoRows) && policy.Policy == repository.FederationJIT && !login.RequiredCIEUpgrade
 
-	if err != nil && !provision && !(errors.Is(err, pgx.ErrNoRows) && policy.Policy == repository.FederationCompatibility) {
+	if err != nil && !provision && (!errors.Is(err, pgx.ErrNoRows) || policy.Policy != repository.FederationCompatibility) {
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, repository.ErrFederationAuthority) {
 			return echo.ErrForbidden
 		}

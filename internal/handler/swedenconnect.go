@@ -133,7 +133,7 @@ func swedenCredential(certPath, keyPath string) (*rsa.PrivateKey, *x509.Certific
 func swedenTrustAnchor(path, pin string) (*x509.Certificate, error) {
 	raw, err := readSwedenFile(path, 32768)
 	if err != nil {
-		return nil, errors.New("Sweden Connect trust anchor unavailable")
+		return nil, errors.New("Sweden Connect trust anchor unavailable") //nolint:staticcheck // ST1005: Sweden Connect is the proper name of the upstream federation.
 	}
 	block, rest := pem.Decode(raw)
 	if block == nil || block.Type != "CERTIFICATE" || strings.TrimSpace(string(rest)) != "" {
@@ -141,7 +141,7 @@ func swedenTrustAnchor(path, pin string) (*x509.Certificate, error) {
 	}
 	fingerprint := sha256.Sum256(block.Bytes)
 	if pin != hex.EncodeToString(fingerprint[:]) {
-		return nil, errors.New("Sweden Connect anchor pin mismatch")
+		return nil, errors.New("Sweden Connect anchor pin mismatch") //nolint:staticcheck // ST1005: Sweden Connect is the proper name of the upstream federation.
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
@@ -152,7 +152,7 @@ func swedenTrustAnchor(path, pin string) (*x509.Certificate, error) {
 func (h *OIDCHandler) EnableSwedenConnect(file string) error {
 	raw, err := readSwedenFile(file, 65536)
 	if err != nil {
-		return errors.New("Sweden Connect configuration unavailable")
+		return errors.New("Sweden Connect configuration unavailable") //nolint:staticcheck // ST1005: Sweden Connect is the proper name of the upstream federation.
 	}
 	defer clear(raw)
 	var c SwedenConnectConfig
@@ -174,7 +174,7 @@ func (h *OIDCHandler) EnableSwedenConnect(file string) error {
 	}
 	for _, value := range uids {
 		if u, err := uuid.Parse(value); err != nil || u == uuid.Nil || u.String() != value {
-			return errors.New("Sweden Connect identity UUID must be canonical")
+			return errors.New("Sweden Connect identity UUID must be canonical") //nolint:staticcheck // ST1005: Sweden Connect is the proper name of the upstream federation.
 		}
 	}
 
@@ -421,7 +421,7 @@ func (h *OIDCHandler) SwedenConnectACS(c echo.Context) error {
 		return invalid
 	}
 	relay := form.Get("RelayState")
-	if len(relay) != 26 || strings.ContainsFunc(relay, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '2' && r <= '7') }) {
+	if len(relay) != 26 || strings.ContainsFunc(relay, func(r rune) bool { return (r < 'A' || r > 'Z') && (r < '2' || r > '7') }) {
 		return invalid
 	}
 	var browser string

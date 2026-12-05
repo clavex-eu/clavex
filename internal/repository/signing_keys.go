@@ -505,7 +505,7 @@ func (r *SigningKeyRepository) replaceSigningKey(ctx context.Context, orgID *uui
 	return true, tx.Commit(ctx)
 }
 
-// InvalidateLegacyPQC serializes upgrade authentication, invalidation and audit.
+// InvalidateLegacyPQC serialises upgrade authentication, invalidation and audit.
 // A table-level transaction lock also excludes concurrent old/new key writers.
 // No key material or external identifiers enter the audit metadata.
 func (r *SigningKeyRepository) InvalidateLegacyPQC(ctx context.Context, validate func(*PQCSigningKeyRow) error) error {
@@ -570,7 +570,7 @@ func (r *SigningKeyRepository) PendingPQCResetScopes(ctx context.Context) ([]*uu
 	return scopes, rows.Err()
 }
 
-// ReplaceInstallationEncryptionKey serializes JAR encryption bootstrap/rotation
+// ReplaceInstallationEncryptionKey serialises JAR encryption bootstrap/rotation
 // with the existing installation custody lock. Retirement and insertion commit
 // together; a failed insert cannot remove the currently usable key.
 func (r *SigningKeyRepository) ReplaceInstallationEncryptionKey(ctx context.Context, kid, algorithm string, encrypted []byte, provisionOnly bool) error {

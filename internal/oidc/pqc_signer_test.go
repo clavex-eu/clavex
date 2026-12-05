@@ -28,7 +28,7 @@ func TestPQCSigner_SignAndVerify(t *testing.T) {
 		t.Fatalf("SignTo: %v", err)
 	}
 
-	if !(mldsa.Verify(pub, msg, sig, &mldsa.Options{}) == nil) {
+	if mldsa.Verify(pub, msg, sig, &mldsa.Options{}) != nil {
 		t.Fatal("Verify: expected true, got false")
 	}
 
@@ -62,7 +62,7 @@ func TestPQCSigner_KeySerializeRoundtrip(t *testing.T) {
 	if !ok {
 		t.Fatal("priv2.Public() is not *mldsa.PublicKey")
 	}
-	if !(mldsa.Verify(pub2, msg, sig, &mldsa.Options{}) == nil) {
+	if mldsa.Verify(pub2, msg, sig, &mldsa.Options{}) != nil {
 		t.Fatal("Verify with round-tripped key: expected true")
 	}
 }

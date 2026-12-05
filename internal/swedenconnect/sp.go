@@ -123,7 +123,7 @@ func (s SP) RedirectRequest(trust IdPTrust, authnContext, nameIDFormat, relaySta
 	if !validEntityID(trust.EntityID, s.Enterprise) || !time.Now().Before(trust.ValidUntil) || len(trust.SigningCertificates) == 0 || !httpsURL(endpoint) || destination.RawQuery != "" || destination.ForceQuery ||
 		authnContext == "" || !validNameID(nameIDFormat) || len(relayState) < 16 || len(relayState) > 80 ||
 		strings.ContainsFunc(relayState, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+			return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_'
 		}) {
 		return nil, Request{}, errors.New("invalid Sweden Connect request configuration")
 	}

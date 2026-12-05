@@ -74,8 +74,7 @@ func TestR5C1DomainAvailability(t *testing.T) {
 	}
 	require.NoError(t, rdb.Set(context.Background(), key, f["org"], time.Minute).Err())
 	require.Equal(t, 204, call())
-	var sqlCalls func() int64
-	sqlCalls = func() int64 {
+	sqlCalls := func() int64 {
 		var n int64
 		err := pool.QueryRow(context.Background(), `SELECT COALESCE(sum(calls),0)::bigint FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) AND query LIKE '%FROM org_custom_domains WHERE domain%'`).Scan(&n)
 		if err != nil {

@@ -2984,7 +2984,7 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 		}
 		return clientID, "", "", nil
 	}
-	// Preserve legacy registration behavior for other existing methods.
+	// Preserve legacy registration behaviour for other existing methods.
 	if client.ClientSecretHash == nil {
 		return clientID, "", "", nil
 	}

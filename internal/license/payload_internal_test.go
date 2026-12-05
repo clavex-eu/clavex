@@ -92,7 +92,7 @@ func TestR4IndependentSignedClaimBoundary(t *testing.T) {
 		{"cloud-tier-compatible", func(m map[string]any) { m["tier"] = "cloud" }, true},
 		{"plan-cannot-infer-tier", func(m map[string]any) { delete(m, "tier"); m["plan"] = "business" }, true},
 		{"missing-tier-compatible", func(m map[string]any) { delete(m, "tier") }, true},
-		{"unknown-tier-compatible", func(m map[string]any) { m["tier"] = "unrecognized" }, true},
+		{"unknown-tier-compatible", func(m map[string]any) { m["tier"] = "unrecognised" }, true},
 		{"wrong-type-tier", func(m map[string]any) { m["tier"] = 1 }, false},
 		{"absent-plan-historical-shape", func(m map[string]any) { delete(m, "plan") }, true},
 		{"informational-plan", func(m map[string]any) { m["plan"] = "business_trial" }, true},
@@ -151,7 +151,7 @@ func TestR4IndependentSignedClaimBoundary(t *testing.T) {
 				inputTier, _ := input["tier"].(string)
 				wantBusiness := inputTier == "business" || inputTier == "enterprise"
 				if lic.Tier != inputTier {
-					t.Fatal("legacy tier was normalized or inferred")
+					t.Fatal("legacy tier was normalised or inferred")
 				}
 				inputPlan, _ := input["plan"].(string)
 				if lic.Plan != inputPlan {

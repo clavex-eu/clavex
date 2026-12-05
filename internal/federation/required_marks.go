@@ -173,7 +173,7 @@ func (r *Resolver) activeMarkStatus(ctx context.Context, issuer *entityStatement
 	form := url.Values{"trust_mark": {mark}}
 	raw, err := r.readUpstream(ctx, http.MethodPost, meta.Endpoint, form.Encode(), "application/"+statusType, http.StatusOK, true)
 	if err != nil {
-		return 0, fmt.Errorf("Trust Mark status unavailable")
+		return 0, fmt.Errorf("trust mark status unavailable")
 	}
 	msg, err := checkedFederationJWS(raw, statusType)
 	if err != nil || verifyWithJWKS(raw, keys) != nil {
@@ -190,7 +190,7 @@ func (r *Resolver) activeMarkStatus(ctx context.Context, issuer *entityStatement
 	if json.Unmarshal(msg.Payload(), &status) != nil || status.Issuer != issuer.Subject || status.Mark != mark ||
 		status.Status != "active" || !validMarkTimes(status.Issued, status.Expires, now) ||
 		status.Issued+int64(trustMarkFreshness/time.Second) <= now {
-		return 0, fmt.Errorf("Trust Mark status is inactive, stale or mismatched")
+		return 0, fmt.Errorf("trust mark status is inactive, stale or mismatched")
 	}
 	if status.Expires != nil {
 		expiry = min(expiry, *status.Expires)

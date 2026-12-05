@@ -153,7 +153,7 @@ func ParseAuthoritySettings(raw json.RawMessage, platform bool) (AuthoritySettin
 	}
 	if s.Wallet != nil {
 		if platform || s.SigningCredentialID == nil || s.TrustAnchorMode {
-			return s, fmt.Errorf("Wallet Federation requires tenant leaf mode and a managed federation signer")
+			return s, fmt.Errorf("wallet federation requires tenant leaf mode and a managed federation signer")
 		}
 		if err := validateWalletSettings(s.Wallet); err != nil {
 			return s, err

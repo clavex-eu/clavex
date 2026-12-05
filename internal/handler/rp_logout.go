@@ -156,7 +156,7 @@ func (h *OIDCHandler) confirmRPLogout(c echo.Context, clientID string) error {
 		c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
 		return rpLogoutPage.Execute(c.Response().Writer, intent)
 	}
-	if len(intent.Confirmation) != 26 || strings.ContainsFunc(intent.Confirmation, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= '2' && r <= '7') }) {
+	if len(intent.Confirmation) != 26 || strings.ContainsFunc(intent.Confirmation, func(r rune) bool { return (r < 'A' || r > 'Z') && (r < '2' || r > '7') }) {
 		return echo.ErrForbidden
 	}
 	proof, e := h.rdb.GetDel(ctx, "clavex:rp_logout:"+intent.Confirmation).Bytes()

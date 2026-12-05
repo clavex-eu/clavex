@@ -25,9 +25,9 @@ import (
 // Actual two-process cmd/server boundary. Official paid profiles are optional,
 // never replaced by a synthetic verifier key or typed paid state.
 func TestR5C1NativeDomainAdmission(t *testing.T) {
-	binary, redis, root := os.Getenv("R3_SERVER_BINARY"), os.Getenv("R3_REDIS_ADDR"), os.Getenv("R3_ARTIFACT_DIR")
+	binary, redis, root := os.Getenv("R3_SERVER_BINARY"), os.Getenv("R3_REDIS_ADDR"), os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
 	if binary == "" || redis == "" || root == "" {
-		t.Skip("owned exact-source native binary, Redis and protected artifact root required")
+		t.Skip("owned exact-source native binary, Redis and protected artefact root required")
 	}
 	pool := ownedAuthorityPool(t)
 	ctx := context.Background()

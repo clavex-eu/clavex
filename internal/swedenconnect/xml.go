@@ -79,7 +79,7 @@ func parseBoundedXML(raw []byte, size, maxNodes int) (*etree.Element, map[string
 		}
 	}
 	if err := xrv.Validate(bytes.NewReader(raw)); err != nil {
-		return nil, nil, errors.New("unsafe SAML serialization")
+		return nil, nil, errors.New("unsafe SAML serialisation")
 	}
 	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(raw); err != nil || doc.Root() == nil || len(doc.ChildElements()) != 1 {
@@ -153,14 +153,6 @@ func signatureCount(el *etree.Element) int {
 	return count
 }
 
-func verifySigned(el *etree.Element, certs []*x509.Certificate) (*etree.Element, error) {
-	id := attr(el, "ID")
-	if id == "" {
-		return nil, errors.New("SAML signature ID missing")
-	}
-	return verifySignedReference(el, certs, "#"+id)
-}
-
 func verifySignedReference(el *etree.Element, certs []*x509.Certificate, reference string) (*etree.Element, error) {
 	verified, _, err := verifySignedBy(el, certs, reference)
 	return verified, err
@@ -224,7 +216,7 @@ func verifySignedNode(el *etree.Element, certs []*x509.Certificate, reference st
 }
 
 // XMLDSig carries fixed-width R||S, while the pinned Go verifier uses
-// x509.CheckSignature and expects DER. Normalize only SignatureValue on a
+// x509.CheckSignature and expects DER. Normalise only SignatureValue on a
 // private copy. The enveloped transform excludes it from the reference digest.
 func withECDSASignatureDER(el *etree.Element, key *ecdsa.PublicKey) *etree.Element {
 	value := one(one(el, sigNS, "Signature"), sigNS, "SignatureValue")
