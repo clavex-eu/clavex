@@ -6,7 +6,7 @@ replicaCount: 1
 
 ## ── Container image ────────────────────────────────────────────────────────
 image:
-  repository: ghcr.io/clavex-eu/clavex
+  repository: ghcr.io/clavex-eu/clavex-public
   pullPolicy: IfNotPresent
   # Overrides the image tag; defaults to the chart appVersion.
   tag: ""
@@ -22,7 +22,7 @@ frontend:
   enabled: false
   replicaCount: 1
   image:
-    repository: ghcr.io/clavex-eu/clavex-frontend
+    repository: ghcr.io/clavex-eu/clavex-public-frontend
     pullPolicy: IfNotPresent
     tag: ""
   resources:

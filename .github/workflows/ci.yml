@@ -13,7 +13,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  IMAGE_NAME: clavex-eu/clavex-public
 
 jobs:
   # ── Detect changed paths ──────────────────────────────────────────────────
@@ -140,7 +140,7 @@ jobs:
     name: Sync conformance badge JSON from CONFORMANCE.md
     runs-on: ubuntu-latest
     needs: build
-    if: needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push')
     steps:
       - uses: actions/checkout@v6
       - name: Update badge JSON files
@@ -169,7 +169,7 @@ jobs:
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     # Publish on main pushes and on version-tag pushes (v1.2.3).
-    if: needs.build.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (needs.build.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
@@ -207,7 +207,7 @@ jobs:
     name: Docker Frontend → ghcr.io
     runs-on: ubuntu-latest
     needs: [changes, console-design-system]
-    if: (needs.changes.outputs.frontend == 'true' || startsWith(github.ref, 'refs/tags/v')) && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && ((needs.changes.outputs.frontend == 'true' || startsWith(github.ref, 'refs/tags/v')) && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
@@ -241,7 +241,7 @@ jobs:
     name: SBOM → SPDX + CycloneDX
     runs-on: ubuntu-latest
     needs: docker
-    if: needs.docker.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (needs.docker.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     steps:
       - uses: actions/checkout@v6
 
@@ -286,7 +286,7 @@ jobs:
     name: GitHub Release
     runs-on: ubuntu-latest
     needs: sbom
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     steps:
       - uses: actions/checkout@v6
         with:
