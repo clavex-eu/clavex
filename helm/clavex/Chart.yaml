@@ -2,8 +2,8 @@ apiVersion: v2
 name: clavex
 description: Self-hosted Identity & Access Management — OIDC, SAML 2.0, SCIM 2.0, eIDAS 2.0
 type: application
-version: 0.2.0-rc.1
-appVersion: "3.0.0-rc.1"
+version: 0.2.0
+appVersion: "3.0.0"
 home: https://github.com/clavex-eu/clavex
 sources:
   - https://github.com/clavex-eu/clavex

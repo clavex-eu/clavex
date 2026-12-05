@@ -29,7 +29,7 @@ set -euo pipefail
 CLAVEX_DIR="${CLAVEX_DIR:-$HOME/.clavex}"
 CLAVEX_PORT="${CLAVEX_PORT:-8080}"
 CLAVEX_BASE_DOMAIN="${CLAVEX_BASE_DOMAIN:-localhost:${CLAVEX_PORT}}"
-CLAVEX_COMPOSE_URL="${CLAVEX_COMPOSE_URL:-https://raw.githubusercontent.com/clavex-eu/clavex/main/docker-compose.minimal.yml}"
+CLAVEX_COMPOSE_URL="${CLAVEX_COMPOSE_URL:-https://raw.githubusercontent.com/clavex-eu/clavex/v3.0.0/docker-compose.minimal.yml}"
 COMPOSE_FILE="$CLAVEX_DIR/docker-compose.yml"
 ENV_FILE="$CLAVEX_DIR/.env"
 

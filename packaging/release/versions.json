@@ -1,0 +1,18 @@
+{
+  "release": "3.0.0",
+  "state": "PRE_PUBLICATION",
+  "toolchain": "go1.27.4",
+  "server": "3.0.0",
+  "go_sdk": "0.5.0",
+  "node_sdk": "2.0.0",
+  "react_sdk": "1.1.1",
+  "terraform_provider": "0.4.0",
+  "helm_chart": "0.2.0",
+  "operator": "0.2.0",
+  "publication_requires_explicit_owner_authorization": true,
+  "build_policy": {
+    "server_builder": "golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280",
+    "terraform_builder": "go1.27.4",
+    "no_unvalidated_ci_rebuild_promotion": true
+  }
+}
