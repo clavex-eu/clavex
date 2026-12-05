@@ -13,7 +13,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: clavex-eu/clavex-public
+  IMAGE_NAME: clavex-eu/clavex
 
 jobs:
   # ── Detect changed paths ──────────────────────────────────────────────────
@@ -100,7 +100,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.12.1
+          version: v2.15.0
           install-mode: goinstall
           args: --timeout 5m
       - name: Run migrations

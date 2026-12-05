@@ -61,7 +61,7 @@ services:
 
   # ── Clavex ─────────────────────────────────────────────────────────────────
   clavex:
-    image: ghcr.io/clavex-eu/clavex-public:3.0.0
+    image: ghcr.io/clavex-eu/clavex:3.0.0
     restart: unless-stopped
     depends_on:
       postgres:
