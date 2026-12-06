@@ -296,7 +296,7 @@ Powered by [Upptime](https://upptime.js.org) — checks every 5 minutes, inciden
 
 ## Contributing
 
-Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+For the public distribution, use the [issue tracker](https://github.com/clavex-eu/clavex/issues) to report defects or discuss a proposed change, and submit pull requests to that repository. Accepted product changes are reviewed in the canonical upstream before downstream adaptation. Repository-specific contribution guidance applies where supplied.
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feat/my-feature`)
