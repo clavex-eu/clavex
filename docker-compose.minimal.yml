@@ -86,11 +86,10 @@ services:
       # CLAVEX_FGA_ENDPOINT: "http://openfga:8080"
     volumes:
       - clavex_data:/data
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
+    # The distroless backend has no shell, HTTP client or health-probe CLI.
+    # Probe /healthz (liveness) and /readyz (database readiness) from the host
+    # or monitoring system. The installer waits for /healthz from the host.
+    # Container "running" is not an application readiness assertion.
 
 volumes:
   postgres_data:
