@@ -15,27 +15,25 @@
 [![Auth response time](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fupptime%2FHEAD%2Fapi%2Fauth%2Fresponse-time.json)](https://status.clavex.eu)
 [![Discord](https://img.shields.io/discord/1522651912183480533?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/WT8pRXHgjC)
 
-**Reproduce and inspect conformance results:** [versioned procedure and evidence](conformance/REPRODUCIBILITY.md).
+**Inspect version-scoped conformance results (not a blanket certification claim):** [versioned procedure and evidence](conformance/REPRODUCIBILITY.md).
 
-**Clavex** is a self-hosted, open-core Identity & Access Management platform built for modern infrastructure. It speaks OIDC/OAuth 2.0, SAML 2.0, SCIM 2.0, FAPI 2.0, and the EU Digital Identity Wallet stack (eIDAS 2.0).
+**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. Clavex 3.0.1 combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
 
-> Built in Go. Multi-tenant from day one. Runs inside your perimeter — no vendor lock-in, no data leaving your control.
+> Built in Go. Operate the identity plane under your control, with explicit tenant boundaries, trusted counterparties and signing custody. External identity providers, delivery services and selected integrations retain their own operational dependencies.
+
+Current stable: **[3.0.1](https://github.com/clavex-eu/clavex/releases/tag/v3.0.1)** · [Introducing Clavex 3.0](https://clavex.eu/blog/introducing-clavex-3-beyond-human-identity.html) · [Italiano](https://clavex.eu/blog/clavex-3-oltre-identita-umana.html)
 
 ---
 
 ## Quick Start
 
-```bash
-# Scaffold a Next.js / React app wired to Clavex in < 5 minutes
-npx create-clavex-app myapp
+Start with the [controlled self-hosted installation guide](https://docs.clavex.eu/quickstart/docker.html). Download the reviewed [3.0.1 installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/install.sh) or [corrected Compose asset](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/docker-compose.minimal.yml) and verify the [distribution checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/distribution-3.0.1-sha256.txt) before use. Review scripts before execution; configure PostgreSQL, Redis, public issuer/TLS and persistent key custody for your environment.
 
-# — or — self-host the server
-openssl genrsa -out keys/signing.pem 2048
-cp config.example.yaml config.dev.yaml
-docker compose up -d   # Postgres + Redis + Clavex at :8080
-```
+Official images are `ghcr.io/clavex-eu/clavex:3.0.1` and `ghcr.io/clavex-eu/clavex-frontend:3.0.1`. The console uses same-origin API URLs by default and supports an explicit runtime API origin as documented; no rebuild is required for a different hostname.
 
-Full quickstart: [docs.clavex.eu](https://docs.clavex.eu) · API reference: `/api/v1/openapi.json`
+Integrating an application? Follow the [OIDC and PKCE guide](https://docs.clavex.eu/quickstart/oidc.html). Existing application scaffolds are separate from server installation and still require an appropriately registered client.
+
+Upgrading from v2? Read the [migration and recovery guide](https://docs.clavex.eu/releases/migrate-v2-to-v3.html) first. Migration 217 invalidates legacy experimental PQC keys only. Drain old replicas; mixed-version serving and forced schema rollback after native transition are unsupported. Snapshot recovery requires the matching configuration and KEK. Classical signing remains unchanged.
 
 ---
 
@@ -46,51 +44,39 @@ Full quickstart: [docs.clavex.eu](https://docs.clavex.eu) · API reference: `/ap
 |---|---|
 | **OIDC / OAuth 2.0** | Auth Code + PKCE, Client Credentials, Device Flow, Refresh Token, Introspection, Revocation |
 | **SAML 2.0** | SP-initiated SSO/SLO, IdP-initiated flow, JIT provisioning, encrypted assertions |
-| **SCIM 2.0** | Full user + group provisioning (Okta, Entra ID, any SCIM IdP); SCIM Push to downstream apps |
-| **Multi-tenancy** | Hard DB-level isolation; every org gets its own issuer URL, client registry, and user pool |
-| **Social / OIDC Federation** | Connect any OAuth2/OIDC provider (Google, GitHub, Azure, Keycloak, …) |
+| **SCIM 2.0** | User/group provisioning and supported outbound SCIM synchronization; provider-specific mappings and permissions apply |
+| **Multi-tenancy** | Organization-scoped issuers, client registries, identities and authorization; multi-organization production use requires a commercial licence |
+| **Social / OIDC Federation** | Configured enterprise and social OAuth/OIDC providers, with explicit issuer, callback and lifecycle policy |
 | **MFA** | TOTP (RFC 6238, QR endpoint) · SMS OTP · Email OTP · Passkeys · 10 one-time backup codes |
 | **Passkeys + FIDO2** | WebAuthn Conditional UI (MediationConditional), FIDO MDS3 attestation catalog, per-org policy |
 | **Groups & Roles** | Composite roles, group-to-role mapping, custom protocol mappers, admin delegation |
 | **Session management** | Redis-backed sessions, concurrent session limit, device list, remote revocation |
 | **Forward Auth Proxy** | Drop-in auth layer for nginx / Traefik / Caddy |
-| **Impersonation** | Admin can impersonate any user; full audit trail |
+| **Impersonation** | Permission-controlled administrative impersonation with audit and existing restrictions |
 | **Bulk Import** | CSV / JSON user import with password hashing |
 | **LDAP** | Read-only LDAP directory connector with attribute mapping |
 
 ### 🇪🇺 EU Digital Identity
 | Feature | Notes |
 |---|---|
-| **SPID** | All 9 AgID-registered IdPs; SAML2 + XML-DSig SP; LoA1/2/3 — **production use requires AgID SP accreditation** (see below) |
-| **CIE** | Carta d'Identità Elettronica OIDC 3.0 (IPZS prod + preprod); JIT provisioning — requires registration at Ministero dell'Interno developer portal |
-| **FranceConnect** | v2 — 45M French users; eIDAS assurance levels 1/2/3 — sandbox available without approval; production requires DINUM convention |
-| **BundID** | German federal identity (BSI TR-03107); OIDC — FITKO portal registration; SoftID simulator for CI/CD |
-| **Cl@ve** | Spanish national identity (FNMT/SGAD); LoA1/LoA2/LoA3 — pre-production requires registration; SGAD issues `client_id` after SP metadata submission |
-| **DigiD** | Dutch national identity; LoA2/LoA3 — formal Logius admission process including security audit; BSN use requires legal basis (Wabb Art. 10) |
-| **itsme®** | Belgian/Luxembourg OIDC identity; LoA2/LoA3 — commercial partnership with Belgian Mobile ID SA; sandbox after signup |
-| **OID4VCI** | SD-JWT-VC credential issuance; pre-authorized code flow; transaction codes; QR deep-links |
-| **OID4VP** | Presentation Exchange v2; `direct_post`; StatusList2021 revocation |
-| **OpenID IDA** | `verified_claims` in every ID token / UserInfo; trust framework + evidence record per IdP |
-| **OpenID Federation** | Entity Statement publishing; federation metadata endpoint |
+| **SPID** | SAML and registered-provider integration, stable local subjects and configured assurance; scheme registration requirements apply |
+| **CIE** | Supported CIE OIDC integration, explicit enrollment/linking and opt-in JIT under tenant policy |
+| **FranceConnect** | Configured national identity integration; scheme registration, assurance and attribute rules apply |
+| **BundID** | German identity integration with configured provider registration and lifecycle policy |
+| **Cl@ve** | Spanish identity integration using configured provider endpoints and approved registration |
+| **DigiD** | Dutch identity integration; Logius admission and lawful use of attributes remain operator responsibilities |
+| **itsme®** | Configured OIDC integration; provider agreement and actual assurance profile apply |
+| **Sweden Connect** | SAML federation registration, metadata, signing custody and assurance policy |
+| **OID4VCI** | OpenID4VCI 1.0 Final supported issuance profiles, proof and credential-format controls |
+| **OID4VP** | OpenID4VP 1.0 Final supported DCQL, request/response, encryption and credential-validation profiles |
+| **OpenID IDA** | Configured verified-identity claims and evidence; disclosure depends on the provider, requested claims and policy |
+| **OpenID Federation** | Supported 1.1 Final OP/RP profiles, SQL trust authority, metadata policies, peer chains, Trust Marks, Resolve and Historical Keys |
 
 ### EU Identity Provider — Production Requirements
 
-Some EU eID integrations require prior registration or accreditation with the respective national authority before production use. Development and test environments are generally available without prior approval.
+National adapters are implemented capabilities, not official approval to operate a service or an assertion that every national wallet is interoperable. Development and production access depend on each scheme's current registration process, approved metadata, certificates, assurance profile and permitted attributes. Do not assume that a sandbox is approval-free or that one provider's assurance labels map directly to another's.
 
-| Provider | Dev / Test | Production | Registration |
-|---|---|---|---|
-| **SPID** (Italy) | ✅ `demo.spid.gov.it` — no approval needed | ❌ Required | AgID SP accreditation — legal entity required, 4–8 weeks. Details: [agid.gov.it](https://www.agid.gov.it/it/piattaforme/spid) |
-| **CIE** (Italy) | ✅ `preproduzione.idserver.servizicie.interno.gov.it` — no approval needed | ⚠️ Required | Register `client_id` + `redirect_uri` at Ministero dell'Interno developer portal |
-| **FranceConnect** | ✅ Public sandbox — no approval needed | ⚠️ Required | DINUM approval + convention — approx. 2–4 weeks. [franceconnect.gouv.fr](https://franceconnect.gouv.fr) |
-| **BundID** (Germany) | ✅ FITKO portal request — lightweight access | ⚠️ Required | Register via FITKO support portal; SoftID simulator available for CI/CD |
-| **Cl@ve** (Spain) | ⚠️ Pre-production requires registration | ⚠️ Required | Submit SP metadata XML to SGAD; SGAD issues `client_id` and approves redirect URIs |
-| **DigiD** (Netherlands) | ⚠️ Test accounts only, no real BSNs | ❌ Required | Logius formal admission process ("Toelatingsproces") including security audit. BSN use requires legal basis (Wabb Art. 10) |
-| **itsme®** (Belgium/LU) | ⚠️ Sandbox after signup at brand.belgianmobileid.be | ❌ Required | Partnership agreement with Belgian Mobile ID SA (commercial) |
-| **FAPI 2.0 / Open Banking** | ✅ No external registration | ✅ No external registration | Bank API access depends on individual bank agreements — Clavex provides the conformant AS/IdP |
-| **OID4VCI / OID4VP / mdoc** | ✅ No registration | ✅ No registration | QTSP accreditation only required for legally-binding EU-level credentials. Internal/enterprise credentials work without accreditation |
-| **PAM / HashiCorp Vault** | ✅ Optional — file backend works standalone | ✅ Optional | Vault required only if `CLAVEX_KEY_BACKEND=vault`; default `file` backend needs no external service |
-
-> **Italian PA note:** SPID accreditation is managed by AgID and is mandatory for production. Full integration testing (including the complete SAML flow, attribute mapping, and LoA upgrade) can be done against `demo.spid.gov.it` and `preproduzione.idserver.servizicie.interno.gov.it` without any prior registration.
+SPID/CIE, FranceConnect, BundID, Cl@ve, DigiD, itsme and Sweden Connect retain their own authority and contractual requirements. See the [EuroID overview](https://clavex.eu/euroid.html) and [identity/federation guide](https://docs.clavex.eu/guides/federation.html). Internal credential issuance does not confer EUDI, national-wallet, PID-provider or qualified-trust-service status.
 
 ### 🏦 FAPI 2.0 / Open Banking
 | Feature | Notes |
@@ -119,7 +105,7 @@ Some EU eID integrations require prior registration or accreditation with the re
 | **JIT Access** | Time-boxed access requests with approval workflow |
 | **Credential Vault** | AES-256-GCM encrypted secrets; one-shot checkout with audit |
 | **Vault SSH CA** | HashiCorp Vault integration — ephemeral SSH certificates; no agent on endpoints |
-| **Session Recording** | Privileged session audit log |
+| **Session Audit** | Privileged session audit events; not a claim of full terminal/video recording |
 
 ### 🔌 Device Identity (mTLS)
 | Feature | Notes |
@@ -153,39 +139,48 @@ Some EU eID integrations require prior registration or accreditation with the re
 ### 🏢 B2B / ISV / Multi-tenant SaaS
 | Feature | Notes |
 |---|---|
-| **Cross-Org Trust** | Outbound trust to partner orgs; scope + client-ID allow-lists; RFC 8693 Token Exchange |
+| **Cross-Org Trust** | Directional trust and restricted/governed token exchange between organizations in one installation; approvals, ownership, audiences and scopes remain enforced |
 | **App Families** | Group apps for shared SSO session across a product suite |
 | **Domain Enrollment** | `@company.com` email auto-joins users to the right org |
 | **Self-Serve Admin Portal** | IT admins configure SSO, SCIM, domains, MFA autonomously |
 | **Custom Login** | Per-org branded HTML login page; live preview; instant revert |
 | **Per-Tenant Rate Limits** | Redis sliding-window rate limits per org on login + token endpoints |
 | **SCIM Push** | Push user/group changes to downstream SaaS apps |
-| **WS-Federation** | Native WS-Fed IdP for SharePoint Online, ADFS, PA / public-sector |
+| **WS-Federation** | Supported WS-Fed integration; Business/Enterprise entitlement required for new authentication and issuance |
 
 ### 🤖 AI-Ready / Agentic Identity
 | Feature | Notes |
 |---|---|
-| **Agent Tokens** | Machine identity with `delegated_by` + `agent_id` claims for human-in-the-loop attribution |
+| **Agent Tokens** | Supported user-delegated agent profiles carry documented delegated_by / agent_id attribution; not a claim about all OAuth or machine tokens |
 | **MCP OAuth AS** | OAuth 2.0 Authorization Server for Model Context Protocol servers |
 | **AI flow step** | `ai_decision` step injects real-time AI risk scoring into any login flow |
 | **Service Accounts** | First-class M2M identities with `last_used_at` tracking and scope constraints |
+
+### Workload Identity and Governed Delegation
+
+| Feature | Notes |
+|---|---|
+| **NHI / workload federation** | Typed machine principals, service accounts, constrained credentials and configured external workload trust; no implicit administrative authority |
+| **SPIFFE / SPIRE** | JWT-SVID and X.509-SVID client authentication under explicit policies; SPIRE remains external infrastructure. See [supported OAuth flows](https://clavex.eu/blog/spiffe-oauth-workload-api-authorization.html) |
+| **Governed delegation** | Explicit bilateral approval, user consent, durable revocation and segregated recovery within the supported profile. See [trust boundaries](https://clavex.eu/blog/cross-organization-federation-trust.html) |
+| **Experimental profiles** | SPIFFE WIT and Wallet Federation draft 06 are opt-in and default-disabled; they are not blanket interoperability or certification claims |
 
 ### 📡 Event Streaming
 | Feature | Notes |
 |---|---|
 | **SSF / CAEP / RISC** | Push `session.revoked`, `credential-change`, `token-claims-change` to connected apps in real time |
-| **CAE Token Push** | RFC 9700 Continuous Access Evaluation |
+| **CAE Token Push** | Continuous-access event delivery; receiving applications must enforce the supported events and their local session policy |
 | **Webhooks** | Async HTTP fan-out with retry + delivery log |
 | **MQTT** | Native IoT/embedded event sink |
 | **Kafka** | Direct Kafka producer for SIEM and analytics pipelines |
-| **SIEM sinks** | Splunk HEC, Elastic ECS, Azure Sentinel, Datadog |
+| **SIEM sinks** | Native Splunk HEC, Elastic ECS and Microsoft Sentinel integrations under Business/Enterprise entitlement; other external consumers may use supported webhooks |
 
 ### 🧰 Developer Experience
 | Feature | Notes |
 |---|---|
-| **create-clavex-app** | `npx create-clavex-app myapp` — Next.js / React scaffold with OIDC wired in < 5 min |
+| **create-clavex-app** | Next.js / React application scaffold; configure the registered client, callback and deployment |
 | **Prometheus / OTel** | Per-org login counters, token-issue rates, risk-score histograms, HTTP latency |
-| **SBOM** | CycloneDX SBOM on every CI push via Syft (EU CRA compliance) |
+| **SBOM** | Published release-specific SBOMs and notices; a software inventory does not establish CRA certification or regulatory compliance |
 | **Login Flows** | Visual no-code login flow builder — attribute checks, MFA gates, IP risk, claim enrichment |
 | **Actions V2** | Event hooks (JavaScript) on any user / auth API event |
 | **Onboarding Wizard** | Step-by-step guided setup for new orgs |
@@ -206,14 +201,14 @@ internal/
   oid4w/             — SD-JWT-VC, OID4VCI, OID4VP (eIDAS 2.0)
   repository/        — pgx query layer (one file per domain)
   saml/              — SAML 2.0 SP/IdP helpers
-  spid/              — SPID SP (SAML2 + XML-DSig, 9 IdPs)
+  spid/              — SPID SP (SAML2 + XML-DSig, configured providers)
   cie/ bundid/ franceconnect/ digid/ itsme/ eidas/  — EU eID connectors
   session/           — Redis session store
   audit/             — CloudEvents dispatcher + retention worker
   fga/               — Fine-Grained Authorization (OpenFGA-compatible)
   shield/            — Risk scoring engine
   gdpr/              — Art.30 RoPA + DSAR
-  federation/        — OpenID Federation entity statements
+  federation/        — OpenID Federation resolution, policy and trust evidence
   ssf/               — SSF / CAEP / RISC streams
   webhook/           — Async webhook fan-out
   scim/              — SCIM 2.0 server
@@ -228,40 +223,28 @@ keys/                — RSA signing keys (gitignored)
 
 ## Ecosystem
 
-Companion projects that build on the core server:
+Published companion components retain their own versioning and licences:
 
-- **[clavex-operator](https://github.com/clavex-eu/clavex-operator)** — Kubernetes Operator for declarative, GitOps-managed IAM configuration (7 CRDs, continuous reconciliation).
-- **[terraform-provider-clavex](https://registry.terraform.io/providers/clavex-eu/clavex/latest)** — Official Terraform provider ([source](https://github.com/clavex-eu/terraform-provider-clavex)).
-- **[clavex-sdk-go](https://github.com/clavex-eu/clavex-sdk-go)** — Go SDK.
-- **[clavex-sdk](https://github.com/clavex-eu/clavex-sdk)** — JS/TS SDK.
-- **[clavex-examples](https://github.com/clavex-eu/clavex-examples)** — Starter kits and example integrations.
+| Component | Version | Source / distribution |
+|---|---|---|
+| Server / console | 3.0.1 | [Stable release](https://github.com/clavex-eu/clavex/releases/tag/v3.0.1) |
+| Go SDK | 0.5.0 | [clavex-sdk-go](https://github.com/clavex-eu/clavex-sdk-go) |
+| Node SDK | 2.0.0 | [@clavex/sdk](https://www.npmjs.com/package/@clavex/sdk) |
+| React SDK | 1.1.1 | [@clavex/react](https://www.npmjs.com/package/@clavex/react) |
+| Terraform provider | 0.4.0 | [Registry](https://registry.terraform.io/providers/clavex-eu/clavex/latest) · [source](https://github.com/clavex-eu/terraform-provider-clavex) |
+| Helm chart | 0.2.1 | [Chart for server 3.0.1](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) |
+| Kubernetes Operator | 0.2.0 | [clavex-operator](https://github.com/clavex-eu/clavex-operator) |
+| Examples | Repository-specific | [clavex-examples](https://github.com/clavex-eu/clavex-examples); inspect each example's requirements and licence |
+
+Management SDKs and Terraform use independently authorized management credentials. Ordinary OAuth access tokens and SPIFFE credentials are not automatically administrator credentials. See [automation authentication](https://docs.clavex.eu/reference/automation.html).
 
 ---
 
 ## Configuration
 
-All config lives in `config.dev.yaml` (see `config.example.yaml`). Every key can be overridden via `CLAVEX_*` env var.
+Bootstrap configuration is described in `config.example.yaml` and the [installation guide](https://docs.clavex.eu/quickstart/docker.html). Use the actual keys, including `database.mode`, `database.dsn`, `redis.addr`, `auth.issuer_base`, `auth.signing_key_file` and a securely provisioned `auth.admin_secret`. Production needs a stable issuer, TLS, durable database/Redis state and preserved signing/KEK custody. Do not reuse example passwords or change custody settings casually.
 
-```yaml
-http:
-  addr: ":8080"
-  base_domain: "localhost:8080"
-
-database:
-  url: "postgres://clavex:clavex@localhost:5432/clavex"
-
-redis:
-  addr: "localhost:6379"
-
-auth:
-  admin_secret: "change-me-in-production"
-  access_token_ttl: 3600
-  refresh_token_ttl: 2592000
-  issuer_base: "http://localhost:8080"
-
-keys:
-  signing_key_path: "keys/signing.pem"
-```
+Configuration is not exclusively a startup YAML file: supported administration policies, provider registrations and federation trust authority also live in SQL and are changed through authorized APIs. Preserve inherited versus organization-specific configuration and revision checks. Use the documented environment overrides for the selected settings.
 
 ---
 
@@ -288,16 +271,9 @@ make migrate-status                   # show current state
 docker compose up -d
 ```
 
-### Docker (production)
+### Containers
 
-```bash
-docker build -t clavex:latest .
-docker run -p 8080:8080 \
-  -e CLAVEX_DATABASE_URL=postgres://... \
-  -e CLAVEX_REDIS_ADDR=redis:6379 \
-  -v ./keys:/app/keys \
-  clavex:latest
-```
+Use the official versioned backend and frontend images listed above with the documented database, Redis, configuration and persistent key mounts. The public Compose path can also build from source; it is not evidence that every historical installation required a registry pull. Avoid unqualified `clavex-eu/clavex` references, which resolve to Docker Hub rather than the official GHCR package.
 
 ### Kubernetes
 
@@ -347,7 +323,7 @@ BSL 1.1 includes an "Additional Use Grant Date": **4 years after each version's 
 
 ## API Reference
 
-The admin API is rooted at `/api/v1`. All endpoints require a Bearer token from `POST /api/v1/auth/login`.
+The management API is rooted at `/api/v1`. Browser administration uses its supported session and CSRF controls; automation uses separately authorized management credentials under route-specific permissions and tenant scope. Public discovery and OAuth/credential protocol endpoints have their own authentication contracts. An ordinary application access token is not automatically an administrator credential.
 
 ### Tenant-scoped public endpoints (`/:org_slug/...`)
 
@@ -355,7 +331,7 @@ The admin API is rooted at `/api/v1`. All endpoints require a Bearer token from 
 |---|---|---|
 | GET | `/:slug/.well-known/openid-configuration` | OIDC discovery |
 | GET | `/:slug/.well-known/jwks.json` | Public JWK Set |
-| POST | `/:slug/authorize` | Authorization endpoint |
+| GET/POST | `/:slug/authorize` | Authorization endpoint; request/profile requirements apply |
 | POST | `/:slug/token` | Token endpoint |
 | POST | `/:slug/introspect` | Token introspection |
 | POST | `/:slug/revoke` | Token revocation |
@@ -377,6 +353,6 @@ Please report vulnerabilities responsibly. See [SECURITY.md](SECURITY.md).
 
 ### Experimental post-quantum foundation
 
-Clavex 3.0 uses Go 1.27.4 native `crypto/mldsa` for ML-DSA-65, encrypted seed custody and RFC 9964 AKP public JWKs. PQC is disabled by default; OAuth/OIDC signing remains classical. Historical experimental PQC keys are deliberately invalidated during the documented upgrade; classical keys are unaffected. Mixed-JWKS consumers require explicit compatibility testing.
+Clavex 3.0.1 uses Go 1.27.4 native `crypto/mldsa` for ML-DSA-65, encrypted seed custody and RFC 9964 AKP public JWKs. PQC is disabled by default; OAuth/OIDC signing remains classical. Historical experimental PQC keys are deliberately invalidated during the documented upgrade; classical keys are unaffected. Mixed-JWKS consumers require explicit compatibility testing.
 
 Native HTTPS separately prefers TLS 1.3 `X25519MLKEM768` with classical fallback. This does not configure external ingress TLS or establish FIPS module validation, certification or regulatory compliance. See [PQC scope, upgrade and rollback limitations](docs/PQC-ROADMAP.md).
