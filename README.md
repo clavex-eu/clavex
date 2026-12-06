@@ -303,6 +303,11 @@ docker run -p 8080:8080 \
 
 A Helm chart is in `helm/clavex/`. For managed deployments contact [sales@clavex.eu](mailto:sales@clavex.eu).
 
+[Helm 0.2.1](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) defaults backend and frontend to 3.0.1. Use the corrected [Compose](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/docker-compose.minimal.yml) and [Bash installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/install.sh) assets ([checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/distribution-3.0.1-sha256.txt)); the immutable v3.0.1 source-tag Compose file predates this packaging correction. Review the installer before execution.
+
+The distroless backend has no in-container healthcheck executable. Probe `/healthz` (liveness) and `/readyz` (database readiness) from the host or monitoring system, for example `curl --fail http://127.0.0.1:8080/readyz` where the service is bound locally. Compose container state alone is not readiness. The installer retains its host-side liveness wait; Helm uses Kubernetes HTTP probes. No shell or HTTP client is added to the backend image.
+
+
 ---
 
 ## Service Status
