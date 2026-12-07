@@ -6,6 +6,11 @@ on:
     tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      maintenance_bookkeeping:
+        description: 'Focused 3.0.x ledger checks before normal maintenance release CI'
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # needed to upload release artifacts (SBOM)
@@ -19,6 +24,7 @@ jobs:
   # ── Detect changed paths ──────────────────────────────────────────────────
   changes:
     name: Detect changes
+    if: inputs.maintenance_bookkeeping != true
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -309,6 +315,9 @@ jobs:
           VERSION="${GITHUB_REF_NAME}"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cp LICENSE FEATURES.md dist/
+          cp scripts/install.sh dist/install.sh
+          cp docker-compose.minimal.yml dist/docker-compose.minimal.yml
+          ( cd dist && sha256sum install.sh docker-compose.minimal.yml > "distribution-${VERSION#v}-sha256.txt" )
           go mod download
           go run ./tools/notices -output dist/THIRD_PARTY_NOTICES.txt
           python3 tools/release_metadata.py --version "$VERSION" --revision "$GITHUB_SHA" --output dist/source.json
@@ -337,6 +346,9 @@ jobs:
             sbom/sbom.cdx.json
             dist/clavex-*.tar.gz
             dist/checksums.txt
+            dist/install.sh
+            dist/docker-compose.minimal.yml
+            dist/distribution-*-sha256.txt
 
   console-design-system:
     name: Frontend quality
@@ -373,3 +385,42 @@ jobs:
       - name: Production build
         working-directory: frontend
         run: npm run build
+
+  maintenance-bookkeeping:
+    name: Stable migration bookkeeping regression
+    if: github.event_name == 'workflow_dispatch' && inputs.maintenance_bookkeeping == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: clavex
+          POSTGRES_PASSWORD: clavex_dev
+          POSTGRES_DB: clavex_maintenance_ci
+        ports: ["5432/tcp"]
+        options: >-
+          --health-cmd "pg_isready -U clavex"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Formatting and focused vet
+        run: |
+          test -z "$(gofmt -l internal/db/db.go internal/db/bookkeeping_test.go)"
+          go vet ./internal/db
+      - name: Focused Go lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          install-mode: goinstall
+          args: --timeout 5m ./internal/db
+      - name: PostgreSQL dirty, clean, contradictory and concurrent states
+        run: go test -race -v ./internal/db -run '^TestAutomaticBookkeeping' -count=1 -timeout 5m
+        env:
+          TEST_DATABASE_URL: postgres://clavex:clavex_dev@localhost:${{ job.services.postgres.ports[5432] }}/clavex_maintenance_ci?sslmode=disable

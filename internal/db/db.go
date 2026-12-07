@@ -8,10 +8,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/clavex-eu/clavex/internal/config"
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/database"
 	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
@@ -152,99 +154,123 @@ func newPool(dsn string, maxConns, minConns int32) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// reconcileMigrationsBookkeeping repairs the split-brain that exists on databases
-// upgraded across commit 22eb691f, which pinned the golang-migrate bookkeeping
-// table to public.schema_migrations.
-//
-// Before that pin, the bookkeeping table was resolved via the search_path: early
-// migrations recorded into public.schema_migrations, but once migration 000017
-// created the identity schema (first in search_path) the driver silently switched
-// to identity.schema_migrations, which then advanced to the real current version.
-// After the pin, startup reads the frozen public.schema_migrations instead, thinks
-// the DB is far behind, re-runs already-applied migrations and fails ("Dirty
-// database version N").
-//
-// This copies the real historical version forward into public.schema_migrations.
-// It is idempotent and only ever moves public forward — a fresh install (no
-// identity.schema_migrations) or an already-reconciled DB is a no-op — so it is
-// safe to run unconditionally on every boot.
+// reconcileMigrationsBookkeeping retains the pre-pin clean-ledger compatibility
+// repair under the same advisory-lock identity as golang-migrate. Up subsequently
+// reacquires that lock and rereads the authoritative version. Neither dirty ledger may be
+// repaired automatically; unknown or multi-row bookkeeping fails closed.
 func reconcileMigrationsBookkeeping(ctx context.Context, pool *pgxpool.Pool) error {
-	// The historical table only exists on DBs that ran the pre-pin layout. Gate on
-	// to_regclass so a fresh install (identity schema absent) is a clean no-op.
-	var reg *string
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('identity.schema_migrations')::text`).Scan(&reg); err != nil {
-		return fmt.Errorf("probe identity.schema_migrations: %w", err)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	if reg == nil {
-		return nil // no historical bookkeeping table — nothing to reconcile
+	defer tx.Rollback(context.Background())
+	var name string
+	if err := tx.QueryRow(ctx, "SELECT current_database()").Scan(&name); err != nil {
+		return err
 	}
-
-	var histVersion int64
-	var histDirty bool
-	if err := pool.QueryRow(ctx, `SELECT version, dirty FROM identity.schema_migrations`).Scan(&histVersion, &histDirty); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // table exists but empty — no version to carry forward
+	lockID, err := database.GenerateAdvisoryLockId(name, "public", "schema_migrations")
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockID); err != nil {
+		return err
+	}
+	type position struct {
+		version int64
+		dirty   bool
+	}
+	read := func(schema string) (*position, error) {
+		var reg *string
+		if err := tx.QueryRow(ctx, "SELECT to_regclass($1)::text", schema+".schema_migrations").Scan(&reg); err != nil {
+			return nil, err
 		}
-		return fmt.Errorf("read identity.schema_migrations: %w", err)
-	}
-	if histDirty {
-		return nil // historical state is itself dirty — do not paper over a real failure
-	}
-
-	// Ensure the pinned table exists (golang-migrate's own schema) so we can seed it
-	// before the migrator reads it.
-	if _, err := pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS public.schema_migrations (version bigint NOT NULL PRIMARY KEY, dirty boolean NOT NULL)`); err != nil {
-		return fmt.Errorf("ensure public.schema_migrations: %w", err)
-	}
-
-	var pubVersion int64
-	var pubDirty bool
-	hasRow := true
-	if err := pool.QueryRow(ctx, `SELECT version, dirty FROM public.schema_migrations`).Scan(&pubVersion, &pubDirty); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			hasRow = false
-		} else {
-			return fmt.Errorf("read public.schema_migrations: %w", err)
+		if reg == nil {
+			return nil, nil
 		}
-	}
-
-	// Only move forward: if public is already clean and at/ahead of the historical
-	// version, it is authoritative — leave it untouched.
-	if hasRow && !pubDirty && pubVersion >= histVersion {
-		return nil
-	}
-
-	if hasRow {
-		_, err := pool.Exec(ctx, `UPDATE public.schema_migrations SET version = $1, dirty = false`, histVersion)
+		// The migration advisory lock serialises cooperating startups. Do not
+		// demand UPDATE privileges for a clean, SELECT-only no-change startup.
+		rows, err := tx.Query(ctx, "SELECT version, dirty FROM "+pgx.Identifier{schema, "schema_migrations"}.Sanitize())
 		if err != nil {
-			return fmt.Errorf("reconcile public.schema_migrations: %w", err)
+			return nil, err
 		}
+		defer rows.Close()
+		var result *position
+		for rows.Next() {
+			if result != nil {
+				return nil, fmt.Errorf("%s.schema_migrations has multiple rows", schema)
+			}
+			result = &position{}
+			if err := rows.Scan(&result.version, &result.dirty); err != nil {
+				return nil, err
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		if result != nil {
+			if result.dirty {
+				return nil, fmt.Errorf("%s.schema_migrations is dirty at %d; explicit operator recovery required", schema, result.version)
+			}
+			entries, err := migrationsFS.ReadDir("migrations")
+			if err != nil {
+				return nil, err
+			}
+			known := false
+			for _, entry := range entries {
+				if strings.HasPrefix(entry.Name(), fmt.Sprintf("%06d_", result.version)) && strings.HasSuffix(entry.Name(), ".up.sql") {
+					known = true
+					break
+				}
+			}
+			if !known {
+				return nil, fmt.Errorf("%s.schema_migrations has unsupported version %d", schema, result.version)
+			}
+		}
+		return result, nil
+	}
+	public, err := read("public")
+	if err != nil {
+		return err
+	}
+	historical, err := read("identity")
+	if err != nil {
+		return err
+	}
+	if historical == nil || (public != nil && public.version >= historical.version) {
+		return tx.Commit(ctx)
+	}
+	if public == nil {
+		_, err = tx.Exec(ctx, "INSERT INTO public.schema_migrations (version, dirty) VALUES ($1, false)", historical.version)
 	} else {
-		_, err := pool.Exec(ctx, `INSERT INTO public.schema_migrations (version, dirty) VALUES ($1, false)`, histVersion)
-		if err != nil {
-			return fmt.Errorf("seed public.schema_migrations: %w", err)
+		result, updateErr := tx.Exec(ctx, "UPDATE public.schema_migrations SET version=$1 WHERE version=$2 AND NOT dirty", historical.version, public.version)
+		if updateErr != nil {
+			return updateErr
+		}
+		if result.RowsAffected() != 1 {
+			return fmt.Errorf("migration bookkeeping changed during reconciliation")
 		}
 	}
-	log.Warn().
-		Int64("from_version", pubVersion).
-		Bool("from_dirty", pubDirty).
-		Int64("to_version", histVersion).
-		Msg("reconciled public.schema_migrations from historical identity.schema_migrations")
-	return nil
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // Migrate applies all pending up-migrations using golang-migrate.
 // Migrations are embedded at compile time from internal/db/migrations/.
 func Migrate(pool *pgxpool.Pool) error {
-	if err := reconcileMigrationsBookkeeping(context.Background(), pool); err != nil {
-		return fmt.Errorf("reconcile migrations bookkeeping: %w", err)
-	}
-
+	// Construct the pinned ledger first. Reconcile under its existing lock ID;
+	// golang-migrate then reacquires the lock and rereads version/dirty state.
 	m, err := newMigrator(pool)
 	if err != nil {
 		return err
 	}
 	defer m.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), m.LockTimeout)
+	defer cancel()
+	if err := reconcileMigrationsBookkeeping(ctx, pool); err != nil {
+		return fmt.Errorf("reconcile migrations bookkeeping: %w", err)
+	}
 
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		return fmt.Errorf("run migrations: %w", err)

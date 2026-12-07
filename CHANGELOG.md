@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.0.2 — 2026-12-07
+
+### Maintenance and upgrade precautions
+- Reconcile historical split migration ledgers only under the existing migration
+  advisory lock. Refuse either dirty ledger, contradictory rows and unsupported
+  positions; never replace dirty state with a clean historical snapshot.
+- Preserve clean forward reconciliation, explicit operator recovery behavior and
+  SELECT-only no-change startup. Cancellation cannot leave a late repair running.
+- Quiesce unpatched migration/startup processes before adoption. Do not clear dirty
+  flags automatically or run old migration writers concurrently; investigate failed
+  SQL and use the supported consistent snapshot recovery procedure when required.
+- Historical migrations and schema 217, protocols, signing, licensing and tenant
+  boundaries are unchanged. This does not backport the 3.1 M1 migration architecture.
+- Public frontend dependency pins are unchanged: minimatch 11.0.10 was already
+  included in 3.0.1; no dependency update is required for these advisories.
+- Source installer and minimal Compose target backend 3.0.2 at the original public
+  GHCR name. Helm 0.2.1 users select `image.tag=3.0.2`; no chart, SDK/provider or
+  operator release is included.
+
 ## 3.0.1 — 2026-12-06
 
 ### Security
