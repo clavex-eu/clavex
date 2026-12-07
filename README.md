@@ -17,19 +17,21 @@
 
 **Inspect version-scoped conformance results (not a blanket certification claim):** [versioned procedure and evidence](conformance/REPRODUCIBILITY.md).
 
-**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. Clavex 3.0.1 combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
+**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. Clavex 3.0.2 combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
 
 > Built in Go. Operate the identity plane under your control, with explicit tenant boundaries, trusted counterparties and signing custody. External identity providers, delivery services and selected integrations retain their own operational dependencies.
 
-Current stable: **[3.0.1](https://github.com/clavex-eu/clavex/releases/tag/v3.0.1)** · [Introducing Clavex 3.0](https://clavex.eu/blog/introducing-clavex-3-beyond-human-identity.html) · [Italiano](https://clavex.eu/blog/clavex-3-oltre-identita-umana.html)
+Current stable: **[3.0.2](https://github.com/clavex-eu/clavex/releases/tag/v3.0.2)** · [Introducing Clavex 3.0](https://clavex.eu/blog/introducing-clavex-3-beyond-human-identity.html) · [Italiano](https://clavex.eu/blog/clavex-3-oltre-identita-umana.html)
 
 ---
 
 ## Quick Start
 
-Start with the [controlled self-hosted installation guide](https://docs.clavex.eu/quickstart/docker.html). Download the reviewed [3.0.1 installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/install.sh) or [corrected Compose asset](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/docker-compose.minimal.yml) and verify the [distribution checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/distribution-3.0.1-sha256.txt) before use. Review scripts before execution; configure PostgreSQL, Redis, public issuer/TLS and persistent key custody for your environment.
+Start with the [controlled self-hosted installation guide](https://docs.clavex.eu/quickstart/docker.html). Download the reviewed [3.0.2 installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/install.sh) or [corrected Compose asset](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/docker-compose.minimal.yml) and verify the [distribution checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/distribution-3.0.2-sha256.txt) before use. Review scripts before execution; configure PostgreSQL, Redis, public issuer/TLS and persistent key custody for your environment.
 
-Official images are `ghcr.io/clavex-eu/clavex:3.0.1` and `ghcr.io/clavex-eu/clavex-frontend:3.0.1`. The console uses same-origin API URLs by default and supports an explicit runtime API origin as documented; no rebuild is required for a different hostname.
+Official images are `ghcr.io/clavex-eu/clavex:3.0.2` and `ghcr.io/clavex-eu/clavex-frontend:3.0.2`. The console uses same-origin API URLs by default and supports an explicit runtime API origin as documented; no rebuild is required for a different hostname.
+
+For 3.0.x upgrades, prevent concurrent execution of unpatched migration/startup writers. A dirty ledger must be investigated, not automatically cleared; see the [3.0.2 upgrade precautions](https://github.com/clavex-eu/clavex/blob/v3.0.2/CHANGELOG.md).
 
 Integrating an application? Follow the [OIDC and PKCE guide](https://docs.clavex.eu/quickstart/oidc.html). Existing application scaffolds are separate from server installation and still require an appropriately registered client.
 
@@ -227,12 +229,12 @@ Published companion components retain their own versioning and licences:
 
 | Component | Version | Source / distribution |
 |---|---|---|
-| Server / console | 3.0.1 | [Stable release](https://github.com/clavex-eu/clavex/releases/tag/v3.0.1) |
+| Server / console | 3.0.2 | [Stable release](https://github.com/clavex-eu/clavex/releases/tag/v3.0.2) |
 | Go SDK | 0.5.0 | [clavex-sdk-go](https://github.com/clavex-eu/clavex-sdk-go) |
 | Node SDK | 2.0.0 | [@clavex/sdk](https://www.npmjs.com/package/@clavex/sdk) |
 | React SDK | 1.1.1 | [@clavex/react](https://www.npmjs.com/package/@clavex/react) |
 | Terraform provider | 0.4.0 | [Registry](https://registry.terraform.io/providers/clavex-eu/clavex/latest) · [source](https://github.com/clavex-eu/terraform-provider-clavex) |
-| Helm chart | 0.2.1 | [Chart for server 3.0.1](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) |
+| Helm chart | 0.2.1 | [Chart; override images for 3.0.2](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) |
 | Kubernetes Operator | 0.2.0 | [clavex-operator](https://github.com/clavex-eu/clavex-operator) |
 | Examples | Repository-specific | [clavex-examples](https://github.com/clavex-eu/clavex-examples); inspect each example's requirements and licence |
 
@@ -279,7 +281,7 @@ Use the official versioned backend and frontend images listed above with the doc
 
 A Helm chart is in `helm/clavex/`. For managed deployments contact [sales@clavex.eu](mailto:sales@clavex.eu).
 
-[Helm 0.2.1](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) defaults backend and frontend to 3.0.1. Use the corrected [Compose](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/docker-compose.minimal.yml) and [Bash installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/install.sh) assets ([checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/distribution-3.0.1-sha256.txt)); the immutable v3.0.1 source-tag Compose file predates this packaging correction. Review the installer before execution.
+[Helm 0.2.1](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) retains its 3.0.1 image defaults. Select `--set image.tag=3.0.2` and, when the frontend is enabled, `--set frontend.image.tag=3.0.2`. Use the CI-published [Compose](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/docker-compose.minimal.yml) and [Bash installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/install.sh) ([checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/distribution-3.0.2-sha256.txt)). Versioned source and release installer/Compose assets match; review scripts before execution.
 
 The distroless backend has no in-container healthcheck executable. Probe `/healthz` (liveness) and `/readyz` (database readiness) from the host or monitoring system, for example `curl --fail http://127.0.0.1:8080/readyz` where the service is bound locally. Compose container state alone is not readiness. The installer retains its host-side liveness wait; Helm uses Kubernetes HTTP probes. No shell or HTTP client is added to the backend image.
 
@@ -353,6 +355,6 @@ Please report vulnerabilities responsibly. See [SECURITY.md](SECURITY.md).
 
 ### Experimental post-quantum foundation
 
-Clavex 3.0.1 uses Go 1.27.4 native `crypto/mldsa` for ML-DSA-65, encrypted seed custody and RFC 9964 AKP public JWKs. PQC is disabled by default; OAuth/OIDC signing remains classical. Historical experimental PQC keys are deliberately invalidated during the documented upgrade; classical keys are unaffected. Mixed-JWKS consumers require explicit compatibility testing.
+Clavex 3.0.2 uses Go 1.27.4 native `crypto/mldsa` for ML-DSA-65, encrypted seed custody and RFC 9964 AKP public JWKs. PQC is disabled by default; OAuth/OIDC signing remains classical. Historical experimental PQC keys are deliberately invalidated during the documented upgrade; classical keys are unaffected. Mixed-JWKS consumers require explicit compatibility testing.
 
 Native HTTPS separately prefers TLS 1.3 `X25519MLKEM768` with classical fallback. This does not configure external ingress TLS or establish FIPS module validation, certification or regulatory compliance. See [PQC scope, upgrade and rollback limitations](docs/PQC-ROADMAP.md).
