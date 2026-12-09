@@ -14,7 +14,7 @@ RUN dpkg-deb -x /tmp/ca-certificates.deb /ca-package \
     && dpkg-query -s tzdata > /out/dpkg/tzdata \
     && cp /var/lib/dpkg/info/tzdata.md5sums /out/dpkg/tzdata.md5sums
 
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS builder
 RUN apk update && apk upgrade --no-cache && apk add --no-cache git ca-certificates tzdata
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -24,10 +24,11 @@ RUN mkdir -p /out && go run ./tools/notices -output /out/THIRD_PARTY_NOTICES.txt
     && cat packaging/notices/PAHO-EDL-NOTICE.txt >> /out/THIRD_PARTY_NOTICES.txt
 ARG VERSION=dev
 ARG VCS_REF=unknown
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false \
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -buildvcs=false \
     -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${VCS_REF}" -o /out/clavex ./cmd/server
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/migrate ./cmd/migrate
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/seed ./cmd/seed
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/migrate ./cmd/migrate
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/seed ./cmd/seed
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=system-material /out/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
