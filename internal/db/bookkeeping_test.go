@@ -63,9 +63,11 @@ func seedBookkeeping(t *testing.T, pool *pgxpool.Pool, pub, hist string) {
 	}
 }
 
-func bookkeepingSnapshot(t *testing.T, pool *pgxpool.Pool) []string {
+func bookkeepingSnapshot(t *testing.T, conn interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}) []string {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), "SELECT 'public',version,dirty FROM public.schema_migrations UNION ALL SELECT 'identity',version,dirty FROM identity.schema_migrations ORDER BY 1,2")
+	rows, err := conn.Query(t.Context(), "SELECT 'public',version,dirty FROM public.schema_migrations UNION ALL SELECT 'identity',version,dirty FROM identity.schema_migrations ORDER BY 1,2")
 	require.NoError(t, err)
 	defer rows.Close()
 	var result []string
@@ -137,11 +139,8 @@ func TestAutomaticBookkeepingWaitsForMigrationLockAndSerializesStartup(t *testin
 	seedBookkeeping(t, pool, "(216,false)", "(217,false)")
 	blocker, err := newMigrator(pool)
 	require.NoError(t, err)
-	// The normal driver uses the same lock as the compatibility wrapper.
-	cc := pool.Config().ConnConfig.Copy()
-	var aid string
-	// Match golang-migrate's documented lock identity rather than invent a lock.
-	aid, err = database.GenerateAdvisoryLockId(cc.Database, "public", "schema_migrations")
+	// Block the reconciliation transaction at the lock it actually takes.
+	aid, err := database.GenerateAdvisoryLockId(pool.Config().ConnConfig.Database, "public", "schema_migrations")
 	require.NoError(t, err)
 	conn, err := pool.Acquire(context.Background())
 	require.NoError(t, err)
@@ -161,12 +160,22 @@ func TestAutomaticBookkeepingWaitsForMigrationLockAndSerializesStartup(t *testin
 		wg.Add(1)
 		go func() { defer wg.Done(); result <- Migrate(pool) }()
 	}
+	// Observe through the lock holder. All other pool slots may be held by the
+	// startups waiting for this lock, so the observer cannot borrow one of them.
 	require.Eventually(t, func() bool {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
 		var waiting bool
-		err := pool.QueryRow(context.Background(), "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory')").Scan(&waiting)
+		err := conn.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+				AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+				AND objsubid = 1 AND classid = ($1::bigint >> 32)::oid
+				AND objid = ($1::bigint & 4294967295)::oid
+			)`, aid).Scan(&waiting)
 		return err == nil && waiting
-	}, 5*time.Second, 10*time.Millisecond, "startup must wait for the migration authority lock")
-	require.Equal(t, []string{"identity:217:false", "public:216:false"}, bookkeepingSnapshot(t, pool), "no pre-lock reconciliation")
+	}, 5*time.Second, 10*time.Millisecond, "startup must wait for the reconciliation lock")
+	require.Equal(t, []string{"identity:217:false", "public:216:false"}, bookkeepingSnapshot(t, conn), "no pre-lock reconciliation")
 	_, err = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", aid)
 	require.NoError(t, err)
 	locked = false
