@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
@@ -23,28 +24,38 @@ func stubGlobalPQC(kid string) *PQCSigner {
 	return &PQCSigner{kid: kid}
 }
 
-// TestOrgPQC_ForAutoProvisions verifies For() mints a fresh per-org ML-DSA-65
-// key instead of falling back to the global PQC signer.
-func TestOrgPQC_ForAutoProvisions(t *testing.T) {
+func TestOrgPQC_DefaultMatchesDistributionProfile(t *testing.T) {
 	pool := orgSignerPool(t)
 	ctx := context.Background()
-
-	cache := NewOrgPQCSignerCacheFromKEK(pool, testKEK(), stubGlobalPQC("global-pqc-stub"))
-	orgID := newTestOrg(t, ctx, pool)
-
-	s := cache.For(ctx, orgID)
-	require.NotEqual(t, "global-pqc-stub", s.KID(), "org must publish its own PQC key, not the global fallback")
-
-	repo := repository.NewSigningKeyRepository(pool)
-	row, err := repo.GetActivePQCForOrg(ctx, orgID)
+	global := stubGlobalPQC("global-pqc-stub")
+	cache := NewOrgPQCSignerCacheFromKEK(pool, testKEK(), global)
+	org := newTestOrg(t, ctx, pool)
+	signer, err := cache.Resolve(ctx, org)
 	require.NoError(t, err)
-	require.Equal(t, s.KID(), row.KID)
-	require.Equal(t, PQCAlgorithmMLDSA65, row.PQCAlgorithm)
-
-	jwk := string(s.JWKObject())
-	require.Contains(t, jwk, s.KID())
-	require.Contains(t, jwk, PQCKeyType)
-	require.False(t, strings.Contains(jwk, "global-pqc-stub"))
+	if distribution.AutoTenantKeys {
+		require.NotEqual(t, global.KID(), signer.KID())
+		row, err := repository.NewSigningKeyRepository(pool).GetActivePQCForOrg(ctx, org)
+		require.NoError(t, err)
+		require.Equal(t, signer.KID(), row.KID)
+		_, err = cache.RotateForOrg(ctx, org)
+		require.NoError(t, err)
+	} else {
+		require.Same(t, global, signer)
+		_, err = repository.NewSigningKeyRepository(pool).GetActivePQCForOrg(ctx, org)
+		require.ErrorIs(t, err, pgx.ErrNoRows)
+		_, err = cache.RotateForOrg(ctx, org)
+		require.ErrorIs(t, err, pgx.ErrNoRows)
+	}
+	_, err = cache.GenerateForOrg(ctx, org)
+	require.NoError(t, err)
+	signer, err = cache.Resolve(ctx, org)
+	require.NoError(t, err)
+	require.NotEqual(t, global.KID(), signer.KID())
+	require.True(t, strings.Contains(string(signer.JWKObject()), signer.KID()))
+	bad := NewOrgPQCSignerCacheFromKEK(pool, [32]byte{98}, global)
+	signer, err = bad.Resolve(ctx, org)
+	require.Error(t, err)
+	require.Nil(t, signer)
 }
 
 // TestOrgPQC_DisableAutoProvisionFallsBackToGlobal verifies the opt-out path.

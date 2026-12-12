@@ -390,12 +390,11 @@ type RedisConfig struct {
 }
 
 type AuthConfig struct {
-	// DelegationGateFile pins the installation lineage outside the database restore domain.
-	DelegationGateFile string `mapstructure:"delegation_gate_file"`
-	// Optional bounded SPIFFE JWT/X509 client policy. Empty means disabled.
+	// Optional operator-pinned JWT-SVID policy; empty leaves SPIFFE disabled.
 	SPIFFEClientAuthFile   string `mapstructure:"spiffe_client_auth_file"`
 	SPIFFEClientAuthSHA256 string `mapstructure:"spiffe_client_auth_sha256"`
-
+	// DelegationGateFile pins installation/lineage outside the restore domain. SQL is the operational fence; an empty pin disables delegation.
+	DelegationGateFile string `mapstructure:"delegation_gate_file"`
 	// RSA private key PEM path for signing JWTs / OIDC tokens
 	SigningKeyFile string `mapstructure:"signing_key_file"`
 	// Issuer base URL (e.g. https://clavex.eu)
@@ -599,11 +598,11 @@ func LoadFrom(path string) (*Config, error) {
 		{"auth.signing_key_file", "CLAVEX_AUTH_SIGNING_KEY_FILE"},
 		{"auth.issuer_base", "CLAVEX_AUTH_ISSUER_BASE"},
 		{"auth.delegation_gate_file", "CLAVEX_AUTH_DELEGATION_GATE_FILE"},
-		{"auth.spiffe_client_auth_file", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_FILE"},
-		{"auth.spiffe_client_auth_sha256", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_SHA256"},
 		{"auth.access_token_ttl", "CLAVEX_AUTH_ACCESS_TOKEN_TTL"},
 		{"auth.refresh_token_ttl", "CLAVEX_AUTH_REFRESH_TOKEN_TTL"},
 		{"auth.admin_secret", "CLAVEX_AUTH_ADMIN_SECRET"},
+		{"auth.spiffe_client_auth_file", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_FILE"},
+		{"auth.spiffe_client_auth_sha256", "CLAVEX_AUTH_SPIFFE_CLIENT_AUTH_SHA256"},
 		{"auth.admin_cookie_domain", "CLAVEX_AUTH_ADMIN_COOKIE_DOMAIN"},
 		{"auth.admin_cookie_secure", "CLAVEX_AUTH_ADMIN_COOKIE_SECURE"},
 		{"auth.key_backend", "CLAVEX_AUTH_KEY_BACKEND"},

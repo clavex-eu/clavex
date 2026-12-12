@@ -224,10 +224,10 @@ func TestSAMLRequiresTrustedIssuerMaterial(t *testing.T) {
 	for name, parse := range parsers {
 		t.Run(name, func(t *testing.T) {
 			t.Run("missing issuer", func(t *testing.T) {
-				require.ErrorContains(t, parse(true), "trusted IdP issuer and signing certificate are required")
+				require.ErrorContains(t, parse(true), "missing trusted issuer, certificate or request")
 			})
 			t.Run("missing certificate", func(t *testing.T) {
-				require.ErrorContains(t, parse(false), "trusted IdP issuer and signing certificate are required")
+				require.ErrorContains(t, parse(false), "missing trusted issuer, certificate or request")
 			})
 		})
 	}

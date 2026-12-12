@@ -78,7 +78,7 @@ func (h *OIDCHandler) SwedenChangeProvider(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (h *OIDCHandler) SwedenRefreshProvider(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (h *OIDCHandler) SwedenImport(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -346,7 +346,7 @@ func (h *OIDCHandler) SwedenActivate(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -460,7 +460,7 @@ func (h *OIDCHandler) SwedenEnroll(c echo.Context) error {
 }
 
 func (h *OIDCHandler) federationEnrollment(c echo.Context, p *repository.FederationProvider, start string) error {
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -493,7 +493,7 @@ func (h *OIDCHandler) SwedenDecide(c echo.Context) error {
 }
 
 func (h *OIDCHandler) federationDecide(c echo.Context, p *repository.FederationProvider) error {
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -527,7 +527,7 @@ func (h *OIDCHandler) SwedenRevoke(c echo.Context) error {
 }
 
 func (h *OIDCHandler) federationRevoke(c echo.Context, p *repository.FederationProvider) error {
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}

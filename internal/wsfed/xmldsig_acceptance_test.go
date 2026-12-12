@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/clavex-eu/clavex/internal/testsupport"
 	"math/big"
 	"os"
 	"os/exec"
@@ -42,7 +43,7 @@ func xmlsecFixture(t *testing.T, ks *KeyStore) (string, func(...string) bool) {
 		t.Skip("owned independent xmlsec1 container and shared fixture directory required")
 	}
 	require.True(t, strings.HasPrefix(container, "clavex-closure-"))
-	require.True(t, strings.HasPrefix(base, "/root/projects/clavex-private-audits/"))
+	require.True(t, testsupport.ProtectedEvidenceDirectory(base))
 	dir, err := os.MkdirTemp(base, "xmlsig-")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })

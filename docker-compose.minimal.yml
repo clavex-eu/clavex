@@ -2,7 +2,7 @@
 # Clavex — minimal production-ready stack for self-hosting
 #
 # Usage:
-#   curl -fsSL https://get.clavex.eu | sh
+#   curl -fsSL https://get.clavex.eu | bash
 #   — or —
 #   docker compose -f docker-compose.minimal.yml up -d
 #

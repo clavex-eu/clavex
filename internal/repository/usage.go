@@ -18,7 +18,10 @@ type OrgUsage struct {
 	PeriodEnd   time.Time `json:"period_end"`
 
 	// Monthly / daily active users (distinct authenticated user_id values).
-	MAU int64 `json:"mau"` // current calendar month
+	// MAU here is the trailing-30-day display figure for the dashboard. It is
+	// NOT the billed quantity — billing uses CountBillableMAU over the exact
+	// Stripe billing period (see that method).
+	MAU int64 `json:"mau"` // trailing 30 days (display)
 	DAU int64 `json:"dau"` // current calendar day (UTC)
 
 	// Total login events in the window.

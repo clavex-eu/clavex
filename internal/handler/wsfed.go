@@ -5,11 +5,8 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -403,13 +400,7 @@ func (h *WSFedHandler) SetRPActive(c echo.Context) error {
 	var req struct {
 		Active *bool `json:"is_active"`
 	}
-	body := http.MaxBytesReader(c.Response().Writer, c.Request().Body, 32<<10)
-	decoder := json.NewDecoder(body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil || req.Active == nil {
-		return echo.ErrBadRequest
-	}
-	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+	if err := swedenDecode(c, &req); err != nil || req.Active == nil {
 		return echo.ErrBadRequest
 	}
 	ctx := c.Request().Context()

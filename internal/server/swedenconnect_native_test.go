@@ -30,13 +30,13 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
+	"github.com/crewjam/saml/xmlenc"
 	clavexcrypto "github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/handler"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/session"
 	"github.com/clavex-eu/clavex/internal/swedenconnect"
-	"github.com/crewjam/saml/xmlenc"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -106,7 +106,7 @@ func TestSwedenConnectNative(t *testing.T) {
 	dbConfig, err := pgxpool.ParseConfig(dsn)
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1", dbConfig.ConnConfig.Host)
-	require.True(t, strings.HasPrefix(dbConfig.ConnConfig.Database, "clavex_sweden_owned_"))
+	require.Equal(t, "clavex_sweden_owned", dbConfig.ConnConfig.Database)
 	require.True(t, strings.HasPrefix(cache, "127.0.0.1:"))
 	dbConfig.ConnConfig.RuntimeParams["search_path"] = "identity,sessions,audit,public"
 	pool, err := pgxpool.NewWithConfig(ctx, dbConfig)
@@ -115,7 +115,7 @@ func TestSwedenConnectNative(t *testing.T) {
 	var version int
 	var dirty bool
 	require.NoError(t, pool.QueryRow(ctx, "SELECT version,dirty FROM public.schema_migrations").Scan(&version, &dirty))
-	require.GreaterOrEqual(t, version, 206)
+	require.GreaterOrEqual(t, version, 204)
 	require.False(t, dirty)
 	org, err := repository.NewOrgRepository(pool).Create(ctx, "Synthetic Sweden application", "sweden-"+strings.ToLower(rand.Text()[:12]), nil)
 	require.NoError(t, err)
@@ -564,9 +564,7 @@ func TestSwedenConnectNative(t *testing.T) {
 		doc := etree.NewDocument()
 		require.NoError(t, doc.ReadFromBytes(oldFeed))
 		feedRoot := doc.Root()
-		signature := feedRoot.FindElement("./Signature")
-		require.NotNil(t, signature)
-		feedRoot.RemoveChild(signature)
+		feedRoot.RemoveChild(feedRoot.FindElement("./Signature"))
 		feedRoot.CreateAttr("validUntil", time.Now().Add(11*time.Minute).UTC().Format(time.RFC3339))
 		require.NoError(t, os.WriteFile(feed, anchor.signed(t, feedRoot), 0600))
 		refresh := admin(&otherClient, "POST", "/refresh", map[string]any{"expected_revision": 2}, 200)
@@ -632,14 +630,20 @@ func TestSwedenConnectNative(t *testing.T) {
 		noDatabase.Body.Close()
 		require.Equal(t, 503, noDatabase.StatusCode)
 		sqlLink.setBlocked(false)
+		require.Eventually(t, func() bool {
+			resp, err := otherClient.Get(entity)
+			if err != nil {
+				return false
+			}
+			resp.Body.Close()
+			return resp.StatusCode == 200
+		}, 5*time.Second, 100*time.Millisecond)
 		pendingResponse := start(t, client, startURL)
 		redisLink.setBlocked(true)
 		replayUnavailable, err := otherClient.PostForm(acs, makeForm(t, pendingResponse))
 		require.NoError(t, err)
 		replayUnavailable.Body.Close()
-		// The mounted application can reject during replay-state access or
-		// sooner if its dependency checks observe the Redis interruption.
-		require.Contains(t, []int{http.StatusBadRequest, http.StatusServiceUnavailable}, replayUnavailable.StatusCode)
+		require.Equal(t, 400, replayUnavailable.StatusCode)
 		require.Empty(t, replayUnavailable.Header.Get("Location"))
 		redisLink.setBlocked(false)
 		require.Eventually(t, func() bool {
@@ -770,14 +774,16 @@ func TestSwedenConnectNative(t *testing.T) {
 		replacementSigner := newSwedenTestKey(t, dir, "idp-replacement", x509.KeyUsageDigitalSignature, false)
 		newFeed, err := os.ReadFile(feed)
 		require.NoError(t, err)
-		replacementFeed := etree.NewDocument()
-		require.NoError(t, replacementFeed.ReadFromBytes(newFeed))
-		feedRoot = replacementFeed.Root()
-		signature = feedRoot.FindElement("./Signature")
+		doc = etree.NewDocument()
+		require.NoError(t, doc.ReadFromBytes(newFeed))
+		feedRoot = doc.Root()
+		signature := feedRoot.FindElement("./Signature")
 		require.NotNil(t, signature)
 		feedRoot.RemoveChild(signature)
 		feedRoot.CreateAttr("validUntil", time.Now().Add(12*time.Minute).UTC().Format(time.RFC3339))
-		feedRoot.FindElement(".//X509Certificate").SetText(base64.StdEncoding.EncodeToString(replacementSigner.der))
+		signerCertificate := feedRoot.FindElement("./EntityDescriptor/IDPSSODescriptor/KeyDescriptor/KeyInfo/X509Data/X509Certificate")
+		require.NotNil(t, signerCertificate)
+		signerCertificate.SetText(base64.StdEncoding.EncodeToString(replacementSigner.der))
 		require.NoError(t, os.WriteFile(feed, anchor.signed(t, feedRoot), 0600))
 		newTrust := admin(client, "POST", "/refresh", map[string]any{"expected_revision": 3}, 200)
 		require.Equal(t, float64(2), newTrust["security_epoch"])

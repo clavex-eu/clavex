@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"github.com/clavex-eu/clavex/internal/workerlock"
 	"os"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func RunDomainVerifyWorker(ctx context.Context, pool *pgxpool.Pool, resolver dom
 		option = options[0]
 	}
 	tick := func() {
-		withLeaderLock(ctx, pool, lockDomainVerify, func() { verifyPendingDomains(ctx, pool, resolver, target, option.Policy, option.Invalidate) })
+		workerlock.WithLeaderLock(ctx, pool, lockDomainVerify, func() { verifyPendingDomains(ctx, pool, resolver, target, option.Policy, option.Invalidate) })
 	}
 
 	tick()

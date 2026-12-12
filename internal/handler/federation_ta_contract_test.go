@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -15,7 +14,7 @@ import (
 // Guards the actual mounted parameter name and the repository's capitalised
 // wire fields; neither route coverage nor TypeScript fixtures establish these.
 func TestFederationTAAdministrativeContracts(t *testing.T) {
-	raw, err := os.ReadFile("spec/openapi.json")
+	raw, err := openAPIDocument()
 	require.NoError(t, err)
 	var spec struct {
 		Paths      map[string]map[string]json.RawMessage `json:"paths"`

@@ -1,0 +1,124 @@
+{
+  "format": 1,
+  "changes": [
+    {
+      "id": "shared/user_substring_search",
+      "source": "shared",
+      "sql": "shared/user_substring_search.sql",
+      "sha256": "18d1de6e856cd8ba40b466cfe2682c1098755b995f359943c7c235d78486ee22",
+      "requires": [],
+      "preconditions": [
+        "SELECT to_regclass('identity.users') IS NOT NULL AND to_regclass('identity.idx_users_search_trgm') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am a ON a.oid=c.relam WHERE i.indexrelid=to_regclass('identity.idx_users_search_trgm') AND i.indrelid=to_regclass('identity.users') AND i.indisvalid AND i.indisready AND a.amname='gist' AND i.indnkeyatts=3)",
+        "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='pg_trgm')"
+      ]
+    },
+    {
+      "id": "shared/scim_delivery_queue",
+      "source": "shared",
+      "sql": "shared/scim_delivery_queue.sql",
+      "sha256": "4d25ffe2a713bd517988c318549c65c3166cc4a6c247d96f17b86b40044a3ea3",
+      "requires": [],
+      "preconditions": [
+        "SELECT to_regclass('identity.scim_push_configs') IS NOT NULL AND to_regclass('identity.scim_push_pending') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regclass('identity.scim_push_pending') IS NOT NULL AND to_regclass('identity.scim_push_pending_due') IS NOT NULL"
+      ]
+    },
+    {
+      "id": "shared/scim_delivery_authority",
+      "source": "shared",
+      "sql": "shared/scim_delivery_authority.sql",
+      "sha256": "9e3004178811ace5553f0684fcaeb8f20fb7a8f5593d362f225c1acdf79cf88b",
+      "requires": [
+        "shared/scim_delivery_queue"
+      ],
+      "preconditions": [
+        "SELECT to_regclass('identity.scim_push_pending') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('identity.scim_push_pending') AND attname='recipient_revision' AND NOT attisdropped)"
+      ],
+      "postconditions": [
+        "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('identity.scim_push_pending') AND attname='recipient_revision' AND NOT attisdropped)",
+        "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('identity.scim_push_configs') AND tgname='scim_config_delivery_revision' AND tgenabled='O')"
+      ]
+    },
+    {
+      "id": "shared/entity_projection_checkpoint",
+      "source": "shared",
+      "sql": "shared/entity_projection_checkpoint.sql",
+      "sha256": "32ddee3f532cf61ad47be8676db98e64f1cae699afd966a66680f15946908df8",
+      "requires": [],
+      "preconditions": [
+        "SELECT to_regclass('identity.entity_events') IS NOT NULL AND to_regclass('identity.entity_events_projection') IS NOT NULL AND to_regclass('identity.entity_events_projection_v2') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regclass('identity.entity_events_projection') IS NULL AND to_regclass('identity.entity_projection_pending') IS NOT NULL",
+        "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('identity.entity_events') AND tgname='entity_projection_pending' AND tgenabled='O')",
+        "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('identity.entity_events_projection_v2') AND conname='projection_revision_order' AND convalidated)"
+      ]
+    },
+    {
+      "id": "shared/audit_integrity_v2",
+      "source": "shared",
+      "sql": "shared/audit_integrity_v2.sql",
+      "sha256": "f074e942cc964bcf7ab26d186d7b1b74fb2ce5164d3ca1dad64300e1dd362f43",
+      "requires": [],
+      "preconditions": [
+        "SELECT to_regclass('audit.audit_logs') IS NOT NULL AND to_regclass('audit.integrity_chains') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regclass('audit.integrity_members_pending') IS NOT NULL AND to_regclass('audit.integrity_checkpoints') IS NOT NULL",
+        "SELECT count(*)=3 FROM pg_trigger WHERE tgrelid=to_regclass('audit.audit_logs') AND tgname IN ('integrity_admit','integrity_event_guard','integrity_truncate_guard') AND tgenabled='O'"
+      ]
+    },
+    {
+      "id": "shared/audit_integrity_purge",
+      "source": "shared",
+      "sql": "shared/audit_integrity_purge.sql",
+      "sha256": "2701548f8a9d2160dae7f607a13b852945d3884ed5a786be99b58a1aa16a6c22",
+      "requires": [
+        "shared/audit_integrity_v2"
+      ],
+      "preconditions": [
+        "SELECT to_regclass('audit.integrity_chains') IS NOT NULL AND to_regclass('audit_integrity_control.holds') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regclass('audit_integrity_control.integrity_holds_open') IS NOT NULL AND to_regprocedure('audit.integrity_purge(uuid,uuid,bytea,uuid,integer)') IS NOT NULL",
+        "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('identity.audit_retention') AND tgname='integrity_retention_change' AND tgenabled='O')"
+      ]
+    },
+    {
+      "id": "shared/entity_projection_journal",
+      "source": "shared",
+      "sql": "shared/entity_projection_journal.sql",
+      "sha256": "10c415f14a97edf9ba8531ca5cd9d4709d032941bd7a8f8d85c957b4bd2c08fb",
+      "requires": [
+        "shared/entity_projection_checkpoint"
+      ],
+      "preconditions": [
+        "SELECT to_regclass('identity.entity_events_projection_v2') IS NOT NULL AND to_regclass('identity.entity_projection_work') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regclass('identity.entity_projection_work') IS NOT NULL AND to_regprocedure('identity.request_entity_projection_rebuild(uuid,text,text)') IS NOT NULL",
+        "SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('identity.entity_events_projection_v2') AND conname='projection_journal_progress' AND convalidated)",
+        "SELECT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('identity.entity_events') AND tgname='entity_projection_pending' AND tgnewtable='inserted_events' AND tgenabled='O')"
+      ]
+    },
+    {
+      "id": "shared/wag_receiver",
+      "source": "shared",
+      "sql": "shared/wag_receiver.sql",
+      "sha256": "5000e3f5b7f59367c0c8263664a7cc2e4d7b13df2067de2a16f96c340917039e",
+      "requires": [],
+      "preconditions": [
+        "SELECT to_regclass('identity.jwt_bearer_trusted_issuers') IS NOT NULL AND to_regclass('identity.wag_assertion_receipts') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regclass('identity.wag_assertion_receipts') IS NOT NULL AND to_regprocedure('identity.wag_consume(uuid,text,uuid,bigint,text,timestamptz,timestamptz,bytea,interval)') IS NOT NULL",
+        "SELECT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('identity.jwt_bearer_trusted_issuers') AND tgname='wag_registration_guard' AND tgenabled='O')"
+      ]
+    }
+  ]
+}

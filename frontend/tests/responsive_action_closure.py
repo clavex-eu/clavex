@@ -32,7 +32,7 @@ def context(b,f,w):
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE'),args=['--no-sandbox'])
  for w in [320,390,768,1440]:
-  for route,labels in [('groups',['Delete group']),('scim-compliance',['Refresh','Export CSV']),('custom-domains',['Refresh'])]:
+  for route,labels in [('groups',['Delete group']),('scim-compliance',['Refresh','Export CSV']),('custom-domains',['Refresh']),('billing',['Refresh'])]:
    for phase,base in [('before',a.before),('after',a.after)]:
     f=Data();c=context(b,f,w);p=c.new_page();p.goto(base+'/admin/sandbox/'+route);settle(p)
     if route=='groups':p.get_by_role('button',name=re.compile(re.escape(NAME))).click();settle(p)

@@ -1,9 +1,16 @@
 package federation
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"github.com/clavex-eu/clavex/internal/audit"
+	"github.com/clavex-eu/clavex/internal/middleware"
+	"github.com/google/uuid"
+	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/require"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -147,11 +154,11 @@ func TestBuild_OPMetadataEndpoints(t *testing.T) {
 		t.Fatal("openid_provider metadata is nil")
 	}
 	checks := map[string]string{
-		"issuer":                 op.Issuer,
-		"authorization_endpoint": op.AuthorizationEndpoint,
-		"token_endpoint":         op.TokenEndpoint,
-		"userinfo_endpoint":      op.UserinfoEndpoint,
-		"jwks_uri":               op.JWKSURI,
+		"issuer":                  op.Issuer,
+		"authorization_endpoint":  op.AuthorizationEndpoint,
+		"token_endpoint":          op.TokenEndpoint,
+		"userinfo_endpoint":       op.UserinfoEndpoint,
+		"jwks_uri":                op.JWKSURI,
 		"federation_reg_endpoint": op.FederationRegistrationEndpoint,
 	}
 	for name, got := range checks {
@@ -316,3 +323,39 @@ func TestContentType_Value(t *testing.T) {
 		t.Errorf("ContentType: want application/entity-statement+jwt, got %q", ContentType)
 	}
 }
+
+// A protocol audit may be anonymous, but an admitted human administration call
+// must retain its actor without treating a machine credential as a user UUID.
+type federationAuditRecorder struct{ data *audit.EventData }
+
+func (r *federationAuditRecorder) RecordEvent(_ context.Context, _ *audit.Event, data *audit.EventData) error {
+	r.data = data
+	return nil
+}
+func (*federationAuditRecorder) PublishToChannel(*audit.Event) {}
+
+func TestFederationAuditActorProfiles(t *testing.T) {
+	org, human := uuid.New(), uuid.New()
+	for _, profile := range []struct {
+		name   string
+		claims *middleware.Claims
+		actor  *string
+	}{
+		{"anonymous", nil, nil},
+		{"human", &middleware.Claims{Subject: human.String(), Email: "admin@example.invalid"}, ptrString(human.String())},
+		{"machine", middleware.APIKeyClaims(uuid.New(), &org, nil, "read-write"), nil},
+	} {
+		t.Run(profile.name, func(t *testing.T) {
+			c := echo.New().NewContext(httptest.NewRequest("POST", "/", nil), httptest.NewRecorder())
+			if profile.claims != nil {
+				c.Set("claims", profile.claims)
+			}
+			recorder := &federationAuditRecorder{}
+			h := &Handler{auditor: audit.NewEmitter("https://iam.example.invalid", recorder)}
+			h.fedAudit(c, org, "federation.trust_mark.issue", "https://rp.example.invalid", "success", nil)
+			require.NotNil(t, recorder.data)
+			require.Equal(t, profile.actor, recorder.data.ActorID)
+		})
+	}
+}
+func ptrString(s string) *string { return &s }

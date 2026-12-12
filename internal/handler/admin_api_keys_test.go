@@ -111,9 +111,9 @@ func apiKeyTestPool(t *testing.T) *pgxpool.Pool {
 	}
 	cfg, err := pgxpool.ParseConfig(dsn)
 	require.NoError(t, err)
-	// Mirror the app pool: migration 000017 moves tables into the identity /
-	// sessions / audit schemas, so without this search_path queries against a
-	// raw DSN see only `public` and fail with "relation does not exist".
+	// organizations (and most core tables) live in the identity schema since
+	// migration 000017 — without this, unqualified queries resolve against
+	// the connection's default search_path (public) and 42P01.
 	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, `SET search_path = identity, sessions, audit, public`)
 		return err

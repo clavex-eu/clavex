@@ -2,8 +2,9 @@ package handler
 
 // KeyRotationHandler exposes the scheduled-rotation policy for signing keys.
 //
-// OIDC and PQC keys are now both per-org (every org has its own key), so their
-// rotation policy is org-scoped and managed by the org's security admins.
+// OIDC and PQC tenant keys have org-scoped rotation policies. Private inherited
+// installation keys remain managed by the superadmin; the public lifecycle
+// supports automatic tenant provisioning.
 // Imported (BYOK / external-custody) org keys are surfaced read-only: Clavex
 // cannot auto-rotate material it does not hold. (Global installation-wide
 // policies remain manageable via the superadmin console.)
@@ -17,6 +18,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"net/http"
 	"time"
 
@@ -30,8 +32,10 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-// byokRotationMessage is returned when a caller tries to enable automatic
-// rotation for an organization-provided key.
+// inheritedRotationMessage keeps installation-key management out of tenant rotation.
+const inheritedRotationMessage = "The installation OIDC key is inherited and managed by the superadmin. Configure an organisation signing-key override before rotating or scheduling a tenant key."
+
+// byokRotationMessage rejects automatic replacement of an imported key.
 const byokRotationMessage = "Automatic rotation is not available for organization-provided (BYOK) keys — rotate manually through your own key management process."
 
 // KeyRotationHandler serves the global key rotation policy API.
@@ -124,27 +128,40 @@ func (h *KeyRotationHandler) Status(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	imported, _, err := h.orgKeyImported(c, orgID)
+	imported, hasKey, err := h.orgKeyImported(c, orgID)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
+	_, pqcErr := h.signRepo.GetActivePQCForOrg(c.Request().Context(), orgID)
+	if pqcErr != nil && !errors.Is(pqcErr, pgx.ErrNoRows) {
+		return echo.ErrServiceUnavailable
+	}
+	hasPQC := pqcErr == nil
+	// Public automatic provisioning and private explicit overrides remain distinct.
+	if distribution.AutoTenantKeys {
+		hasKey = true
+		hasPQC = true
+	}
 
-	// OIDC is per-org: schedulable unless the org runs an imported (BYOK / HSM)
-	// key, whose material Clavex does not hold and therefore cannot auto-rotate.
+	// Imported OIDC keys are never tenant-rotatable. Inheritance requires an
+	// explicit override; the public lifecycle also supports lazy generation.
 	oidcReason := ""
 	if imported {
 		oidcReason = byokRotationMessage
+	} else if !hasKey {
+		oidcReason = inheritedRotationMessage
 	}
 	entries := []keyRotationEntry{
-		h.policyEntry(c, repository.KeyKindOIDC, &orgID, !imported, oidcReason),
-		// PQC is now per-org too (auto-provisioned, always server-generated), so
-		// its rotation policy is org-scoped and org-manageable.
-		h.policyEntry(c, repository.KeyKindPQC, &orgID, true, ""),
+		h.policyEntry(c, repository.KeyKindOIDC, &orgID, hasKey && !imported, oidcReason),
+		// Explicit PQC overrides have an organisation-scoped rotation policy.
+		h.policyEntry(c, repository.KeyKindPQC, &orgID, hasPQC, ""),
 	}
 
-	// The BYOK card reflects imported / external-custody material only. A plain
-	// auto-provisioned org key is NOT BYOK — that isolation is now free.
-	byokReason := "No imported key is configured — Clavex generates and manages this org's OIDC key automatically."
+	// The BYOK card reflects imported material; generated overrides are managed separately.
+	byokReason := "No imported key is configured. OIDC uses the installation key unless an organisation override is configured."
+	if distribution.AutoTenantKeys {
+		byokReason = "No imported key is configured — Clavex generates and manages this org’s OIDC key automatically."
+	}
 	if imported {
 		byokReason = byokRotationMessage
 	}
@@ -158,7 +175,7 @@ func (h *KeyRotationHandler) Status(c echo.Context) error {
 	for i := range entries {
 		switch entries[i].KeyKind {
 		case repository.KeyKindOIDC:
-			entries[i].Rotatable = !imported && h.oidcRotator != nil
+			entries[i].Rotatable = hasKey && !imported && h.oidcRotator != nil
 			if row, e := h.signRepo.GetActiveForOrg(c.Request().Context(), orgID); e == nil {
 				entries[i].KID = row.KID
 				if entries[i].LastRotatedAt == nil {
@@ -171,7 +188,10 @@ func (h *KeyRotationHandler) Status(c echo.Context) error {
 				entries[i].Reason = "Tenant signing-key rotation requires the database key backend."
 			}
 		case repository.KeyKindPQC:
-			entries[i].Rotatable = h.pqcRotator != nil
+			entries[i].Rotatable = hasPQC && h.pqcRotator != nil
+			if !hasPQC {
+				entries[i].Reason = "The installation PQC key is inherited. Configure an explicit tenant override to manage tenant rotation."
+			}
 			if row, e := h.signRepo.GetActivePQCForOrg(c.Request().Context(), orgID); e == nil {
 				entries[i].KID = row.KID
 				if entries[i].LastRotatedAt == nil {
@@ -284,15 +304,26 @@ func (h *KeyRotationHandler) SetPolicy(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "rotation_policy must be 'manual' or 'scheduled'")
 	}
 	if body.RotationPolicy == repository.RotationPolicyScheduled {
+		if kind == repository.KeyKindPQC && !distribution.AutoTenantKeys {
+			if _, err := h.signRepo.GetActivePQCForOrg(ctx, orgID); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return echo.NewHTTPError(http.StatusConflict, "PQC rotation requires an explicit tenant override")
+				}
+				return echo.ErrServiceUnavailable
+			}
+		}
 		if body.IntervalDays < 1 || body.IntervalDays > 3650 {
 			return echo.NewHTTPError(http.StatusBadRequest, "rotation_interval_days must be between 1 and 3650")
 		}
 		// Reject scheduled rotation for an imported (BYOK / HSM) OIDC key: Clavex
 		// cannot regenerate material it does not hold.
 		if kind == repository.KeyKindOIDC {
-			imported, _, err := h.orgKeyImported(c, orgID)
+			imported, hasKey, err := h.orgKeyImported(c, orgID)
 			if err != nil {
 				return echo.ErrInternalServerError
+			}
+			if !hasKey && !distribution.AutoTenantKeys {
+				return echo.NewHTTPError(http.StatusConflict, inheritedRotationMessage)
 			}
 			if imported {
 				return echo.NewHTTPError(http.StatusConflict, byokRotationMessage)
@@ -303,8 +334,7 @@ func (h *KeyRotationHandler) SetPolicy(c echo.Context) error {
 		body.IntervalDays = 90
 	}
 
-	// Both OIDC and PQC are now per-org: each org has its own key, so its
-	// rotation policy is org-scoped.
+	// Only explicit overrides use an organisation-scoped rotation policy.
 	if err := h.repo.UpsertForOrg(ctx, kind, orgID, body.RotationPolicy, body.IntervalDays); err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -368,6 +398,9 @@ func (h *KeyRotationHandler) Rotate(c echo.Context) error {
 	}
 	ctx := c.Request().Context()
 	kid, err := rotator.RotateForOrg(ctx, orgID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusConflict, "Tenant rotation requires an explicit signing-key override")
+	}
 	if errors.Is(err, repository.ErrImportedSigningKey) {
 		return echo.NewHTTPError(http.StatusConflict, byokRotationMessage)
 	}

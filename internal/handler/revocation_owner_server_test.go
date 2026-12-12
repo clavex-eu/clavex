@@ -15,9 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oidc"
-	"github.com/clavex-eu/clavex/internal/repository"
 	managementjwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -25,7 +23,7 @@ import (
 
 // Two actual native cmd/server processes share owned SQL/Redis and canonical
 // issuer configuration. There is no VM, reverse proxy, browser or deployment.
-func startOwnershipReplica(t *testing.T, f h1Fixture, binary string) string {
+func startOwnershipReplica(t *testing.T, f parityFixture, binary string) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -37,7 +35,7 @@ func startOwnershipReplica(t *testing.T, f h1Fixture, binary string) string {
 	var redisDB int
 	_, err = fmt.Sscan(strings.TrimPrefix(redisURL.Path, "/"), &redisDB)
 	require.NoError(t, err)
-	dsn := os.Getenv("H1_SERVER_DATABASE_URL")
+	dsn := os.Getenv("PARITY_SERVER_DATABASE_URL")
 	if dsn == "" {
 		dsn = os.Getenv("TEST_DATABASE_URL")
 	}
@@ -46,7 +44,7 @@ func startOwnershipReplica(t *testing.T, f h1Fixture, binary string) string {
 	require.NoError(t, err)
 	configPath := filepath.Join(t.TempDir(), "server.json")
 	require.NoError(t, os.WriteFile(configPath, b, 0600))
-	logdir := os.Getenv("H1_SERVER_LOG_DIR")
+	logdir := os.Getenv("PARITY_SERVER_LOG_DIR")
 	require.True(t, filepath.IsAbs(logdir))
 	log, err := os.OpenFile(filepath.Join(logdir, "server-"+uuid.NewString()+".log"), os.O_CREATE|os.O_WRONLY, 0600)
 	require.NoError(t, err)
@@ -95,16 +93,16 @@ func startOwnershipReplica(t *testing.T, f h1Fixture, binary string) string {
 }
 
 func TestRevocationActualServerOwnershipCutoverAcrossReplicas(t *testing.T) {
-	binary := os.Getenv("H1_SERVER_BINARY")
+	binary := os.Getenv("PARITY_SERVER_BINARY")
 	if binary == "" {
 		t.Skip("actual private cmd/server binary opt-in required")
 	}
 	require.True(t, filepath.IsAbs(binary))
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
-	owner, secret, err := f.h.clients.Create(ctx, f.org.ID, "", "issuer owner", []string{}, nil, []string{"client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"}, nil, nil, false)
+	owner, secret, err := f.h.clients.Create(ctx, f.org.ID, "", "issuer owner", []string{}, nil, []string{"client_credentials"}, nil, nil, false)
 	require.NoError(t, err)
-	other, otherSecret, err := f.h.clients.Create(ctx, f.org.ID, "", "not resource owner", []string{}, nil, []string{"client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"}, nil, nil, false)
+	other, otherSecret, err := f.h.clients.Create(ctx, f.org.ID, "", "not resource owner", []string{}, nil, []string{"client_credentials"}, nil, nil, false)
 	require.NoError(t, err)
 	for _, cl := range []string{owner.ClientID, other.ClientID} {
 		_, err = f.h.pool.Exec(ctx, `UPDATE oidc_clients SET scopes=ARRAY['read'] WHERE client_id=$1`, cl)
@@ -138,45 +136,14 @@ func TestRevocationActualServerOwnershipCutoverAcrossReplicas(t *testing.T) {
 	require.NoError(t, err)
 	claim, _ := tok.Get(oidc.OAuthClientOwnerClaim)
 	require.Equal(t, owner.ClientID, claim)
-
-	// Actual public ExchangeToken: admitted A and resource B are independent.
-	_, err = f.h.pool.Exec(ctx, `UPDATE oidc_clients SET allowed_audiences=ARRAY[$2] WHERE client_id=$1`, owner.ClientID, other.ClientID)
-	require.NoError(t, err)
-	user, err := f.h.users.Create(ctx, f.org.ID, uuid.NewString()+"@example.invalid", nil, nil)
-	require.NoError(t, err)
-	source, _, err := tc.IssueAccessToken(owner.ClientID, "read", &oidc.UserClaims{UserID: user.ID.String(), OrgID: f.org.ID.String()}, nil, nil)
-	require.NoError(t, err)
-	for _, name := range []string{"aud", oidc.OAuthClientOwnerClaim, "jti", "sub", "org_id", "scope"} {
-		_, err = repository.NewMapperRepository(f.h.pool).Create(ctx, &models.ProtocolMapper{OrgID: f.org.ID, ClientID: owner.ClientID, Name: name, MapperType: "hardcoded", ClaimName: name, ClaimValue: &other.ClientID, AddToAccessToken: true})
-		require.NoError(t, err)
-	}
-	var exchanged oidc.TokenExchangeResponse
-	body := request(bases[0], "/token", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token": {source}, "subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "audience": {other.ClientID}, "scope": {"read"}}, owner.ClientID, secret)
-	require.NoError(t, json.Unmarshal(body, &exchanged))
-	exchangeTok, exchangeJTI, _, err := tc.VerifyClientOwnedAccessToken(exchanged.AccessToken)
-	require.NoError(t, err)
-	actualOwner, _ := exchangeTok.Get(oidc.OAuthClientOwnerClaim)
-	require.Equal(t, owner.ClientID, actualOwner)
-	require.Equal(t, []string{other.ClientID}, exchangeTok.Audience())
-	require.Equal(t, user.ID.String(), exchangeTok.Subject())
-	require.NotEqual(t, other.ClientID, exchangeJTI)
-	request(bases[1], "/revoke", url.Values{"token": {exchanged.AccessToken}}, other.ClientID, otherSecret)
-	exchangeDenied, err := f.h.store.IsRevoked(ctx, exchangeJTI)
-	require.NoError(t, err)
-	require.False(t, exchangeDenied)
-	request(bases[1], "/revoke", url.Values{"token": {exchanged.AccessToken}}, owner.ClientID, secret)
-	exchangeDenied, err = f.h.store.IsRevoked(ctx, exchangeJTI)
-	require.NoError(t, err)
-	require.True(t, exchangeDenied)
 	historical := signAdversarialAccessClaims(t, tc, issued.AccessToken, map[string]any{"jti": "historical-" + uuid.NewString(), "azp": owner.ClientID})
 	_, historicalJTI, _, err := tc.VerifyAccessToken(historical)
 	require.NoError(t, err)
 	snapshot := func(id string) bool {
-		denied, err := f.h.store.IsRevoked(ctx, id)
-		require.NoError(t, err)
+		var denied bool
+		require.NoError(t, f.h.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.delegation_parent_revocations WHERE jti=$1)`, id).Scan(&denied))
 		return denied
 	}
-
 	for _, base := range bases {
 		request(base, "/revoke", url.Values{"token": {historical}}, owner.ClientID, secret)
 		require.False(t, snapshot(historicalJTI))

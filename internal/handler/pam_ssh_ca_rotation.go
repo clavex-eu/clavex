@@ -59,6 +59,8 @@ const (
 
 // PAMSSHCARotationHandler serves the rotation endpoints.
 type PAMSSHCARotationHandler struct {
+	tenantKeySupport
+	cfg       *config.Config
 	repo      *repository.PAMRepository
 	svc       *sshca.Service
 	agentRepo agentTokenLookup
@@ -74,6 +76,7 @@ func NewPAMSSHCARotationHandler(cfg *config.Config, pool *pgxpool.Pool, enc *cry
 	}
 	repo := repository.NewPAMRepository(pool)
 	return &PAMSSHCARotationHandler{
+		cfg:       cfg,
 		repo:      repo,
 		svc:       sshca.NewService(repo, enc, disp),
 		agentRepo: repository.NewAgentTokenRepository(pool),
@@ -94,9 +97,26 @@ func (h *PAMSSHCARotationHandler) RequireAgentScope(scope string) echo.Middlewar
 			if raw == "" {
 				return echo.NewHTTPError(http.StatusUnauthorized, "agent token required")
 			}
-			tok, err := jwtlib.Parse([]byte(raw),
-				jwtlib.WithKey(jwa.PS256, h.signer.PublicKey()),
-				jwtlib.WithValidate(true))
+			orgID, err := uuidParam(c, "org_id")
+			if err != nil {
+				return err
+			}
+			var tok jwtlib.Token
+			if h.tenantKeys != nil {
+				signer, e := h.tenantKeys.ForOrg(c.Request().Context(), orgID)
+				if e != nil {
+					return echo.ErrServiceUnavailable
+				}
+				org, e := h.tenantKeys.Organization(c.Request().Context(), orgID)
+				if e != nil {
+					return echo.ErrServiceUnavailable
+				}
+				issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, org.Slug)
+				tc := &oidc.TokenConfig{Keys: signer, Issuer: issuer}
+				tok, _, _, err = tc.VerifyAccessToken(raw)
+			} else {
+				tok, err = jwtlib.Parse([]byte(raw), jwtlib.WithKey(jwa.PS256, h.signer.PublicKey()), jwtlib.WithValidate(true))
+			}
 			if err != nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "invalid agent token")
 			}
@@ -104,7 +124,7 @@ func (h *PAMSSHCARotationHandler) RequireAgentScope(scope string) echo.Middlewar
 				return echo.NewHTTPError(http.StatusForbidden, "not an agent token")
 			}
 			// Tenant isolation: the token's org must match the path org.
-			orgID, err := uuidParam(c, "org_id")
+			orgID, err = uuidParam(c, "org_id")
 			if err != nil {
 				return err
 			}

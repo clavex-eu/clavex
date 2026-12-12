@@ -97,7 +97,7 @@ local. No production payment, license or customer state is involved.
 Private implementation commits `3a90a02c` and `ba854c90` were pushed. Public
 commits `d9e9c12` and `7018b05` remain local; no public push was made.
 
-[Private CI run 41142040201](https://github.com/fcraviolatti/clavex_private/actions/runs/41142040201)
+Historical private CI run41142040201 (not publicly accessible)
 passed Test & Lint, all 49 race-tested packages, Go build and backend image
 publication for `ba854c90`. **The overall workflow failed in other jobs**:
 SPID seed lacks the required password (`CLAVEX_SEED_PASSWORD`), and badge sync

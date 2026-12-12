@@ -1,12 +1,12 @@
 // Package devicepki orchestrates the Device CA used to authenticate IoT
-// device fleets to an external MQTT broker via mTLS. It is the X.509
+// fleets (e.g. Kimera) to keel-mqtt-gateway via mTLS. It is the X.509
 // counterpart to internal/sshca (which orchestrates the Vault SSH CA for PAM)
 // — same Vault-backed-CA custody pattern, deliberately separate
 // implementation, separate Vault PKI mounts, so the two CAs never share a
 // blast radius.
 //
-// Subject CN is fixed by the external broker's client-auth contract to
-// "<deviceID>@<orgID>".
+// Subject CN is fixed by the external consumer's contract (keel-mqtt-gateway,
+// internal/broker/hooks.go / internal/auth/crypto.go) to "<deviceID>@<orgID>".
 package devicepki
 
 import (
@@ -71,7 +71,7 @@ func (s *Service) tokenFor(ctx context.Context, orgID uuid.UUID) (*repository.De
 	return cfg, token, nil
 }
 
-// expectedCN builds the external, non-negotiable CN contract the MQTT broker
+// expectedCN builds the external, non-negotiable CN contract keel-mqtt-gateway
 // requires: "<deviceID>@<orgID>".
 func expectedCN(deviceExternalID string, orgID uuid.UUID) string {
 	return deviceExternalID + "@" + orgID.String()

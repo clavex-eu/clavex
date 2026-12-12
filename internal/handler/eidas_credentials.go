@@ -68,7 +68,7 @@ func (h *EidasHandler) ImportSigningCredential(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.credentials.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}

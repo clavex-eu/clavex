@@ -290,19 +290,12 @@ func swedenAdminOrg(c echo.Context) (uuid.UUID, error) {
 	return org, nil
 }
 
-func (h *OIDCHandler) swedenActor(c echo.Context) (uuid.UUID, error) {
-	claims := middleware.GetClaims(c)
-	// The public admin transport leaves the subject unset for API keys.
-	if claims == nil || !claims.IsAdmin {
+func swedenActor(c echo.Context) (uuid.UUID, error) {
+	if !middleware.AdmitManagementOperation(c, "federation.configure", true) {
 		return uuid.Nil, echo.ErrForbidden
 	}
-	id, err := uuid.Parse(claims.Subject)
+	id, err := uuid.Parse(middleware.GetClaims(c).Subject)
 	if err != nil || id == uuid.Nil {
-		return uuid.Nil, echo.ErrForbidden
-	}
-	user, err := h.users.GetByID(c.Request().Context(), id)
-	if err != nil || user == nil || !user.IsActive ||
-		(!claims.IsSuperAdmin && user.OrgID.String() != claims.OrgID) {
 		return uuid.Nil, echo.ErrForbidden
 	}
 	return id, nil

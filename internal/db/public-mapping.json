@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "lineage": "public",
+  "changes": [
+    {
+      "id": "shared/user_substring_search",
+      "version": 218
+    },
+    {
+      "id": "shared/scim_delivery_queue",
+      "version": 219
+    },
+    {
+      "id": "shared/scim_delivery_authority",
+      "version": 220
+    },
+    {
+      "id": "shared/entity_projection_checkpoint",
+      "version": 221
+    },
+    {
+      "id": "shared/audit_integrity_v2",
+      "version": 222
+    },
+    {
+      "id": "shared/audit_integrity_purge",
+      "version": 223
+    },
+    {
+      "id": "shared/entity_projection_journal",
+      "version": 224
+    },
+    {
+      "id": "shared/wag_receiver",
+      "version": 225
+    }
+  ]
+}

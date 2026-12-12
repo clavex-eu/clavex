@@ -6,13 +6,14 @@ package handler
 // API:
 //   GET    /api/v1/organizations/:org_id/signing-key        — current key info
 //   PUT    /api/v1/organizations/:org_id/signing-key        — generate or import key
-//   DELETE /api/v1/organizations/:org_id/signing-key — restore a generated tenant key
+//   DELETE /api/v1/organizations/:org_id/signing-key — restore installation-key inheritance
 
 import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"net/http"
 	"time"
 
@@ -176,7 +177,8 @@ func (h *OrgSigningKeyHandler) Upsert(c echo.Context) error {
 }
 
 // Delete handles DELETE /api/v1/organizations/:org_id/signing-key.
-// Replaces the custom RSA key with a generated tenant key, retaining grace.
+// Follows the configured signer lifecycle: installation inheritance privately,
+// generated tenant replacement publicly. The old tenant key remains during grace.
 func (h *OrgSigningKeyHandler) Delete(c echo.Context) error {
 	ctx := c.Request().Context()
 	orgID, err := uuid.Parse(c.Param("org_id"))
@@ -187,11 +189,15 @@ func (h *OrgSigningKeyHandler) Delete(c echo.Context) error {
 	if err := h.signers.RemoveForOrg(ctx, orgID); err != nil {
 		return echo.ErrInternalServerError
 	}
-	row, err := h.keyRepo.GetActiveForOrg(ctx, orgID)
+	signer, err := h.signers.Resolve(ctx, orgID)
 	if err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	h.auditChange(c, orgID, row.KID, "generated")
+	source := "inherited"
+	if distribution.AutoTenantKeys {
+		source = "generated"
+	}
+	h.auditChange(c, orgID, signer.KID(), source)
 	return c.NoContent(http.StatusNoContent)
 }
 

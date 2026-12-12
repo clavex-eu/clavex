@@ -38,13 +38,19 @@ import (
 func TestSECWSFedMountedIsolation(t *testing.T) {
 	dsn, addr := os.Getenv("SEC_WSFED_DSN"), os.Getenv("SEC_WSFED_REDIS")
 	if dsn == "" || addr == "" {
-		t.Skip("owned SEC-WSFED schema195 PostgreSQL and Redis required")
+		t.Skip("owned SEC-WSFED or REL-01 PostgreSQL and Redis required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	pc, err := pgxpool.ParseConfig(dsn)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(pc.ConnConfig.Database, "clavex_wsfed_"), "refuse non-owned database")
+	expectedSchema := 195
+	require.Equal(t, "127.0.0.1", pc.ConnConfig.Host, "refuse remote database")
+	if strings.HasPrefix(pc.ConnConfig.Database, "clavex_rel01_") {
+		expectedSchema = 216
+	} else {
+		require.True(t, strings.HasPrefix(pc.ConnConfig.Database, "clavex_wsfed_"), "refuse non-owned database")
+	}
 	pc.ConnConfig.RuntimeParams["search_path"] = "identity,sessions,audit,public"
 	pool, err := pgxpool.NewWithConfig(ctx, pc)
 	require.NoError(t, err)
@@ -52,7 +58,7 @@ func TestSECWSFedMountedIsolation(t *testing.T) {
 	var version int
 	var dirty bool
 	require.NoError(t, pool.QueryRow(ctx, `SELECT version,dirty FROM public.schema_migrations`).Scan(&version, &dirty))
-	require.Equal(t, 195, version)
+	require.Equal(t, expectedSchema, version)
 	require.False(t, dirty)
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
 	t.Cleanup(func() { _ = rdb.Close() })

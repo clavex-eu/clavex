@@ -520,6 +520,7 @@ func (r *AuditRepository) DeleteExpiredEvents(ctx context.Context) (int64, error
 		) AS policy
 		WHERE  al.org_id = policy.org_id
 		  AND  al.created_at < NOW() - (policy.days || ' days')::interval
+                  AND  audit.integrity_legacy_expiry_allowed(al.org_id)
 	`)
 	if err != nil {
 		return 0, err

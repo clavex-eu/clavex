@@ -49,19 +49,9 @@ func (r *CrossOrgTrustRepository) Create(
 	requireMFA bool,
 	createdBy string,
 ) (*models.CrossOrgTrust, error) {
-	return r.CreateWithStatus(ctx, sourceOrgID, targetOrgID, allowedScopes, allowedClientIDs, maxTokenTTL, requireMFA, createdBy, true)
+	return r.CreateConfigured(ctx, sourceOrgID, targetOrgID, allowedScopes, allowedClientIDs, maxTokenTTL, requireMFA, createdBy, true)
 }
-
-// CreateWithStatus creates a directional trust with the requested initial state.
-func (r *CrossOrgTrustRepository) CreateWithStatus(
-	ctx context.Context,
-	sourceOrgID, targetOrgID uuid.UUID,
-	allowedScopes, allowedClientIDs []string,
-	maxTokenTTL *int,
-	requireMFA bool,
-	createdBy string,
-	active bool,
-) (*models.CrossOrgTrust, error) {
+func (r *CrossOrgTrustRepository) CreateConfigured(ctx context.Context, sourceOrgID, targetOrgID uuid.UUID, allowedScopes, allowedClientIDs []string, maxTokenTTL *int, requireMFA bool, createdBy string, active bool) (*models.CrossOrgTrust, error) {
 	if sourceOrgID == targetOrgID {
 		return nil, fmt.Errorf("source and target org must differ")
 	}
@@ -76,8 +66,7 @@ func (r *CrossOrgTrustRepository) CreateWithStatus(
 		toNullableTextArray(allowedClientIDs),
 		maxTokenTTL,
 		requireMFA,
-		createdBy,
-		active,
+		createdBy, active,
 	))
 }
 

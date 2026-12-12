@@ -24,7 +24,7 @@ func baseMount(mount string) string {
 // StartRotation provisions a new Vault PKI mount + root CA + device-signing
 // role, records a rotation in the 'rotating' state, and dispatches
 // device_ca.rotation_started. Returns the rotation and the new CA certificate
-// PEM (for the operator/agent to propagate to the external MQTT broker before
+// PEM (for the operator/agent to propagate to keel-mqtt-gateway before
 // cutover).
 func (s *Service) StartRotation(ctx context.Context, orgID uuid.UUID, startedBy, policy string, intervalDays *int) (*repository.DeviceCARotation, string, error) {
 	cfg, token, err := s.tokenFor(ctx, orgID)

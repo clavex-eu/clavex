@@ -48,7 +48,10 @@ func (h *ImpersonationHandler) Impersonate(c echo.Context) error {
 	}
 
 	callerClaims := middleware.GetClaims(c)
-	if callerClaims == nil {
+	if middleware.IsMachineManagement(c) {
+		return echo.NewHTTPError(http.StatusForbidden, "machine management cannot impersonate users")
+	}
+	if callerClaims == nil || !middleware.IsHumanManagement(c) {
 		return echo.ErrUnauthorized
 	}
 
@@ -101,11 +104,11 @@ func (h *ImpersonationHandler) Impersonate(c echo.Context) error {
 	})
 
 	return c.JSON(http.StatusOK, map[string]interface{}{
-		"token":            signed,
-		"expires_in":       int(ttl.Seconds()),
-		"user_id":          target.ID,
-		"impersonating":    target.Email,
-		"impersonated_by":  callerClaims.Subject,
-		"warning":          "This token grants full access as the impersonated user. Handle with care.",
+		"token":           signed,
+		"expires_in":      int(ttl.Seconds()),
+		"user_id":         target.ID,
+		"impersonating":   target.Email,
+		"impersonated_by": callerClaims.Subject,
+		"warning":         "This token grants full access as the impersonated user. Handle with care.",
 	})
 }

@@ -17,6 +17,9 @@ import (
 	"github.com/clavex-eu/clavex/internal/session"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lestrrat-go/jwx/v2/jwa"
+	"github.com/lestrrat-go/jwx/v2/jws"
+	"github.com/lestrrat-go/jwx/v2/jwt"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
@@ -304,7 +307,7 @@ func TestTokenExchangeDependencyFailureClosed(t *testing.T) {
 	f.handler.clients = repository.NewClientRepository(closed)
 	assertM2MRejected(t, f.request(form))
 	f.handler.clients = clientRepo
-	f.handler.WithOrgSigners(oidc.NewOrgSignerCacheFromKEK(closed, [32]byte{77}, f.handler.tc.Keys))
+	f.handler.SetTenantKeys(oidc.NewTenantKeyResolver(closed, f.handler.tc.Keys, nil))
 	rec = f.request(form)
 	assertM2MRejected(t, rec)
 	require.Equal(t, 503, rec.Code)
@@ -484,4 +487,20 @@ func TestTokenExchangeTTLAndAuthentication(t *testing.T) {
 func exchangeRefreshHash(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// Test-only issuer-key fixture: negative verification cases must remain malformed
+// after production issuance starts protecting reserved mapper claims.
+func signAdversarialAccessClaims(t *testing.T, tc *oidc.TokenConfig, raw string, claims map[string]any) string {
+	t.Helper()
+	tok, err := jwt.Parse([]byte(raw), jwt.WithVerify(false), jwt.WithValidate(false))
+	require.NoError(t, err)
+	for name, value := range claims {
+		require.NoError(t, tok.Set(name, value))
+	}
+	headers := jws.NewHeaders()
+	require.NoError(t, headers.Set(jws.KeyIDKey, tc.Keys.KID()))
+	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.PS256, tc.Keys.CryptoSigner(), jws.WithProtectedHeaders(headers)))
+	require.NoError(t, err)
+	return string(signed)
 }

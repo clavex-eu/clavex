@@ -1034,7 +1034,9 @@ type ClientBranding struct {
 	UpdatedAt    time.Time `db:"updated_at"   json:"updated_at"`
 }
 
-// AdminAPIKey is a long-lived machine-to-machine credential for the superadmin API.
+// AdminAPIKey is a long-lived machine-to-machine credential for the admin API.
+// OrgID nil means the key is superadmin-wide (legacy behaviour, cross-org);
+// non-nil scopes it to that single organization — see migration 000177.
 type AdminAPIKey struct {
 	ID          uuid.UUID  `json:"id"`
 	Name        string     `json:"name"`
@@ -1070,8 +1072,8 @@ type RARGrant struct {
 // A trust A→B means: users from org A may exchange their tokens for tokens that
 // are valid in org B (subject to scope and client_id restrictions).
 type CrossOrgTrust struct {
-	Revision      int64     `json:"revision"`
 	TargetOrgSlug string    `json:"target_org_slug,omitempty"`
+	Revision      int64     `json:"revision"`
 	ID            uuid.UUID `json:"id"`
 	SourceOrgID   uuid.UUID `json:"source_org_id"`
 	TargetOrgID   uuid.UUID `json:"target_org_id"`
@@ -1105,12 +1107,23 @@ type JWTBearerTrustedIssuer struct {
 	// rejected. External subjects are namespaced by tenant and issuer.
 	ClaimMappings  map[string]string        `json:"claim_mappings"`
 	WorkloadPolicy *JWTBearerWorkloadPolicy `json:"workload_policy,omitempty"`
+	WAGPolicy      *WAGPolicy               `json:"wag_policy,omitempty"`
+	WAGEnabled     bool                     `json:"wag_enabled,omitempty"`
+	WAGRevision    *int64                   `json:"wag_revision,omitempty"`
 	// AllowedScopes, if non-nil, restricts which scopes assertions from this
 	// issuer may request.
 	AllowedScopes []string  `json:"allowed_scopes"`
 	IsActive      bool      `json:"is_active"`
 	CreatedAt     time.Time `json:"created_at"`
 	CreatedBy     string    `json:"created_by"`
+}
+
+// WAGPolicy is the local authority for one dedicated workload issuer.
+// Suspensions contain stable workload subjects, never human identities.
+type WAGPolicy struct {
+	Partition         string              `json:"partition,omitempty"`
+	Resources         map[string][]string `json:"resources"`
+	SuspendedSubjects []string            `json:"suspended_subjects,omitempty"`
 }
 
 // MdocProximitySession tracks an in-flight ISO 18013-5 / eIDAS 2.0 proximity

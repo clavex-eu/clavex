@@ -5,10 +5,10 @@ import (
 	"errors"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/nhi/spiffe"
 	"github.com/labstack/echo/v4"
 	"github.com/redis/go-redis/v9"
@@ -62,6 +62,9 @@ func (h *OIDCHandler) authenticateClientBySPIFFEWIT(c echo.Context) (string, err
 	if err != nil || media != "application/x-www-form-urlencoded" || r.ParseForm() != nil {
 		return "", echo.ErrUnauthorized
 	}
+	if !spiffeRequestProfileAdmitted(c.Request(), spiffe.WITMethod) {
+		return "", echo.ErrUnauthorized
+	}
 	for _, n := range []string{"client_id", "grant_type", "scope"} {
 		if len(r.PostForm[n]) != 1 || r.PostForm.Get(n) == "" {
 			return "", echo.ErrUnauthorized
@@ -96,7 +99,7 @@ func (h *OIDCHandler) authenticateClientBySPIFFEWIT(c echo.Context) (string, err
 	}
 	clientID := r.PostForm.Get("client_id")
 	client, err := h.clients.GetForOrg(ctx, clientID, org.ID)
-	if err != nil || !client.IsActive || client.TokenEndpointAuthMethod != spiffe.WITMethod || !slices.Contains(client.GrantTypes, "client_credentials") || client.DpopBoundAccessTokens || client.TLSClientCertBoundAccessTokens {
+	if err != nil || !client.IsActive || client.TokenEndpointAuthMethod != spiffe.WITMethod || !clientCredentialsAllowed(client) || client.DpopBoundAccessTokens || client.TLSClientCertBoundAccessTokens {
 		return "", echo.ErrUnauthorized
 	}
 	for _, requested := range strings.Fields(r.PostForm.Get("scope")) {
@@ -139,7 +142,7 @@ func (h *OIDCHandler) authenticateClientBySPIFFEWIT(c echo.Context) (string, err
 	if err != nil {
 		return "", echo.ErrUnauthorized
 	}
-	if !admitOAuthCredential(c, evidence, witSVIDCredential, org.ID, clientID, pin) {
+	if !middleware.AdmitSPIFFEWITClient(c, evidence, org.ID, clientID, pin) {
 		return "", echo.ErrUnauthorized
 	}
 	return clientID, nil

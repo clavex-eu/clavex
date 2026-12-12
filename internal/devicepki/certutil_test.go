@@ -39,8 +39,8 @@ func TestParseCN(t *testing.T) {
 		wantOK     bool
 	}{
 		{"well formed", "device-123@org-abc", "device-123", "org-abc", true},
-		{"tenant contains dashes/uuid", "fleet-sensor-01@11111111-2222-3333-4444-555555555555",
-			"fleet-sensor-01", "11111111-2222-3333-4444-555555555555", true},
+		{"tenant contains dashes/uuid", "kimera-sensor-01@11111111-2222-3333-4444-555555555555",
+			"kimera-sensor-01", "11111111-2222-3333-4444-555555555555", true},
 		{"no separator", "device-only", "device-only", "", false},
 		{"empty", "", "", "", false},
 		{"only separator", "@", "", "", true},

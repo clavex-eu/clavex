@@ -124,7 +124,7 @@ func (r *ClientRepository) SetManagedMarker(ctx context.Context, clientID string
 
 func (r *ClientRepository) GetByClientID(ctx context.Context, clientID string) (*models.OIDCClient, error) {
 	c := &models.OIDCClient{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT client_id, org_id, client_secret_hash, name, redirect_uris, post_logout_redirect_uris, grant_types, response_types, scopes, allowed_audiences, token_endpoint_auth_method, logo_url, is_active, mfa_required, keycloak_compat, metadata, jwks_uri, request_object_signing_alg, id_token_signed_response_alg, userinfo_signed_response_alg, jwks, tls_client_auth_subject_dn, tls_client_auth_san_dns, dpop_bound_access_tokens, tls_client_certificate_bound_access_tokens, require_pkce, require_par, access_token_ttl, refresh_token_ttl, created_at, updated_at, managed_by, managed_ref
 		FROM oidc_clients WHERE client_id = $1
 	`, clientID).Scan(
@@ -157,7 +157,7 @@ func (r *ClientRepository) GetForOrg(ctx context.Context, clientID string, orgID
 }
 
 func (r *ClientRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([]*models.OIDCClient, error) {
-	rows, err := r.pool.Query(ctx, `
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, `
 		SELECT client_id, org_id, name, redirect_uris, post_logout_redirect_uris, grant_types, response_types, scopes, token_endpoint_auth_method, logo_url, is_active, mfa_required, keycloak_compat, metadata, jwks_uri, request_object_signing_alg, jwks, access_token_ttl, refresh_token_ttl, created_at, updated_at
 		FROM oidc_clients WHERE org_id = $1 ORDER BY name
 	`, orgID)
@@ -197,7 +197,7 @@ func (r *ClientRepository) Update(ctx context.Context, clientID string, orgID uu
 		return nil, fmt.Errorf("invalid client assertion profile")
 	}
 	c := &models.OIDCClient{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		UPDATE oidc_clients SET
 			name             = COALESCE($2, name),
 			redirect_uris    = CASE WHEN $3::text[] IS NOT NULL THEN $3 ELSE redirect_uris END,
@@ -295,9 +295,8 @@ func (r *ClientRepository) RotateSecret(ctx context.Context, clientID string, wa
 
 // RegisterClientParams holds RFC 7591 metadata for dynamic client registration.
 type RegisterClientParams struct {
-	SPIFFEID string
-	Scopes   []string
-
+	Scopes                    []string
+	SPIFFEID                  string
 	LogoURI                   string
 	PolicyURI                 string
 	TosURI                    string
@@ -352,23 +351,20 @@ func (r *ClientRepository) RegisterClient(ctx context.Context, p RegisterClientP
 		}
 		secretHash = &hash
 	}
-	// Public clients have no secret. Preserve existing storage for the other
-	// authentication methods; their handlers control credential presentation.
 
-	values := map[string]string{"policy_uri": p.PolicyURI, "tos_uri": p.TosURI}
-	if p.TokenEndpointAuthMethod == "spiffe_jwt" || p.TokenEndpointAuthMethod == "spiffe_x509" || p.TokenEndpointAuthMethod == "spiffe_wit" {
-		values["spiffe_id"] = p.SPIFFEID
+	displayMetadata := map[string]string{"policy_uri": p.PolicyURI, "tos_uri": p.TosURI}
+	if p.SPIFFEID != "" {
+		displayMetadata["spiffe_id"] = p.SPIFFEID
 	}
-	// Preserve schema195 defaults for all existing registration callers.
-	if p.Scopes == nil {
-		p.Scopes = []string{"openid", "profile", "email"}
-	}
-	metadata, err := json.Marshal(values)
+	metadata, err := json.Marshal(displayMetadata)
 	if err != nil {
 		return nil, "", err
 	}
+	if p.Scopes == nil {
+		p.Scopes = []string{"openid", "profile", "email"}
+	}
 	client := &models.OIDCClient{}
-	err = r.pool.QueryRow(ctx, `
+	err = queryForContext(ctx, r.pool).QueryRow(ctx, `
 		INSERT INTO oidc_clients (
 			client_id, org_id, name,
 			redirect_uris, post_logout_redirect_uris,
@@ -424,7 +420,7 @@ func generateSecret() (plain, hash string, err error) {
 // of any active client belonging to orgID. Used to validate post_logout_redirect_uri.
 func (r *ClientRepository) IsAllowedPostLogoutURI(ctx context.Context, orgID uuid.UUID, uri string) (bool, error) {
 	var count int
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT COUNT(*) FROM oidc_clients
 		WHERE org_id = $1 AND is_active = TRUE AND $2 = ANY(redirect_uris)
 	`, orgID, uri).Scan(&count)
@@ -444,11 +440,11 @@ func (r *ClientRepository) ListByOrgPage(ctx context.Context, orgID uuid.UUID, l
 	const cols = `client_id, org_id, name, redirect_uris, post_logout_redirect_uris, grant_types, response_types, scopes, token_endpoint_auth_method, logo_url, is_active, mfa_required, keycloak_compat, metadata, jwks_uri, request_object_signing_alg, jwks, access_token_ttl, refresh_token_ttl, enabled_login_providers, created_at, updated_at, managed_by, managed_ref`
 
 	var total int64
-	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM oidc_clients WHERE org_id = $1`, orgID).Scan(&total); err != nil {
+	if err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT COUNT(*) FROM oidc_clients WHERE org_id = $1`, orgID).Scan(&total); err != nil {
 		return nil, err
 	}
 
-	rows, err := r.pool.Query(ctx, `SELECT `+cols+` FROM oidc_clients WHERE org_id = $1 ORDER BY name LIMIT $2 OFFSET $3`, orgID, limit+1, offset)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, `SELECT `+cols+` FROM oidc_clients WHERE org_id = $1 ORDER BY name LIMIT $2 OFFSET $3`, orgID, limit+1, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -601,7 +597,7 @@ func (r *ClientRepository) registerFederated(ctx context.Context, p FederationRe
 		}
 	}
 	client := &models.OIDCClient{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		INSERT INTO oidc_clients (
 			client_id, org_id, name,
 			redirect_uris, post_logout_redirect_uris,

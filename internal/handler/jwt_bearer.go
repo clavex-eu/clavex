@@ -21,7 +21,10 @@ import (
 	jwtPkg "github.com/lestrrat-go/jwx/v2/jwt"
 )
 
-const jwtBearerGrantType = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+const (
+	jwtBearerGrantType         = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+	jwtBearerMaxAssertionBytes = 32 * 1024
+)
 
 // jwtBearerGrant implements RFC 7523 section 2.1 (authorisation grant), not
 // section 2.2 (private_key_jwt client authentication). A registered confidential
@@ -59,7 +62,7 @@ func (h *OIDCHandler) jwtBearerGrant(c echo.Context) error {
 	reject := func(code, reason string) error { details["reason"] = reason; return tokenError(c, code, reason) }
 	unavailable := func(reason string) error { details["reason"] = reason; return echo.ErrServiceUnavailable }
 	assertion := c.FormValue("assertion")
-	if assertion == "" || len(assertion) > 32768 {
+	if assertion == "" || len(assertion) > jwtBearerMaxAssertionBytes || oidc.HasWAGTokenType(assertion) {
 		return reject("invalid_request", "assertion missing or too large")
 	}
 	unverified, err := jwtPkg.Parse([]byte(assertion), jwtPkg.WithVerify(false), jwtPkg.WithValidate(false))
@@ -156,11 +159,7 @@ func (h *OIDCHandler) jwtBearerGrant(c echo.Context) error {
 		scope = oidc.FilterScope(scope, trusted.AllowedScopes)
 	}
 	scope = strings.Join(strings.Fields(scope), " ")
-	subject := tok.Subject()
-	if wp != nil {
-		subject = policy.ExternalSubject(org.ID.String(), tok.Issuer(), tok.Subject())
-	}
-	uc := oidc.UserClaims{UserID: subject, OrgID: org.ID.String()}
+	uc := oidc.UserClaims{UserID: policy.ExternalSubject(org.ID.String(), tok.Issuer(), tok.Subject()), OrgID: org.ID.String()}
 	details["output_subject"] = uc.UserID
 	if len(trusted.ClaimMappings) > 0 {
 		uc.ExtraClaims = make(map[string]any)
@@ -230,20 +229,20 @@ func (h *OIDCHandler) jwtBearerGrant(c echo.Context) error {
 
 func resolveTrustedIssuerJWKS(ctx context.Context, t *models.JWTBearerTrustedIssuer) (jwkPkg.Set, error) {
 	switch {
-	case t.JWKS != nil && len(*t.JWKS) > 2: // "{}" is len 2
-		keySet, err := jwkPkg.Parse(*t.JWKS)
+	case t.JWKS != nil && len(*t.JWKS) > 2:
+		set, err := jwkPkg.Parse(*t.JWKS)
 		if err != nil {
 			return nil, fmt.Errorf("invalid trusted issuer JWKS")
 		}
-		return keySet, nil
+		return set, nil
 	case t.JWKSURI != nil && *t.JWKSURI != "":
 		fetchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		keySet, err := jwkPkg.Fetch(fetchCtx, *t.JWKSURI)
+		set, err := jwkPkg.Fetch(fetchCtx, *t.JWKSURI)
 		if err != nil {
 			return nil, fmt.Errorf("cannot fetch trusted issuer jwks_uri")
 		}
-		return keySet, nil
+		return set, nil
 	default:
 		return nil, fmt.Errorf("trusted issuer has no JWKS configured")
 	}

@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/connector"
 	"github.com/clavex-eu/clavex/internal/db"
 	"github.com/clavex-eu/clavex/internal/license"
+	"github.com/clavex-eu/clavex/internal/metrics"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/redisconn"
 	"github.com/clavex-eu/clavex/internal/server"
@@ -26,19 +30,20 @@ import (
 // version is stamped at build time via -ldflags "-X main.version=x.y.z".
 // Falls back to "dev" for local builds.
 var version = "dev"
-
-// commit identifies the application source; schema remains the public history.
 var commit = "unknown"
-
-// supportedSchema identifies the latest migration in the stable public release.
-const supportedSchema = 217
 
 func main() {
 	cfgPath := flag.String("config", "", "path to config file (default: config.yaml)")
-	showVersion := flag.Bool("version", false, "print build identity and exit")
+	showVersion := flag.Bool("version", false, "print selected build identity and exit")
 	flag.Parse()
 	if *showVersion {
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"version": version, "commit": commit, "schema": supportedSchema})
+		schema, err := db.LatestSchemaVersion()
+		if err != nil {
+			log.Fatal().Err(err).Msg("invalid migration build inputs")
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"version": version, "commit": commit, "schema": schema, "go": runtime.Version()}); err != nil {
+			log.Fatal().Err(err).Msg("version output failed")
+		}
 		return
 	}
 	if v := os.Getenv("CLAVEX_CONFIG"); v != "" {
@@ -83,7 +88,10 @@ func main() {
 			log.Fatal().Err(err).Msg("failed to run migrations")
 		}
 	} else {
-		log.Info().Msg("skipping migrations (delegated to initContainer)")
+		if err := db.CheckSchemaAdmission(dbMgr.Pool); err != nil {
+			log.Fatal().Err(err).Msg("runtime schema admission failed")
+		}
+		log.Info().Msg("schema admitted (separate migrator)")
 	}
 
 	// ── Redis ─────────────────────────────────────────────────────────────────
@@ -92,6 +100,7 @@ func main() {
 		log.Fatal().Err(err).Msg("failed to connect to Redis")
 	}
 	defer rdb.Close()
+	metrics.Registry().MustRegister(metrics.NewPoolCollector(dbMgr.Pool, rdb))
 
 	// ── Signing keys ──────────────────────────────────────────────────────────
 	var keys oidc.Signer
@@ -166,7 +175,18 @@ func main() {
 		}
 	}
 
-	// Authenticate and invalidate historical experimental keys even when PQC is off.
+	// Tenant overrides can coexist with any installation signer when a KEK is
+	// explicitly configured. Never ignore existing overrides after a backend switch.
+	if orgSigners == nil && cfg.Auth.KeyEncryptionKey != "" {
+		kek, err := oidc.DecodeKEK(cfg.Auth.KeyEncryptionKey)
+		if err != nil {
+			log.Fatal().Err(err).Msg("invalid tenant signing-key encryption key")
+		}
+		orgSigners = oidc.NewOrgSignerCacheFromKEK(dbMgr.Pool, kek, keys)
+	}
+
+	// Reset historical experimental PQC records even when publication is disabled.
+	// Never generate keys here; legacy reset requires the original custody KEK.
 	if err := oidc.PreparePQCUpgrade(context.Background(), dbMgr.Pool, cfg.Auth.KeyEncryptionKey); err != nil {
 		log.Fatal().Err(err).Msg("experimental PQC upgrade failed closed")
 	}
@@ -191,14 +211,12 @@ func main() {
 			log.Fatal().Err(psErr).Msg("failed to initialise PQC (ML-DSA-65) signing key")
 		}
 		pqcSigner = ps
-		// Per-org PQC keys are the default (mirror of per-org OIDC): each org's
-		// JWKS exposes its own ML-DSA-65 key, auto-provisioned on first use. The
-		// global pqcSigner remains only as a fallback.
+		// Explicit per-org PQC overrides take priority; otherwise inherit the global key.
 		orgPQCSigners = oidc.NewOrgPQCSignerCacheFromKEK(dbMgr.Pool, pqcKEK, pqcSigner)
 		log.Info().
 			Str("kid", pqcSigner.KID()).
 			Str("alg", oidc.PQCJWAAlgorithm).
-			Msg("PQC signing key loaded — per-org ML-DSA-65 keys exposed in JWKS (passive mode)")
+			Msg("PQC signing key loaded — tenant overrides or global inheritance (passive mode)")
 	}
 
 	// ── Connectors ────────────────────────────────────────────────────────────
@@ -232,14 +250,15 @@ func main() {
 	// ── HTTP server ───────────────────────────────────────────────────────────
 	// workerCtx is cancelled on SIGINT/SIGTERM so background goroutines stop
 	// gracefully before the process exits.
-	workerCtx, workerCancel := context.WithCancel(context.Background())
-	defer workerCancel()
+	workers := worker.NewLifecycle(context.Background())
+	workerCtx := workers.Context()
+	defer workers.Cancel()
 
 	// ── GDPR Art.17 erasure worker ────────────────────────────────────────────
 	// Processes gdpr_erasure_requests WHERE status='scheduled' AND scheduled_for
 	// <= NOW(). Runs once on startup (to clear any backlog) then every hour.
 	// Idempotent: concurrent instances are safe due to conditional UPDATE.
-	go worker.RunGDPRErasureWorker(workerCtx, dbMgr.Pool)
+	workers.Run("gdpr-erasure", func(ctx context.Context) { worker.RunGDPRErasureWorker(ctx, dbMgr.Pool) })
 
 	// ── Access Review worker ──────────────────────────────────────────────────
 	// Defined here (baseURL computed before server.New), launched after it so
@@ -276,8 +295,10 @@ func main() {
 	// Enable with: usage_reporting.enabled: true in config.
 	if cfg.UsageReporting.Enabled {
 		reporter := usagereporting.New(dbMgr.Pool, cfg.UsageReporting.Endpoint, version)
-		go worker.RunUsageReportingWorker(workerCtx, reporter)
+		workers.Run("installation-usage-report", func(ctx context.Context) { worker.RunUsageReportingWorker(ctx, reporter) })
 	}
+
+	startReservedWorkers(workers, dbMgr.Pool)
 
 	srv := server.New(cfg, dbMgr.Pool, rdb, keys, orgSigners).WithLicense(licChecker)
 	if pqcSigner != nil {
@@ -294,35 +315,43 @@ func main() {
 	// After each successful catalog upsert, non-compliant WebAuthn credentials
 	// are automatically revoked and CAEP credential-change SETs dispatched.
 	// SSF dispatcher is available after server.New().
-	go worker.RunMDS3WorkerFull(workerCtx, dbMgr.Pool, "", worker.PolicyEnforcerDeps{
-		Pool:        dbMgr.Pool,
-		SSFDispatch: srv.SSFDispatcher(),
+	workers.Run("mds3-refresh", func(ctx context.Context) {
+		worker.RunMDS3WorkerFull(ctx, dbMgr.Pool, "", worker.PolicyEnforcerDeps{
+			Pool:        dbMgr.Pool,
+			SSFDispatch: srv.SSFDispatcher(),
+		})
 	})
 
 	// ── Access Review worker ──────────────────────────────────────────────────
 	// Activates due campaigns, sends reminder emails, auto-revokes expired items,
 	// and dispatches CAEP credential-change SETs for each revoked role.
 	// Runs every 15 minutes; idempotent under concurrent instances.
-	go worker.RunAccessReviewWorker(workerCtx, dbMgr.Pool, worker.AccessReviewDeps{
-		BaseURL:     accessReviewBaseURL,
-		SSFDispatch: srv.SSFDispatcher(),
+	workers.Run("access-review", func(ctx context.Context) {
+		worker.RunAccessReviewWorker(ctx, dbMgr.Pool, worker.AccessReviewDeps{
+			BaseURL:     accessReviewBaseURL,
+			SSFDispatch: srv.SSFDispatcher(),
+		})
 	})
 
 	// ── Compliance Drift worker ───────────────────────────────────────────────
 	// Scans all active orgs every hour and detects changes in NIS2 / zero-trust
 	// security controls (MFA enforcement, TTLs, admin counts, password policy).
 	// Alerts via Slack/Teams and emits SSF SET events on drift detection.
-	go worker.RunComplianceDriftWorker(workerCtx, dbMgr.Pool, worker.ComplianceDriftDeps{
-		Notifier:    srv.PAMNotifier(),
-		SSFDispatch: srv.SSFDispatcher(),
+	workers.Run("compliance-drift", func(ctx context.Context) {
+		worker.RunComplianceDriftWorker(ctx, dbMgr.Pool, worker.ComplianceDriftDeps{
+			Notifier:    srv.PAMNotifier(),
+			SSFDispatch: srv.SSFDispatcher(),
+		})
 	})
 
 	// Computes a real-time conformance score (0-100) per org every 5 minutes.
 	// Tracks: MFA adoption (30 pts), PKCE clients (25 pts), DPoP clients (25 pts),
 	// NIS2 policy checklist (20 pts). Alerts when score drops below threshold.
-	go worker.RunConformanceScoreWorker(workerCtx, dbMgr.Pool, worker.ConformanceScoreDeps{
-		Notifier:    srv.PAMNotifier(),
-		SSFDispatch: srv.SSFDispatcher(),
+	workers.Run("conformance-score", func(ctx context.Context) {
+		worker.RunConformanceScoreWorker(ctx, dbMgr.Pool, worker.ConformanceScoreDeps{
+			Notifier:    srv.PAMNotifier(),
+			SSFDispatch: srv.SSFDispatcher(),
+		})
 	})
 
 	// ── AI Identity Advisor worker ────────────────────────────────────────────
@@ -332,13 +361,15 @@ func main() {
 	// CISO-level risk report by email to all active admin users.
 	// Silently skipped for orgs without an Anthropic key or SMTP configuration.
 	// Also available on-demand via the MCP tool: clavex_identity_advisor.
-	go worker.RunIdentityAdvisorWorker(workerCtx, dbMgr.Pool, worker.IdentityAdvisorDeps{
-		BaseURL: accessReviewBaseURL,
+	workers.Run("identity-advisor", func(ctx context.Context) {
+		worker.RunIdentityAdvisorWorker(ctx, dbMgr.Pool, worker.IdentityAdvisorDeps{
+			BaseURL: accessReviewBaseURL,
+		})
 	})
 
 	go func() {
 		log.Info().Str("addr", cfg.HTTP.Addr).Msg("clavex starting")
-		if err := srv.Start(); err != nil {
+		if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal().Err(err).Msg("server error")
 		}
 	}()
@@ -348,12 +379,15 @@ func main() {
 	<-quit
 
 	// Cancel background workers before HTTP shutdown so they get a clean exit.
-	workerCancel()
+	workers.Cancel()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Error().Err(err).Msg("graceful shutdown failed")
+	}
+	if err := workers.Drain(ctx); err != nil {
+		log.Warn().Err(err).Msg("process worker drain deadline reached")
 	}
 	log.Info().Msg("clavex stopped")
 }

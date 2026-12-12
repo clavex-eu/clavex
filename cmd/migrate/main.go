@@ -4,13 +4,13 @@
 //
 //	migrate [-config config.yaml] <command> [args]
 //
-// Commands:
+// Commands (use plan to inspect provenance; legacy up requires explicit admission):
 //
 //	up              Applica tutte le migrazioni pending
 //	down [N]        Rollback di N step (default 1; -1 = tutto)
 //	to <version>    Migra alla versione specificata (up o down)
 //	version         Stampa la versione corrente dello schema
-//	force <version> Forza la versione nel DB (usare solo per recovery)
+//	force <version> Disabled: use verified recover/retry or snapshot
 package main
 
 import (
@@ -40,6 +40,17 @@ func main() {
 	if len(args) == 0 {
 		usage()
 		os.Exit(1)
+	}
+
+	if args[0] == "plan" {
+		identity, err := db.SelectedMigrationIdentity()
+		if err != nil {
+			log.Fatal().Err(err).Msg("invalid migration inputs")
+		}
+		if err = json.NewEncoder(os.Stdout).Encode(identity); err != nil {
+			log.Fatal().Err(err).Msg("plan output failed")
+		}
+		return
 	}
 
 	// Override config path via env variable for container convenience.
@@ -72,8 +83,35 @@ func main() {
 	cmdArgs := args[1:]
 
 	switch cmd {
+	case "recover", "retry":
+		if len(cmdArgs) != 2 {
+			log.Fatal().Msg("use recover <version> <contract-sha256>")
+		}
+		v, err := strconv.ParseUint(cmdArgs[0], 10, 32)
+		if err != nil {
+			log.Fatal().Err(err).Msg("invalid version")
+		}
+		operation := db.RecoverMigration
+		if cmd == "retry" {
+			operation = db.RetryMigration
+		}
+		if err := operation(mgr.Pool, uint(v), cmdArgs[1]); err != nil {
+			log.Fatal().Err(err).Msg("verified recovery failed")
+		}
+
 	case "up":
-		if err := db.Migrate(mgr.Pool); err != nil {
+		options := flag.NewFlagSet("up", flag.ContinueOnError)
+		lineage := options.String("admit-lineage", "", "explicit provenance of a pre-M1 installation")
+		from := options.Uint("from-version", 0, "exact clean predecessor position")
+		fingerprint := options.String("history-sha256", "", "selected frozen history identity from migrate plan")
+		if err := options.Parse(cmdArgs); err != nil || options.NArg() != 0 {
+			log.Fatal().Msg("invalid legacy admission options")
+		}
+		var admission *db.LegacyAdmission
+		if *lineage != "" || *from != 0 || *fingerprint != "" {
+			admission = &db.LegacyAdmission{Lineage: *lineage, Version: *from, HistorySHA256: *fingerprint}
+		}
+		if err := db.MigrateWithLegacyAdmission(mgr.Pool, admission); err != nil {
 			log.Fatal().Err(err).Msg("migrate up failed")
 		}
 
@@ -166,11 +204,15 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: migrate [-config <path>] <command> [args]
 
-Commands:
-  up              Apply all pending migrations
+Commands (use plan to inspect provenance; legacy up requires explicit admission):
+  plan            Print selected lineage, frozen history identity and future contracts (no DB)
+  up [--admit-lineage public|private --from-version N --history-sha256 HASH]
+                  Apply migrations; legacy admission never clears dirty or converts distributions
   openid-federation-import --check|--activate  Validate or activate mounted federation settings
   down [N]        Roll back N steps (default 1; use -1 for all)
   to <version>    Migrate to the specified version
   version         Print current schema version
-  force <version> Force-set version without running SQL (recovery only)`)
+  recover <v> <hash> Acknowledge a committed future transaction with a verified receipt
+  retry <v> <hash>   Reset an uncommitted future transaction after verified preconditions
+  force <version>   Refused: unverified bookkeeping changes are unsupported`)
 }

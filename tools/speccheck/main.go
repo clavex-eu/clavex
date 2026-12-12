@@ -1,10 +1,10 @@
 // speccheck validates that every route registered in server.go has a
-// corresponding path entry in internal/handler/spec/openapi.json.
+// corresponding path entry in private/openapi/openapi.json.
 //
 // Usage:
 //
 //	go run ./tools/speccheck
-//	go run ./tools/speccheck -spec internal/handler/spec/openapi.json -server internal/server/server.go
+//	go run ./tools/speccheck -spec private/openapi/openapi.json -server internal/server/server.go
 //	go run ./tools/speccheck -update    # scaffold missing stubs into the spec
 //	go run ./tools/speccheck -enrich    # fill placeholder (TODO) summaries/tags in-place
 //
@@ -21,50 +21,63 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/distribution"
+	"go/ast"
+	"go/build"
+	"go/format"
+	"go/parser"
+	"go/token"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 // paramRE normalises Echo :param placeholders to OpenAPI {param} style.
 var paramRE = regexp.MustCompile(`:([a-zA-Z_][a-zA-Z0-9_]*)`)
 
-// wildcardRE identifies Echo catch-all suffixes (/*).
+// wildcardRE preserves Echo catch-all suffixes as explicit template parameters.
 var wildcardRE = regexp.MustCompile(`/\*$`)
 
 func main() {
-	specPath := flag.String("spec", "internal/handler/spec/openapi.json", "path to OpenAPI spec JSON")
+	defaultSpec := "private/openapi/openapi.json"
+	if distribution.Public {
+		defaultSpec = "docs/openapi.json"
+	}
+	specPath := flag.String("spec", defaultSpec, "path to OpenAPI spec JSON")
 	serverPath := flag.String("server", "internal/server/server.go", "path to server.go")
 	update := flag.Bool("update", false, "scaffold stubs for missing routes into the spec (idempotent)")
 	enrich := flag.Bool("enrich", false, "replace placeholder (TODO) summaries/tags with derived values in-place")
-	flag.Bool("canonical", true, "retained for compatibility; all checks resolve complete Echo group prefixes")
-	inventoryJSON := flag.String("inventory-json", "", "write the selected route inventory as JSON (no spec mutation)")
+	inventory := flag.String("inventory", "", "write a read-only JSON inventory of mounted routes to this file (no specification changes)")
 	flag.Parse()
 
-	// Parse mounted routes with their Echo group prefixes.
-	routes, err := parseCanonicalRoutes(*serverPath)
+	// ── Parse routes from server.go ──────────────────────────────────────────
+	routes, err := parseRoutes(*serverPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "speccheck: read %s: %v\n", *serverPath, err)
 		os.Exit(2)
 	}
-	if *inventoryJSON != "" {
-		items := make([]map[string]string, 0, len(routes))
+	if *inventory != "" {
+		rows := make([]map[string]interface{}, 0, len(routes))
 		for _, r := range routes {
-			items = append(items, map[string]string{"method": r.method, "path": r.path, "handler": r.handler})
+			rows = append(rows, map[string]interface{}{"method": r.method, "path": r.path, "handler": r.handler, "source_file": r.sourceFile, "source_line": r.sourceLine, "middleware": r.middleware})
 		}
-		raw, err := json.MarshalIndent(items, "", "  ")
+		raw, err := json.MarshalIndent(rows, "", "  ")
+		if err == nil {
+			err = os.WriteFile(*inventory, append(raw, '\n'), 0600)
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}
-		if err := os.WriteFile(*inventoryJSON, append(raw, '\n'), 0644); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
+		fmt.Printf("speccheck: inventoried %d mounted route keys; specification unchanged\n", len(routes))
+		return
 	}
 	byKey := map[string]route{}
 	for _, r := range routes {
@@ -100,10 +113,7 @@ func main() {
 	for path, v := range specPaths {
 		if methods, ok := v.(map[string]interface{}); ok {
 			for method := range methods {
-				method = strings.ToUpper(method)
-				if isHTTPMethod(method) {
-					inSpec[routeKey{method, coveragePath(path)}] = true
-				}
+				inSpec[routeKey{strings.ToUpper(method), coveragePath(path)}] = true
 			}
 		}
 	}
@@ -132,7 +142,7 @@ func main() {
 		for _, m := range missing {
 			fmt.Fprintf(os.Stderr, "  %-7s %s\n", m.method, m.path)
 		}
-		fmt.Fprintln(os.Stderr, "\nAdd these paths to internal/handler/spec/openapi.json or run 'make openapi-update' to scaffold stubs.")
+		fmt.Fprintln(os.Stderr, "\nAdd these paths to private/openapi/openapi.json or run 'make openapi-update' to scaffold stubs.")
 		os.Exit(1)
 	}
 
@@ -313,9 +323,195 @@ func isPlaceholderTags(v interface{}) bool {
 }
 
 type route struct {
-	method  string
-	path    string
-	handler string // Echo handler reference, e.g. "smtpH.Get" (may be empty)
+	method     string
+	path       string
+	handler    string // Echo handler reference, e.g. "smtpH.Get" (may be empty)
+	sourceLine int
+	sourceFile string
+	middleware []string
+}
+
+// parseRoutes resolves Echo group prefixes from the Go syntax tree. Nested
+// scopes get independent bindings; route receivers are never guessed by spelling.
+func parseRoutes(serverPath string) ([]route, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, serverPath, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	// Resolve the explicit compile-time registration seam; verify the result
+	// independently against the actual mounted router in the contract tests.
+	hooks := map[string]*ast.FuncDecl{}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(serverPath), "*_registration_*.go"))
+	if err != nil {
+		return nil, err
+	}
+	ctx := build.Default
+	if distribution.Public {
+		ctx.BuildTags = append(ctx.BuildTags, "clavex_public_pilot")
+	}
+	for _, name := range files {
+		matches, err := ctx.MatchFile(filepath.Dir(name), filepath.Base(name))
+		if err != nil {
+			return nil, err
+		}
+		if !matches {
+			continue
+		}
+		extra, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range extra.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+				hooks[fn.Name.Name] = fn
+			}
+		}
+	}
+	activeHooks := map[string]bool{}
+	seen := map[string]bool{}
+	routes := []route{}
+	literal := func(expr ast.Expr) (string, bool) {
+		value, ok := expr.(*ast.BasicLit)
+		if !ok || value.Kind != token.STRING {
+			return "", false
+		}
+		text, err := strconv.Unquote(value.Value)
+		return text, err == nil
+	}
+	exprText := func(expr ast.Expr) string { var b bytes.Buffer; _ = format.Node(&b, fset, expr); return b.String() }
+	var visit func(ast.Node, map[string]string, map[string][]string)
+	visit = func(root ast.Node, groups map[string]string, groupMiddleware map[string][]string) {
+		prefix := func(expr ast.Expr) (string, bool) {
+			if name, ok := expr.(*ast.Ident); ok {
+				p, found := groups[name.Name]
+				return p, found
+			}
+			if sel, ok := expr.(*ast.SelectorExpr); ok && sel.Sel.Name == "echo" {
+				if owner, ok := sel.X.(*ast.Ident); ok && owner.Name == "s" {
+					return "", true
+				}
+			}
+			return "", false
+		}
+		ast.Inspect(root, func(node ast.Node) bool {
+			if block, ok := node.(*ast.BlockStmt); ok && node != root {
+				child := map[string]string{}
+				for k, v := range groups {
+					child[k] = v
+				}
+				childMiddleware := map[string][]string{}
+				for k, v := range groupMiddleware {
+					childMiddleware[k] = append([]string(nil), v...)
+				}
+				visit(block, child, childMiddleware)
+				return false
+			}
+			if assign, ok := node.(*ast.AssignStmt); ok && len(assign.Lhs) == 1 && len(assign.Rhs) == 1 {
+				name, named := assign.Lhs[0].(*ast.Ident)
+				if named {
+					if call, ok := assign.Rhs[0].(*ast.CallExpr); ok {
+						if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Group" && len(call.Args) > 0 {
+							if parent, ok := prefix(sel.X); ok {
+								if path, ok := literal(call.Args[0]); ok {
+									groups[name.Name] = parent + path
+									inherited := []string{}
+									if recv, ok := sel.X.(*ast.Ident); ok {
+										inherited = append(inherited, groupMiddleware[recv.Name]...)
+									}
+									for _, arg := range call.Args[1:] {
+										inherited = append(inherited, exprText(arg))
+									}
+									groupMiddleware[name.Name] = inherited
+								}
+							}
+						}
+					} else if parent, ok := prefix(assign.Rhs[0]); ok {
+						groups[name.Name] = parent
+						if alias, ok := assign.Rhs[0].(*ast.Ident); ok {
+							groupMiddleware[name.Name] = append([]string(nil), groupMiddleware[alias.Name]...)
+						}
+					}
+				}
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			if name, ok := call.Fun.(*ast.Ident); ok {
+				if fn := hooks[name.Name]; fn != nil && !activeHooks[name.Name] {
+					child := map[string]string{}
+					childMiddleware := map[string][]string{}
+					i := 0
+					for _, field := range fn.Type.Params.List {
+						for _, param := range field.Names {
+							if i < len(call.Args) {
+								if base, ok := prefix(call.Args[i]); ok {
+									child[param.Name] = base
+									if arg, ok := call.Args[i].(*ast.Ident); ok {
+										childMiddleware[param.Name] = append([]string{}, groupMiddleware[arg.Name]...)
+									}
+								}
+							}
+							i++
+						}
+					}
+					activeHooks[name.Name] = true
+					visit(fn.Body, child, childMiddleware)
+					delete(activeHooks, name.Name)
+					return false
+				}
+			}
+			method, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch method.Sel.Name {
+			case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE":
+			default:
+				return true
+			}
+			base, ok := prefix(method.X)
+			if !ok {
+				return true
+			}
+			path, ok := literal(call.Args[0])
+			if !ok {
+				return true
+			}
+			full := normalise(base + path)
+			key := method.Sel.Name + " " + full
+			handler := ""
+			if len(call.Args) > 1 {
+				if h, ok := call.Args[1].(*ast.SelectorExpr); ok {
+					if recv, ok := h.X.(*ast.Ident); ok {
+						handler = recv.Name + "." + h.Sel.Name
+					}
+				}
+			}
+			if !seen[key] {
+				seen[key] = true
+				middleware := []string{}
+				if recv, ok := method.X.(*ast.Ident); ok {
+					middleware = append(middleware, groupMiddleware[recv.Name]...)
+				}
+				for _, arg := range call.Args[2:] {
+					middleware = append(middleware, exprText(arg))
+				}
+				if handler == "" && len(call.Args) > 1 {
+					handler = exprText(call.Args[1])
+				}
+				routes = append(routes, route{method: method.Sel.Name, path: full, handler: handler, sourceLine: fset.Position(call.Pos()).Line, sourceFile: fset.Position(call.Pos()).Filename, middleware: middleware})
+			}
+			return true
+		})
+	}
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+			visit(fn.Body, map[string]string{"e": ""}, map[string][]string{})
+		}
+	}
+	return routes, nil
 }
 
 // normalise converts Echo path syntax to OpenAPI path syntax.
@@ -522,3 +718,7 @@ func splitCamel(s string) []string {
 	}
 	return words
 }
+
+// Coverage compares URL templates, whose parameter labels do not change the URL.
+// It never removes an Echo group prefix or equates a literal with a wildcard.
+func coveragePath(path string) string { return pathParamRE.ReplaceAllString(path, "{}") }

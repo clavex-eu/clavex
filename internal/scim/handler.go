@@ -3,6 +3,7 @@
 package scim
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -16,7 +17,6 @@ import (
 	"github.com/clavex-eu/clavex/internal/lifecycle"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
-	"github.com/clavex-eu/clavex/internal/scimpush"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -35,10 +35,6 @@ type Handler struct {
 	groups *repository.GroupRepository
 	orgs   *repository.OrgRepository
 	tokens *SCIMTokenRepository
-	// outboundPusher fans out SCIM 2.0 PUT/PATCH/DELETE to all active external
-	// directories when a user is mutated via the inbound SCIM endpoint.
-	// Nil when not configured (no push targets or pusher not wired).
-	outboundPusher *scimpush.Pusher
 	// jml triggers Joiner/Mover/Leaver rules after user lifecycle events.
 	// Nil when not configured.
 	jml *lifecycle.Engine
@@ -54,20 +50,11 @@ type Handler struct {
 // New creates a SCIM handler.
 func New(pool *pgxpool.Pool) *Handler {
 	return &Handler{
-		users:  repository.NewUserRepository(pool),
-		groups: repository.NewGroupRepository(pool),
+		users:  repository.NewUserRepository(pool).WithSCIMDelivery(true),
+		groups: repository.NewGroupRepository(pool).WithSCIMDelivery(),
 		orgs:   repository.NewOrgRepository(pool),
 		tokens: NewSCIMTokenRepository(pool),
 	}
-}
-
-// WithOutboundPusher attaches an outbound SCIM pusher so that changes arriving
-// via the inbound SCIM endpoint are automatically propagated to all other
-// configured external directories — turning Clavex into a bidirectional
-// identity sync hub (Okta Workflows pattern).
-func (h *Handler) WithOutboundPusher(p *scimpush.Pusher) *Handler {
-	h.outboundPusher = p
-	return h
 }
 
 // WithLifecycleEngine attaches the JML workflow engine so that lifecycle rules
@@ -169,9 +156,9 @@ func (h *Handler) groupInOrg(c echo.Context, id uuid.UUID) (*models.Group, bool)
 
 // memberInOrg reports whether the user belongs to the SCIM token's org, used to
 // silently skip cross-org users when updating group membership.
-func (h *Handler) memberInOrg(c echo.Context, id uuid.UUID) bool {
-	u, err := h.users.GetByID(c.Request().Context(), id)
-	return err == nil && u != nil && u.OrgID == scimOrgID(c)
+func (h *Handler) memberInOrg(ctx context.Context, c echo.Context, id uuid.UUID) bool {
+	ok, err := h.groups.UserInOrg(ctx, id, scimOrgID(c))
+	return err == nil && ok
 }
 
 // ─── ServiceProviderConfig ────────────────────────────────────────────────────
@@ -363,21 +350,12 @@ func (h *Handler) CreateUser(c echo.Context) error {
 	if body.Name.FamilyName != "" {
 		ln = &body.Name.FamilyName
 	}
-	u, err := h.users.Create(c.Request().Context(), org.ID, email, fn, ln)
+	u, err := h.users.CreateWithActive(c.Request().Context(), org.ID, email, fn, ln, body.Active)
 	if err != nil {
 		if strings.Contains(err.Error(), "unique") {
 			return scimError(c, http.StatusConflict, "User already exists")
 		}
 		return scimError(c, http.StatusInternalServerError, err.Error())
-	}
-	if !body.Active {
-		falseVal := false
-		_, _ = h.users.Update(c.Request().Context(), u.ID, nil, nil, &falseVal, nil)
-		u.IsActive = false
-	}
-	// Bidirectional sync: propagate new user to all other external directories.
-	if h.outboundPusher != nil {
-		go h.outboundPusher.Push(c.Request().Context(), org.ID, scimpush.EventUserCreated, u)
 	}
 	// JML: Joiner trigger
 	if h.jml != nil {
@@ -411,10 +389,6 @@ func (h *Handler) ReplaceUser(c echo.Context) error {
 	u, err := h.users.Update(c.Request().Context(), id, fn, ln, &active, nil)
 	if err != nil {
 		return scimError(c, http.StatusNotFound, "User not found")
-	}
-	// Bidirectional sync: propagate full-replace to all other external directories.
-	if h.outboundPusher != nil {
-		go h.outboundPusher.Push(c.Request().Context(), u.OrgID, scimpush.EventUserUpdated, u)
 	}
 	// JML: Leaver when deactivated, Mover otherwise.
 	if h.jml != nil {
@@ -455,36 +429,29 @@ func (h *Handler) PatchUser(c echo.Context) error {
 	if err := c.Bind(&patch); err != nil {
 		return scimError(c, http.StatusBadRequest, "invalid patch body")
 	}
+	var active *bool
+	var first, last *string
 	for _, op := range patch.Operations {
-		switch strings.ToLower(op.Op) {
-		case "replace", "add":
-			switch strings.ToLower(op.Path) {
-			case "active":
-				active := parseBoolValue(op.Value)
-				_, _ = h.users.Update(c.Request().Context(), id, nil, nil, &active, nil)
-				u.IsActive = active
-			case "name.givenname":
-				s := fmt.Sprintf("%v", op.Value)
-				u.FirstName = &s
-				_, _ = h.users.Update(c.Request().Context(), id, u.FirstName, u.LastName, nil, nil)
-			case "name.familyname":
-				s := fmt.Sprintf("%v", op.Value)
-				u.LastName = &s
-				_, _ = h.users.Update(c.Request().Context(), id, u.FirstName, u.LastName, nil, nil)
-			case "username":
-				// email change not supported in-place
-			}
-		case "remove":
-			// minimal support
+		if kind := strings.ToLower(op.Op); kind != "replace" && kind != "add" {
+			continue
+		}
+		switch strings.ToLower(op.Path) {
+		case "active":
+			v := parseBoolValue(op.Value)
+			active = &v
+		case "name.givenname":
+			v := fmt.Sprintf("%v", op.Value)
+			first = &v
+		case "name.familyname":
+			v := fmt.Sprintf("%v", op.Value)
+			last = &v
 		}
 	}
-	u2, _ := h.users.GetByID(c.Request().Context(), id)
-	if u2 != nil {
-		u = u2
-	}
-	// Bidirectional sync: propagate patch result to all other external directories.
-	if h.outboundPusher != nil {
-		go h.outboundPusher.Push(c.Request().Context(), u.OrgID, scimpush.EventUserUpdated, u)
+	if active != nil || first != nil || last != nil {
+		u, err = h.users.Update(c.Request().Context(), id, first, last, active, nil)
+		if err != nil {
+			return scimError(c, http.StatusInternalServerError, "user update failed")
+		}
 	}
 	// JML: Leaver when deactivated, Mover otherwise.
 	if h.jml != nil {
@@ -524,10 +491,6 @@ func (h *Handler) DeleteUser(c echo.Context) error {
 	var fetchErr error // user already fetched and org-checked above
 	if err := h.users.Delete(c.Request().Context(), id); err != nil {
 		return scimError(c, http.StatusNotFound, "User not found")
-	}
-	// Bidirectional sync: deactivate user in all other external directories.
-	if h.outboundPusher != nil && fetchErr == nil && u != nil {
-		go h.outboundPusher.Push(c.Request().Context(), u.OrgID, scimpush.EventUserDeactivated, u)
 	}
 	// JML: Leaver trigger on deletion.
 	if h.jml != nil && fetchErr == nil && u != nil {
@@ -603,32 +566,25 @@ func (h *Handler) CreateGroup(c echo.Context) error {
 	if body.DisplayName == "" {
 		return scimError(c, http.StatusBadRequest, "displayName required")
 	}
-	g, err := h.groups.Create(c.Request().Context(), org.ID, body.DisplayName, "")
+	var initial []uuid.UUID
+	for _, m := range body.Members {
+		if uid, err := uuid.Parse(m.Value); err == nil {
+			initial = append(initial, uid)
+		}
+	}
+	g, err := h.groups.CreateWithMembers(c.Request().Context(), org.ID, body.DisplayName, "", initial)
 	if err != nil {
 		if strings.Contains(err.Error(), "unique") {
 			return scimError(c, http.StatusConflict, "Group already exists")
 		}
-		return scimError(c, http.StatusInternalServerError, err.Error())
-	}
-	// Add initial members
-	for _, m := range body.Members {
-		uid, err := uuid.Parse(m.Value)
-		if err == nil {
-			_ = h.groups.AddMember(c.Request().Context(), g.ID, uid)
-		}
+		return scimError(c, http.StatusInternalServerError, "group creation failed")
 	}
 	members, _ := h.groups.ListMembers(c.Request().Context(), g.ID)
-	// Bidirectional sync: propagate new group to all other external directories.
-	if h.outboundPusher != nil {
-		memberIDs := usersToIDs(members)
-		go h.outboundPusher.PushGroup(c.Request().Context(), org.ID, scimpush.EventGroupCreated, g, memberIDs)
-	}
 	return c.JSON(http.StatusCreated, groupToSCIM(g, members, base))
 }
 
 func (h *Handler) ReplaceGroup(c echo.Context) error {
 	base := scimBase(c)
-	org := c.Get("scim_org").(*models.Organization)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return scimError(c, http.StatusBadRequest, "invalid group id")
@@ -641,22 +597,33 @@ func (h *Handler) ReplaceGroup(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return scimError(c, http.StatusBadRequest, "invalid request body")
 	}
-	// Replace members: remove all then add new
-	existing, _ := h.groups.ListMembers(c.Request().Context(), id)
-	for _, u := range existing {
-		_ = h.groups.RemoveMember(c.Request().Context(), id, u.ID)
-	}
-	for _, m := range body.Members {
-		uid, err := uuid.Parse(m.Value)
-		if err == nil && h.memberInOrg(c, uid) {
-			_ = h.groups.AddMember(c.Request().Context(), id, uid)
+	var members []*models.User
+	if err := h.groups.WithinSCIMMutation(c.Request().Context(), func(ctx context.Context) error {
+		if err := h.groups.LockForSCIMMutation(ctx, id, g.OrgID); err != nil {
+			return err
 		}
-	}
-	members, _ := h.groups.ListMembers(c.Request().Context(), id)
-	// Bidirectional sync: propagate full-replace to all other external directories.
-	if h.outboundPusher != nil {
-		memberIDs := usersToIDs(members)
-		go h.outboundPusher.PushGroup(c.Request().Context(), org.ID, scimpush.EventGroupUpdated, g, memberIDs)
+		// Replace members: remove all then add new
+		existing, err := h.groups.ListMembers(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, u := range existing {
+			if err := h.groups.RemoveMember(ctx, id, u.ID); err != nil {
+				return err
+			}
+		}
+		for _, m := range body.Members {
+			uid, err := uuid.Parse(m.Value)
+			if err == nil && h.memberInOrg(ctx, c, uid) {
+				if err := h.groups.AddMember(ctx, id, uid); err != nil {
+					return err
+				}
+			}
+		}
+		members, err = h.groups.ListMembers(ctx, id)
+		return err
+	}); err != nil {
+		return scimError(c, http.StatusInternalServerError, "group membership update failed")
 	}
 	return c.JSON(http.StatusOK, groupToSCIM(g, members, base))
 }
@@ -675,65 +642,59 @@ func (h *Handler) PatchGroup(c echo.Context) error {
 	if err := c.Bind(&patch); err != nil {
 		return scimError(c, http.StatusBadRequest, "invalid patch body")
 	}
-	for _, op := range patch.Operations {
-		switch strings.ToLower(op.Op) {
-		case "add":
-			if strings.ToLower(op.Path) == "members" {
-				for _, m := range extractMembers(op.Value) {
-					uid, err := uuid.Parse(m)
-					if err == nil && h.memberInOrg(c, uid) {
-						_ = h.groups.AddMember(c.Request().Context(), id, uid)
+	var members []*models.User
+	if err := h.groups.WithinSCIMMutation(c.Request().Context(), func(ctx context.Context) error {
+		if err := h.groups.LockForSCIMMutation(ctx, id, g.OrgID); err != nil {
+			return err
+		}
+		for _, op := range patch.Operations {
+			switch strings.ToLower(op.Op) {
+			case "add":
+				if strings.ToLower(op.Path) == "members" {
+					for _, m := range extractMembers(op.Value) {
+						uid, err := uuid.Parse(m)
+						if err == nil && h.memberInOrg(ctx, c, uid) {
+							if err := h.groups.AddMember(ctx, id, uid); err != nil {
+								return err
+							}
+						}
 					}
 				}
-			}
-		case "remove":
-			if strings.ToLower(op.Path) == "members" {
-				for _, m := range extractMembers(op.Value) {
-					uid, err := uuid.Parse(m)
-					if err == nil {
-						_ = h.groups.RemoveMember(c.Request().Context(), id, uid)
+			case "remove":
+				if strings.ToLower(op.Path) == "members" {
+					for _, m := range extractMembers(op.Value) {
+						uid, err := uuid.Parse(m)
+						if err == nil {
+							if err := h.groups.RemoveMember(ctx, id, uid); err != nil {
+								return err
+							}
+						}
 					}
 				}
 			}
 		}
-	}
-	members, _ := h.groups.ListMembers(c.Request().Context(), id)
-	// Bidirectional sync: propagate patch result to all other external directories.
-	if h.outboundPusher != nil {
-		memberIDs := usersToIDs(members)
-		go h.outboundPusher.PushGroup(c.Request().Context(), g.OrgID, scimpush.EventGroupUpdated, g, memberIDs)
+		var err error
+		members, err = h.groups.ListMembers(ctx, id)
+		return err
+	}); err != nil {
+		return scimError(c, http.StatusInternalServerError, "group membership update failed")
 	}
 	return c.JSON(http.StatusOK, groupToSCIM(g, members, base))
 }
 
 func (h *Handler) DeleteGroup(c echo.Context) error {
-	org := c.Get("scim_org").(*models.Organization)
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return scimError(c, http.StatusBadRequest, "invalid group id")
 	}
-	g, ok := h.groupInOrg(c, id)
+	_, ok := h.groupInOrg(c, id)
 	if !ok {
 		return nil
 	}
-	var fetchErr error // group already fetched and org-checked above
 	if err := h.groups.Delete(c.Request().Context(), id); err != nil {
 		return scimError(c, http.StatusNotFound, "Group not found")
 	}
-	// Bidirectional sync: propagate deletion to all other external directories.
-	if h.outboundPusher != nil && fetchErr == nil && g != nil {
-		go h.outboundPusher.PushGroup(c.Request().Context(), org.ID, scimpush.EventGroupDeleted, g, nil)
-	}
 	return c.NoContent(http.StatusNoContent)
-}
-
-// usersToIDs extracts the UUID slice from a user list for PushGroup.
-func usersToIDs(users []*models.User) []uuid.UUID {
-	ids := make([]uuid.UUID, 0, len(users))
-	for _, u := range users {
-		ids = append(ids, u.ID)
-	}
-	return ids
 }
 
 // ─── Token management (admin API) ────────────────────────────────────────────

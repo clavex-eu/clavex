@@ -22,13 +22,14 @@ func NewJWTBearerTrustedIssuerRepository(pool *pgxpool.Pool) *JWTBearerTrustedIs
 }
 
 const jwtBearerTrustedIssuerCols = `id, org_id, issuer, jwks, jwks_uri, claim_mappings,
-	allowed_scopes, is_active, created_at, created_by, workload_policy`
+	allowed_scopes, is_active, created_at, created_by, workload_policy, wag_policy, wag_enabled, wag_revision`
 
 func scanJWTBearerTrustedIssuer(row pgx.Row) (*models.JWTBearerTrustedIssuer, error) {
 	t := &models.JWTBearerTrustedIssuer{}
 	err := row.Scan(
 		&t.ID, &t.OrgID, &t.Issuer, &t.JWKS, &t.JWKSURI, &t.ClaimMappings,
 		&t.AllowedScopes, &t.IsActive, &t.CreatedAt, &t.CreatedBy, &t.WorkloadPolicy,
+		&t.WAGPolicy, &t.WAGEnabled, &t.WAGRevision,
 	)
 	if err != nil {
 		return nil, err
@@ -80,7 +81,7 @@ func (r *JWTBearerTrustedIssuerRepository) GetActiveByIssuer(
 	return scanJWTBearerTrustedIssuer(r.pool.QueryRow(ctx, `
 		SELECT `+jwtBearerTrustedIssuerCols+`
 		FROM jwt_bearer_trusted_issuers
-		WHERE org_id = $1 AND issuer = $2 AND is_active = TRUE
+		WHERE org_id = $1 AND issuer = $2 AND is_active = TRUE AND wag_policy IS NULL
 	`, orgID, issuer))
 }
 

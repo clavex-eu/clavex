@@ -13,6 +13,7 @@ import (
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oid4w"
+	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -218,7 +219,7 @@ func (h *OID4VCIHandler) recordWalletCredentialState(ctx context.Context, org uu
 		return err
 	}
 	// Signature was just created locally; extraction here retains signed fields.
-	result, err := h.verifyLocalIssuedSDJWT(raw)
+	result, err := h.verifyLocalIssuedSDJWTForOrg(ctx, org, raw)
 	if err != nil {
 		return err
 	}
@@ -251,7 +252,7 @@ func (h *OID4VCIHandler) checkDeferredCredentialStatus(ctx context.Context, org 
 		result := &oid4w.VerificationResult{Claims: map[string]interface{}{}, Identity: &oid4w.VerifiedCredentialIdentity{Format: "mso_mdoc", Issuer: oid4w.MDOCIssuerIdentity(verified.IssuerCert), CredentialType: verified.DocType, ExpiresAt: verified.ValidUntil, IssuerTrusted: true, Status: verified.Status, CertificateChains: verified.VerifiedChains, IssuerCOSEHash: verified.IssuerAuthHash}}
 		return checkWalletStatus(ctx, h.repo, org.ID, h.cfg.BaseURL()+"/"+org.Slug, org.Settings, result, true)
 	}
-	result, err := h.verifyLocalIssuedSDJWT(raw)
+	result, err := h.verifyLocalIssuedSDJWTForOrg(ctx, org.ID, raw)
 	if err != nil {
 		return errWalletStatusRejected
 	}
@@ -265,7 +266,30 @@ func (h *OID4VCIHandler) checkDeferredCredentialStatus(ctx context.Context, org 
 // credentials and credentials made with the configured dedicated signing key.
 // No key embedded in the credential is ever used as a trust anchor.
 func (h *OID4VCIHandler) verifyLocalIssuedSDJWT(raw string) (*oid4w.VerificationResult, error) {
-	result, err := oid4w.VerifyLocalIssuedCredential(raw, h.keys.CryptoSigner().Public())
+	return h.verifyLocalIssuedSDJWTWithSigner(h.keys, raw)
+}
+func (h *OID4VCIHandler) verifyLocalIssuedSDJWTForOrg(ctx context.Context, orgID uuid.UUID, raw string) (*oid4w.VerificationResult, error) {
+	signer, err := h.signerForOrg(ctx, orgID, h.keys)
+	if err != nil {
+		return nil, err
+	}
+	return h.verifyLocalIssuedSDJWTWithSigner(signer, raw)
+}
+func (h *OID4VCIHandler) verifyLocalIssuedSDJWTWithSigner(signer oidc.Signer, raw string) (*oid4w.VerificationResult, error) {
+	keys, err := oidc.VerificationPublicKeys(signer)
+	if err != nil {
+		return nil, err
+	}
+	var result *oid4w.VerificationResult
+	for _, key := range keys {
+		result, err = oid4w.VerifyLocalIssuedCredential(raw, key)
+		if err == nil {
+			break
+		}
+	}
+	if len(keys) == 0 {
+		err = fmt.Errorf("no local verification keys")
+	}
 	if err == nil || h.credentialSigner == nil {
 		return result, err
 	}

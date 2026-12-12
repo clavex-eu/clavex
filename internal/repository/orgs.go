@@ -21,7 +21,7 @@ func NewOrgRepository(pool *pgxpool.Pool) *OrgRepository {
 
 func (r *OrgRepository) Create(ctx context.Context, name, slug string, logoURL *string) (*models.Organization, error) {
 	org := &models.Organization{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		INSERT INTO organizations (name, slug, logo_url)
 		VALUES ($1, $2, $3)
 		RETURNING id, name, slug, logo_url, settings, is_active, mfa_required,
@@ -35,7 +35,7 @@ func (r *OrgRepository) Create(ctx context.Context, name, slug string, logoURL *
 }
 
 func (r *OrgRepository) List(ctx context.Context) ([]*models.Organization, error) {
-	rows, err := r.pool.Query(ctx, `
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, `
 		SELECT id, name, slug, logo_url, settings, is_active, mfa_required,
 		       claims_enrichment_url, claims_enrichment_secret, custom_login_html, access_token_ttl, refresh_token_ttl, conformance_mode, created_at, updated_at
 		FROM organizations ORDER BY name
@@ -58,7 +58,7 @@ func (r *OrgRepository) List(ctx context.Context) ([]*models.Organization, error
 
 func (r *OrgRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Organization, error) {
 	o := &models.Organization{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT id, name, slug, logo_url, settings, is_active, mfa_required,
 		       claims_enrichment_url, claims_enrichment_secret, custom_login_html, access_token_ttl, refresh_token_ttl, conformance_mode, created_at, updated_at
 		FROM organizations WHERE id = $1
@@ -69,7 +69,7 @@ func (r *OrgRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Orga
 
 func (r *OrgRepository) GetBySlug(ctx context.Context, slug string) (*models.Organization, error) {
 	o := &models.Organization{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT id, name, slug, logo_url, settings, is_active, mfa_required,
 		       claims_enrichment_url, claims_enrichment_secret, custom_login_html, access_token_ttl, refresh_token_ttl, conformance_mode, created_at, updated_at
 		FROM organizations WHERE slug = $1
@@ -141,7 +141,7 @@ func (r *OrgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 // GetIDBySlug returns only the UUID of an org by its slug.
 func (r *OrgRepository) GetIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := r.pool.QueryRow(ctx, `SELECT id FROM organizations WHERE slug = $1`, slug).Scan(&id)
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT id FROM organizations WHERE slug = $1`, slug).Scan(&id)
 	return id, err
 }
 
@@ -173,14 +173,14 @@ func (r *OrgRepository) SetCustomLoginHTML(ctx context.Context, orgID uuid.UUID,
 // GetCustomLoginHTML returns the custom login HTML for an org, or nil if not set.
 func (r *OrgRepository) GetCustomLoginHTML(ctx context.Context, orgID uuid.UUID) (*string, error) {
 	var html *string
-	err := r.pool.QueryRow(ctx, `SELECT custom_login_html FROM organizations WHERE id = $1`, orgID).Scan(&html)
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT custom_login_html FROM organizations WHERE id = $1`, orgID).Scan(&html)
 	return html, err
 }
 
 // GetAIKey returns the raw Anthropic API key for an org, or nil if not configured.
 func (r *OrgRepository) GetAIKey(ctx context.Context, orgID uuid.UUID) (*string, error) {
 	var key *string
-	err := r.pool.QueryRow(ctx, `SELECT ai_anthropic_key FROM organizations WHERE id = $1`, orgID).Scan(&key)
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT ai_anthropic_key FROM organizations WHERE id = $1`, orgID).Scan(&key)
 	return key, err
 }
 
@@ -218,7 +218,7 @@ func (r *OrgRepository) SetAutoEnrollConfig(ctx context.Context, orgID uuid.UUID
 // Returns nil, nil if no match.
 func (r *OrgRepository) FindAutoEnrollOrg(ctx context.Context, emailDomain string) (*models.Organization, error) {
 	o := &models.Organization{}
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT id, name, slug, logo_url, settings, is_active, mfa_required,
 		       claims_enrichment_url, auto_enroll_domains, auto_enroll_role_id,
 		       created_at, updated_at
@@ -242,7 +242,7 @@ func (r *OrgRepository) FindAutoEnrollOrg(ctx context.Context, emailDomain strin
 
 // GetAutoEnrollConfig returns only the enrollment config fields for an org.
 func (r *OrgRepository) GetAutoEnrollConfig(ctx context.Context, orgID uuid.UUID) (domains []string, roleID *uuid.UUID, err error) {
-	err = r.pool.QueryRow(ctx, `
+	err = queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT auto_enroll_domains, auto_enroll_role_id FROM organizations WHERE id = $1
 	`, orgID).Scan(&domains, &roleID)
 	if domains == nil {
@@ -255,7 +255,7 @@ func (r *OrgRepository) GetAutoEnrollConfig(ctx context.Context, orgID uuid.UUID
 // Returns nil, nil when the secret is unset (fleet ingestion disabled).
 func (r *OrgRepository) GetFleetSecret(ctx context.Context, orgID uuid.UUID) (*string, error) {
 	var secret *string
-	err := r.pool.QueryRow(ctx, `SELECT fleet_ingest_secret FROM organizations WHERE id = $1`, orgID).Scan(&secret)
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT fleet_ingest_secret FROM organizations WHERE id = $1`, orgID).Scan(&secret)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (r *OrgRepository) SetEmailPolicy(ctx context.Context, orgID uuid.UUID, blo
 
 // GetEmailPolicy returns the blocklist and allowlist for an org.
 func (r *OrgRepository) GetEmailPolicy(ctx context.Context, orgID uuid.UUID) (blocklist, allowlist []string, err error) {
-	err = r.pool.QueryRow(ctx, `
+	err = queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT email_blocklist, email_allowlist FROM organizations WHERE id = $1
 	`, orgID).Scan(&blocklist, &allowlist)
 	if blocklist == nil {
@@ -325,7 +325,7 @@ func (r *OrgRepository) SetAgentTokenAllowedAudiences(ctx context.Context, orgID
 // GetAgentTokenAllowedAudiences returns the "aud" allowlist for an org.
 func (r *OrgRepository) GetAgentTokenAllowedAudiences(ctx context.Context, orgID uuid.UUID) ([]string, error) {
 	var audiences []string
-	err := r.pool.QueryRow(ctx, `
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `
 		SELECT agent_token_allowed_audiences FROM organizations WHERE id = $1
 	`, orgID).Scan(&audiences)
 	if audiences == nil {

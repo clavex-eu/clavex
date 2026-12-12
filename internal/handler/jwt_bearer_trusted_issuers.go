@@ -32,6 +32,7 @@ func NewJWTBearerTrustedIssuerHandler(pool *pgxpool.Pool) *JWTBearerTrustedIssue
 }
 
 type createJWTBearerTrustedIssuerRequest struct {
+	wagRegistrationRequest
 	Issuer  string          `json:"issuer"`
 	JWKS    json.RawMessage `json:"jwks,omitempty"`
 	JWKSUri string          `json:"jwks_uri,omitempty"`
@@ -74,6 +75,24 @@ func (h *JWTBearerTrustedIssuerHandler) Create(c echo.Context) error {
 	if req.Issuer == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "issuer is required")
 	}
+	createdBy := ""
+	if claims := middleware.GetClaims(c); claims != nil {
+		createdBy = claims.Email
+	}
+	if req.WAGPolicy != nil || req.WAGEnabled != nil {
+		if len(req.ClaimMappings) != 0 || len(req.AllowedScopes) != 0 || req.WorkloadPolicy != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "workload authorization grant policies are exclusive")
+		}
+		reg, err := prepareWAGRegistration(ctx, req.Issuer, req.wagRegistrationRequest, req.JWKS, req.JWKSUri)
+		if err != nil {
+			return err
+		}
+		registered, err := h.repo.CreateWAG(ctx, orgID, req.Issuer, createdBy, reg)
+		if err != nil {
+			return wagRegistrationError(err)
+		}
+		return c.JSON(http.StatusCreated, registered)
+	}
 	if len(req.JWKS) == 0 && req.JWKSUri == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "either jwks or jwks_uri is required")
 	}
@@ -93,11 +112,6 @@ func (h *JWTBearerTrustedIssuerHandler) Create(c echo.Context) error {
 	var jwksURIPtr *string
 	if req.JWKSUri != "" {
 		jwksURIPtr = &req.JWKSUri
-	}
-
-	createdBy := ""
-	if claims := middleware.GetClaims(c); claims != nil {
-		createdBy = claims.Email
 	}
 
 	issuer, err := h.repo.Create(ctx, orgID, req.Issuer, jwksPtr, jwksURIPtr,

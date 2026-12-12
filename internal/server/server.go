@@ -3,9 +3,11 @@ package server
 import (
 	"context"
 	gocrypto "crypto"
+	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net"
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"net/http"
 	"os"
 	"strings"
@@ -25,7 +27,6 @@ import (
 	"github.com/clavex-eu/clavex/internal/forwardauth"
 	gdprpkg "github.com/clavex-eu/clavex/internal/gdpr"
 	"github.com/clavex-eu/clavex/internal/handler"
-	"github.com/clavex-eu/clavex/internal/ingressreconcile"
 	"github.com/clavex-eu/clavex/internal/license"
 	"github.com/clavex-eu/clavex/internal/lifecycle"
 	"github.com/clavex-eu/clavex/internal/lockout"
@@ -58,30 +59,24 @@ import (
 
 // Server wraps the Echo instance and holds shared dependencies.
 type Server struct {
-	domainInvalidate    func(context.Context, string)
+	tenantKeyRotationH *handler.KeyRotationHandler
+	echo               *echo.Echo
+	cfg                *config.Config
+	pool               *pgxpool.Pool
+	enc                *crypto.Encryptor
+	background         *workerRuntime
+	webhookDisp        *webhook.Dispatcher
+	licenseChecker     *license.Checker
+	ssfDisp            *ssf.Dispatcher
+	oidcH              *handler.OIDCHandler    // kept for post-New wiring (e.g. WithPQCSigner)
+	fedH               *federation.Handler     // kept for post-New wiring (WithEncKeys)
+	dbSigner           *oidc.DBSigner          // nil unless key_backend=db; target of scheduled global OIDC rotation
+	pqcSigner          *oidc.PQCSigner         // nil unless PQC enabled; target of scheduled global PQC rotation
+	orgSigners         *oidc.OrgSignerCache    // nil unless key_backend=db; target of scheduled per-org OIDC rotation
+	orgPQCSigners      *oidc.OrgPQCSignerCache // nil unless PQC enabled+key_backend=db; target of scheduled per-org PQC rotation
+	deviceMTLSSrv      *http.Server            // nil unless HTTP.DeviceMTLSAddr is configured
+
 	domainResolverClose func()
-	tenantKeyRotationH  *handler.KeyRotationHandler
-	echo                *echo.Echo
-	cfg                 *config.Config
-	pool                *pgxpool.Pool
-	enc                 *crypto.Encryptor
-	dispatcher          *audit.Dispatcher
-	retention           *audit.RetentionWorker
-	gdprWorker          *gdprpkg.RetentionWorker
-	webhookDisp         *webhook.Dispatcher
-	webhookRepo         *repository.WebhookRepository
-	licenseChecker      *license.Checker
-	ssfDisp             *ssf.Dispatcher
-	pamNotifier         *alerting.PAMNotifier
-	feedClient          *shield.FeedClient      // nil when distributed threat feed disabled
-	merkleSealer        *merkle.Sealer          // nil when signing key is not configured
-	oidcH               *handler.OIDCHandler    // kept for post-New wiring (e.g. WithPQCSigner)
-	fedH                *federation.Handler     // kept for post-New wiring (WithEncKeys)
-	dbSigner            *oidc.DBSigner          // nil unless key_backend=db; target of scheduled global OIDC rotation
-	pqcSigner           *oidc.PQCSigner         // nil unless PQC enabled; target of scheduled global PQC rotation
-	orgSigners          *oidc.OrgSignerCache    // nil unless key_backend=db; target of scheduled per-org OIDC rotation
-	orgPQCSigners       *oidc.OrgPQCSignerCache // nil unless PQC enabled+key_backend=db; target of scheduled per-org PQC rotation
-	deviceMTLSSrv       *http.Server            // nil unless HTTP.DeviceMTLSAddr is configured
 }
 
 // SSFDispatcher returns the SSF event dispatcher. Used by workers that need
@@ -90,7 +85,7 @@ func (s *Server) SSFDispatcher() *ssf.Dispatcher { return s.ssfDisp }
 
 // PAMNotifier returns the PAM/compliance alert notifier (Slack + Teams).
 // Used by background workers to send security drift alerts.
-func (s *Server) PAMNotifier() *alerting.PAMNotifier { return s.pamNotifier }
+func (s *Server) PAMNotifier() *alerting.PAMNotifier { return s.background.pamNotifier }
 
 // WithLicense attaches a license Checker to the server, enabling the
 // X-Clavex-License-Warning response header and the /superadmin/license endpoint.
@@ -105,6 +100,11 @@ func New(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys
 }
 
 func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient, keys oidc.Signer, currentLicense func() license.State, orgSigners ...*oidc.OrgSignerCache) *Server {
+	var tenantSigners *oidc.OrgSignerCache
+	if len(orgSigners) > 0 {
+		tenantSigners = orgSigners[0]
+	}
+	tenantKeys := oidc.NewTenantKeyResolver(pool, keys, tenantSigners)
 	e := echo.New()
 	e.HideBanner = true
 	e.HidePort = true
@@ -125,10 +125,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	commercial := capability.New(currentLicense)
 	var tenantKeyRotationH *handler.KeyRotationHandler
 
-	// ── Trusted-proxy IP extraction ───────────────────────────────────────────
-	// When running behind a reverse proxy or Kubernetes ingress, RemoteAddr is the
-	// pod IP. Configure Echo to extract the real client IP from X-Forwarded-For
-	// using the CIDRs listed in http.trusted_proxies.
+	// Only the explicitly configured network can forward peer information.
 	e.IPExtractor = trustedProxyIPExtractor(cfg.HTTP.TrustedProxies)
 
 	// ── Global middleware ─────────────────────────────────────────────────────
@@ -156,9 +153,6 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	customDomainRepo := repository.NewCustomDomainRepository(pool)
 	customDomainResolver := middleware.NewCustomDomainResolver(customDomainRepo, rdb, middleware.DomainResolutionBudgets{Total: cfg.HTTP.CustomDomainResolutionTimeout})
 	e.Use(customDomainResolver.Middleware())
-	invalidateCustomDomain := func(ctx context.Context, host string) {
-		_ = rdb.Del(ctx, "clavex:custom_domain:"+host).Err()
-	}
 
 	// ── License warning header (global — added before the server is returned) ──
 	// Applied lazily in Start() after WithLicense() may have been called.
@@ -169,16 +163,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 			break
 		}
 	}
-	e.Use(echomw.CORSWithConfig(echomw.CORSConfig{
-		AllowOriginFunc: cfg.HTTP.CORSAllowOrigin,
-		AllowMethods:    []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete},
-		AllowHeaders:    []string{echo.HeaderAuthorization, echo.HeaderContentType, echo.HeaderAccept, "If-Match", "Idempotency-Key", "DPoP", middleware.CSRFHeaderName},
-		// The browser console authenticates with the HttpOnly session cookie;
-		// credentialed CORS is required for cross-origin (subdomain) deploys.
-		// echo echoes the specific request origin (never "*") when this is set.
-		AllowCredentials: true,
-		ExposeHeaders:    []string{"ETag", "DPoP-Nonce", echo.HeaderXRequestID},
-	}))
+	e.Use(echomw.CORSWithConfig(browserCORSConfig(cfg)))
 
 	// ── Compute base URL for OID4VCI / OID4VP ────────────────────────────────
 	// Prefer auth.issuer_base (set when TLS is terminated by an upstream proxy)
@@ -205,6 +190,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	// ── Handler instances ─────────────────────────────────────────────────────
 	health := handler.NewHealthHandler(pool)
 	oidcH := handler.NewOIDCHandler(cfg, pool, rdb, keys)
+	oidcH.SetTenantKeys(tenantKeys)
 	if path := os.Getenv("CLAVEX_SWEDENCONNECT_CONFIG_FILE"); path != "" {
 		if err := oidcH.EnableSwedenConnect(path); err != nil {
 			log.Error().Err(err).Msg("Sweden Connect integration unavailable")
@@ -213,7 +199,6 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	e.GET("/swedenconnect/metadata", oidcH.SwedenConnectMetadata)
 	e.POST("/swedenconnect/callback", oidcH.SwedenConnectACS)
 	e.POST("/swedenconnect/enrollment/start", oidcH.SwedenEnrollmentBrowserStart)
-
 	if len(orgSigners) > 0 && orgSigners[0] != nil {
 		oidcH.WithOrgSigners(orgSigners[0])
 	}
@@ -253,9 +238,25 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	scimPush := handler.NewScimPushHandlerWithEnc(pool, enc)
 	merkleSealer := merkle.NewSealer(repository.NewAuditRepository(pool), merkle.SealOptions{
 		BatchSize: merkle.CheckpointSize,
-		Key:       keys.PrivateKey(),
-		KID:       keys.KID(),
-	})
+		ResolveKey: func(ctx context.Context, org uuid.UUID) (*rsa.PrivateKey, string, error) {
+			if !distribution.TenantProtocolKeys {
+				snapshot := oidc.SigningSnapshot(keys)
+				if snapshot == nil || snapshot.PrivateKey() == nil {
+					return nil, "", fmt.Errorf("audit signing backend cannot provide RSA key")
+				}
+				return snapshot.PrivateKey(), snapshot.KID(), nil
+			}
+			signer, err := tenantKeys.ForOrg(ctx, org)
+			if err != nil {
+				return nil, "", err
+			}
+			signer = oidc.SigningSnapshot(signer)
+			if signer.PrivateKey() == nil {
+				return nil, "", fmt.Errorf("audit signing backend cannot provide RSA key")
+			}
+			return signer.PrivateKey(), signer.KID(), nil
+		},
+	}).WithIntegrityV2(pool)
 	auditH := handler.NewAuditHandlerV2WithSealer(pool, merkleSealer).WithNativeSIEM(currentLicense)
 	streamH := handler.NewStreamHandler(pool, cfg)
 	branding := handler.NewBrandingHandler(pool)
@@ -283,20 +284,19 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	smsSettingsH := handler.NewSMSSettingsHandler(pool)
 	idpH := handler.NewIDPHandler(pool, store).WithAuditor(entityAuditor)
 	idpH.WithFederatedIdentity(oidcH)
-	scimPusher := scimpush.New(repository.NewScimPushRepositoryWithEnc(pool, enc)).
-		WithDeliveryRepo(repository.NewScimPushDeliveryRepository(pool)).
-		WithUserRepo(repository.NewUserRepository(pool)).
-		WithGroupRepo(repository.NewGroupRepository(pool))
-	scimH := scim.New(pool).WithOutboundPusher(scimPusher).
+	scimPusher := scimpush.New(
+		repository.NewScimPushRepositoryWithEnc(pool, enc),
+		repository.NewScimPushDeliveryRepository(pool),
+	)
+	scimH := scim.New(pool).
 		WithAuditEmitter(audit.NewEmitter(baseURL, repository.NewAuditRepository(pool)))
-	scimPush.WithPusher(scimPusher)
 
 	// SSRF: outbound dispatchers block private/loopback targets by default. When
 	// the operator opts in (http.allow_private_outbound_targets) override all three
 	// with an SSRF-relaxed client so internal webhook targets are reachable.
 	if cfg.HTTP.AllowPrivateOutboundTargets {
 		relaxed := safehttp.Client(30*time.Second, true)
-		scimPusher.WithHTTPClient(relaxed)
+		scimPusher.WithOperatorHTTPClient(relaxed)
 		ssf.SetPushHTTPClient(relaxed)
 		webhooks.Dispatcher().WithHTTPClient(relaxed)
 		enrichment.SetHTTPClient(relaxed)
@@ -367,15 +367,30 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		return oidcH.IssuerFromRequest(c, slug)
 	}).WithPollAuthority(oidcH)
 	// security events (account-disabled, sessions-revoked, credential-change).
-	ssfBaseConfig := &ssf.SETConfig{
-		PrivateKey: keys.PrivateKey(),
-		KID:        keys.KID(),
-	}
+	ssfBaseConfig := &ssf.SETConfig{}
 	ssfDisp := ssf.NewDynamicDispatcher(
 		repository.NewSSFStreamRepository(pool),
 		ssfBaseConfig,
 		func(slug string) string { return cfg.HTTP.IssuerURLFromBase(cfg.Auth.IssuerBase, slug) },
-	).WithRedis(rdb)
+	).WithRedis(rdb).WithConfigResolver(func(ctx context.Context, orgID uuid.UUID, slug string) (*ssf.SETConfig, error) {
+		if !distribution.TenantProtocolKeys {
+			snapshot := oidc.SigningSnapshot(keys)
+			if snapshot == nil {
+				return nil, fmt.Errorf("SSF signer unavailable")
+			}
+			return &ssf.SETConfig{Issuer: cfg.HTTP.IssuerURLFromBase(cfg.Auth.IssuerBase, slug), PrivateKey: snapshot.CryptoSigner(), KID: snapshot.KID()}, nil
+		}
+		org, err := tenantKeys.Organization(ctx, orgID)
+		if err != nil || org.Slug != slug {
+			return nil, fmt.Errorf("SSF tenant unavailable")
+		}
+		signer, err := tenantKeys.ForOrg(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		signer = oidc.SigningSnapshot(signer)
+		return &ssf.SETConfig{Issuer: cfg.HTTP.IssuerURLFromBase(cfg.Auth.IssuerBase, slug), PrivateKey: signer.CryptoSigner(), KID: signer.KID()}, nil
+	})
 	users.WithSSFDispatcher(ssfDisp)
 	sessions.WithSSFDispatcher(ssfDisp)
 	accountH.WithSSFDispatcher(ssfDisp)
@@ -495,6 +510,19 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 	// AuthZen Authorization API 1.0 handler (OpenID Foundation).
 	authzenH := handler.NewAuthZenHandler(cfg, pool, session.NewStore(rdb), keys)
+	// AuthZEN authenticates OAuth access tokens, so use the same tenant-scoped
+	// verification authority as introspection in both compositions. Other protocol
+	// key lifecycles retain their existing distribution-specific selection.
+	authzenH.SetTenantKeys(tenantKeys)
+	for _, consumer := range []interface{ SetTenantKeys(*oidc.TenantKeyResolver) }{itsmeH, oid4vpH, oid4vciH, walletStepUpH, complianceH, ssfH, fedH} {
+		if distribution.TenantProtocolKeys {
+			consumer.SetTenantKeys(tenantKeys)
+		}
+	}
+
+	if distribution.TenantProtocolKeys {
+		walletStepUpH.WithLocalCredentialVerifier(oid4vpH)
+	}
 
 	// ── Clavex Shield — Distributed threat feed (opt-in) ─────────────────────
 	// License JWT is not available yet at New() time; it is injected in Start()
@@ -922,6 +950,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		apiTenant.POST("/wallet/response", oid4vpH.Response)
 	}
 
+	registerReservedSystem(e, pool)
+
 	// ── Admin authentication (no JWT required) ───────────────────────────────
 	loginGroup := e.Group("/api/v1/auth")
 	loginGroup.Use(echomw.RateLimiterWithConfig(echomw.RateLimiterConfig{
@@ -950,7 +980,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 			return nil, err
 		}
 		if auth == nil {
-			return nil, nil // not our format, fall through to JWT
+			return nil, nil // explicit unrecognised key is denied by middleware
 		}
 		return middleware.APIKeyClaims(auth.KeyID, auth.OrgID, auth.Permissions, auth.Scope), nil
 	})
@@ -1152,7 +1182,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		orgScoped.DELETE("/ip-allowlist/:entry_id", ipAllowlist.Delete, middleware.RequireResourcePermission("security"))
 
 		// Custom domains (SaaS Enterprise — CNAME + Let's Encrypt / Traefik)
-		customDomainH := handler.NewCustomDomainHandler(pool, enc, commercial).WithRuntime(cfg, invalidateCustomDomain)
+		customDomainH := handler.NewCustomDomainHandler(pool, enc, commercial).WithRuntime(cfg, func(ctx context.Context, host string) { _ = rdb.Del(ctx, "clavex:custom_domain:"+host).Err() })
 		orgScoped.GET("/custom-domains", customDomainH.List, middleware.RequireResourcePermission("security"))
 		orgScoped.POST("/custom-domains", customDomainH.Create, middleware.RequireResourcePermission("security"))
 		orgScoped.DELETE("/custom-domains/:domain_id", customDomainH.Delete, middleware.RequireResourcePermission("security"))
@@ -1249,6 +1279,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// Used by the Cloud billing dashboard and enterprise Security Posture report.
 		orgScoped.GET("/usage", usageH.GetOrgUsage, middleware.RequireResourcePermission("audit"))
 
+		registerReservedOrganization(orgScoped, pool)
+
 		// LDAP connections
 		adminLDAP := orgScoped.Group("/ldap")
 		adminLDAP.POST("", ldap.Create)
@@ -1331,7 +1363,12 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 		// Cross-org token exchange trust relationships (RFC 8693 multi-tenant)
 		crossOrgG := orgScoped.Group("/cross-org-trusts", middleware.RequireResourcePermission("security"))
-
+		crossOrgG.GET("", crossOrgTrustH.List)
+		crossOrgG.GET("/inbound", crossOrgTrustH.ListInbound)
+		crossOrgG.GET("/:trust_id", crossOrgTrustH.Get)
+		crossOrgG.PUT("/:trust_id", crossOrgTrustH.Update)
+		crossOrgG.POST("", crossOrgTrustH.Create)
+		crossOrgG.DELETE("/:trust_id", crossOrgTrustH.Revoke)
 		delegationAdminG := orgScoped.Group("/delegation-bindings", middleware.RequireResourcePermission("security"))
 		delegationAdminG.POST("", oidcH.DelegationBindingCreate)
 		delegationAdminG.GET("", oidcH.DelegationBindingList)
@@ -1339,17 +1376,11 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		orgScoped.GET("/delegation-status", oidcH.DelegationProfileStatus, middleware.RequireResourcePermission("security"))
 		delegationAdminG.POST("/:binding_id/:action", oidcH.DelegationBindingChange)
 
-		crossOrgG.GET("", crossOrgTrustH.List)
-		crossOrgG.GET("/inbound", crossOrgTrustH.ListInbound)
-		crossOrgG.POST("", crossOrgTrustH.Create)
-		crossOrgG.GET("/:trust_id", crossOrgTrustH.Get)
-		crossOrgG.PUT("/:trust_id", crossOrgTrustH.Update)
-		crossOrgG.DELETE("/:trust_id", crossOrgTrustH.Revoke)
-
 		// RFC 7523 JWT Bearer authorization grant — per-org trusted issuers
 		jwtBearerG := orgScoped.Group("/jwt-bearer-trusted-issuers", middleware.RequireResourcePermission("security"))
 		jwtBearerG.GET("", jwtBearerIssuerH.List)
 		jwtBearerG.POST("", jwtBearerIssuerH.Create)
+		jwtBearerG.PATCH("/:issuer_id/wag", jwtBearerIssuerH.UpdateWAG)
 		jwtBearerG.DELETE("/:issuer_id", jwtBearerIssuerH.Revoke)
 		orgScoped.GET("/auth-policies", policyH.List, middleware.RequireResourcePermission("security"))
 		orgScoped.POST("/auth-policies", policyH.Create, middleware.RequireResourcePermission("security"))
@@ -1457,9 +1488,10 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		swedenAdmin.POST("/enrollments", oidcH.SwedenEnroll)
 		swedenAdmin.POST("/enrollments/:id/decision", oidcH.SwedenDecide)
 		swedenAdmin.POST("/bindings/:id/revoke", oidcH.SwedenRevoke)
-		swedenAdmin.POST("/credentials/import-mounted", oidcH.SwedenImportCredentials, middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
-		swedenAdmin.POST("/credentials/:operation", oidcH.SwedenRotateCredential, middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
-		swedenAdmin.GET("/credentials/encryption-preview", oidcH.SwedenEncryptionPreview, middleware.RequireTenantKeyAdministrator(), middleware.RequireResourcePermission("security"))
+
+		swedenAdmin.POST("/credentials/import-mounted", oidcH.SwedenImportCredentials, middleware.RequireResourcePermission("security"))
+		swedenAdmin.POST("/credentials/:operation", oidcH.SwedenRotateCredential, middleware.RequireResourcePermission("security"))
+		swedenAdmin.GET("/credentials/encryption-preview", oidcH.SwedenEncryptionPreview, middleware.RequireResourcePermission("security"))
 
 		// Connector marketplace catalog — lists all available social, SMS, and email connectors.
 		// ?category=social|sms|email narrows to a specific connector type.
@@ -1742,6 +1774,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		gdprG.DELETE("/retention-policy", gdprRetentionH.DeleteRetentionPolicy)
 		// ── Step-up MFA (Elevate) ─────────────────────────────────────────────
 		elevateH := handler.NewElevateHandler(cfg, pool, rdb, keys, mfa.WebAuthn())
+		if distribution.TenantProtocolKeys {
+			elevateH.SetTenantKeys(tenantKeys)
+		}
 		elevateG := orgScoped.Group("/elevate", middleware.RequireResourcePermission("security"))
 		elevateG.Use(orgRateLimiter.OrgEndpointRateLimit("/elevate", "org_id", nil))
 		elevateG.POST("", elevateH.Create)
@@ -1785,6 +1820,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// DELETE /agent-tokens/:id         — revoke a specific token
 		// GET   /agent-tokens/mcp-scopes   — public discovery of predefined MCP OAuth 2.0 scopes
 		agentTokenH := handler.NewAgentTokenHandler(cfg, pool, keys, webhooks.Dispatcher())
+		if distribution.TenantProtocolKeys {
+			agentTokenH.SetTenantKeys(tenantKeys)
+		}
 		agentTokens := orgScoped.Group("/agent-tokens", middleware.RequireResourcePermission("users"))
 		agentTokens.POST("", agentTokenH.Issue)
 		agentTokens.GET("", agentTokenH.List)
@@ -1865,26 +1903,15 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// Trust mark type management
 		fedTAG.POST("/trust-mark-types", fedTAH.UpsertTrustMarkType)
 		fedTAG.GET("/trust-mark-types", fedTAH.ListTrustMarkTypes)
+		// Trust mark revocation (issuance is done via the public endpoint)
+		fedTAG.DELETE("/trust-marks", fedTAH.RevokeTrustMark)
 		fedTAG.POST("/trust-marks", func(c echo.Context) error {
-			org, err := uuid.Parse(c.Param("org_id"))
+			orgID, err := uuid.Parse(c.Param("org_id"))
 			if err != nil {
 				return echo.ErrBadRequest
 			}
-			claims := middleware.GetClaims(c)
-			if claims == nil {
-				return echo.ErrUnauthorized
-			}
-			actor, err := uuid.Parse(claims.Subject)
-			if err != nil || actor == uuid.Nil {
-				return echo.ErrForbidden
-			}
-			user, err := repository.NewUserRepository(pool).GetByID(c.Request().Context(), actor)
-			if err != nil || user == nil || !user.IsActive || (!claims.IsSuperAdmin && user.OrgID != org) {
-				return echo.ErrForbidden
-			}
-			return fedH.IssueTrustMarkAdmin(c, org, actor)
+			return fedH.IssueTrustMarkAdmin(c, orgID, middleware.ManagementActor(c))
 		})
-		fedTAG.DELETE("/trust-marks", fedTAH.RevokeTrustMark)
 
 		// ── Org binary assets (S3-backed logo, favicon, background) ──────────
 		orgAssetsH := handler.NewOrgAssetHandler(pool, cfg)
@@ -1959,6 +1986,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// complete are Agent-Token only and therefore registered on a separate
 		// group (below) that bypasses the admin-JWT/CSRF middleware.
 		sshcaRotH := handler.NewPAMSSHCARotationHandler(cfg, pool, enc, keys, webhooks.Dispatcher())
+		if distribution.TenantProtocolKeys {
+			sshcaRotH.SetTenantKeys(tenantKeys)
+		}
 		pamG.POST("/ssh-ca/rotation/start", sshcaRotH.Start)
 		pamG.GET("/ssh-ca/rotation", sshcaRotH.Status)
 		pamG.POST("/ssh-ca/rotation/:rotation_id/abort", sshcaRotH.Abort)
@@ -1992,8 +2022,8 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		rotationGroup.POST("/:rotation_id/mark-ready", dualRotation(sshcaRotH.MarkReady))
 		rotationGroup.POST("/:rotation_id/complete", dualRotation(sshcaRotH.Complete))
 
-		// ── Device CA ("<deviceID>@<tenantID>" mTLS identity for IoT device
-		// fleets authenticating to an external MQTT broker) ───────────────────
+		// ── Device CA ("<deviceID>@<tenantID>" mTLS identity for IoT fleets,
+		// e.g. Kimera, authenticating to keel-mqtt-gateway) ───────────────────
 		// Separate Vault-backed CA from the PAM SSH CA above — same custody
 		// pattern, different key, different domain of trust (machine identity
 		// vs human SSH access). Admin-authenticated config/lifecycle endpoints
@@ -2003,7 +2033,6 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// group, mirroring the SSH CA rotation split above.
 		deviceH := handler.NewDevicePKIHandler(pool, enc, webhooks.Dispatcher())
 		deviceG := orgScoped.Group("/devices", middleware.RequireResourcePermission("security"))
-		deviceG.GET("/ca", deviceH.GetDeviceCA)
 		deviceG.PUT("/ca", deviceH.UpsertDeviceCA)
 		deviceG.DELETE("/ca", deviceH.DeleteDeviceCA)
 		deviceG.POST("/:device_id/enrollment-secrets", deviceH.CreateEnrollmentSecret)
@@ -2012,6 +2041,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		deviceG.POST("/:device_id/revoke", deviceH.RevokeDevice)
 
 		deviceRotH := handler.NewDevicePKIRotationHandler(cfg, pool, enc, keys, webhooks.Dispatcher())
+		if distribution.TenantProtocolKeys {
+			deviceRotH.SetTenantKeys(tenantKeys)
+		}
 		deviceG.POST("/ca/rotation/start", deviceRotH.Start)
 		deviceG.GET("/ca/rotation", deviceRotH.Status)
 		deviceG.POST("/ca/rotation/:rotation_id/abort", deviceRotH.Abort)
@@ -2040,6 +2072,35 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		deviceRotationGroup.POST("/:rotation_id/mark-ready", dualDeviceRotation(deviceRotH.MarkReady))
 		deviceRotationGroup.POST("/:rotation_id/complete", dualDeviceRotation(deviceRotH.Complete))
 
+		// GET /devices/ca (read-only CA config, no secrets in the response — see
+		// DeviceCAConfig) accepts EITHER an agent token (bearer, scope
+		// device_pki:ca:read) OR an admin org session, same dual-auth shape as
+		// the rotation mark-ready/complete above. Lets a fleet operator (e.g.
+		// keel-mqtt-gateway) fetch the current CA cert to refresh its trust
+		// store without an admin session.
+		adminDeviceCAReadMW := []echo.MiddlewareFunc{
+			middleware.RequireAdminJWT(cfg),
+			middleware.CSRFProtect(cfg),
+			middleware.RequireOrgAccess(),
+			middleware.RequireResourcePermission("security"),
+		}
+		agentDeviceCAReadMW := deviceRotH.RequireAgentScope(handler.ScopeDeviceCARead)
+		dualDeviceCARead := func(real echo.HandlerFunc) echo.HandlerFunc {
+			adminH := real
+			for i := len(adminDeviceCAReadMW) - 1; i >= 0; i-- {
+				adminH = adminDeviceCAReadMW[i](adminH)
+			}
+			agentH := agentDeviceCAReadMW(real)
+			return func(c echo.Context) error {
+				if hasBearerAuth(c.Request()) {
+					return agentH(c)
+				}
+				return adminH(c)
+			}
+		}
+		deviceCAGroup := e.Group("/api/v1/organizations/:org_id/devices/ca")
+		deviceCAGroup.GET("", dualDeviceCARead(deviceH.GetDeviceCA))
+
 		// Device-facing enrollment: authenticated entirely by the one-time
 		// bootstrap secret in the request body, never by an admin session.
 		deviceEnrollGroup := e.Group("/api/v1/organizations/:org_id/devices")
@@ -2054,12 +2115,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// gated behind an active Business/Enterprise license (402 otherwise).
 		// Reading — ListForOrg here, plus the public ListPublic/GetPublic — stays
 		// open so an org can always see its own listings and browse the catalog.
-		marketplaceGate := middleware.RequireBusinessLicense(func() license.State {
-			if srvRef == nil || srvRef.licenseChecker == nil {
-				return license.State{Tier: "community"}
-			}
-			return srvRef.licenseChecker.State()
-		})
+		marketplaceGate := middleware.RequireBusinessLicense(currentLicense)
 		orgScoped.GET("/marketplace/listings", marketplaceH.ListForOrg)
 		orgScoped.POST("/marketplace/listings", marketplaceH.Publish, marketplaceGate)
 		orgScoped.PUT("/marketplace/listings/:id", marketplaceH.UpdateListing, marketplaceGate)
@@ -2138,6 +2194,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// Self-service agent grants: a user reviews and revokes the AI agents
 		// acting on their behalf (their own tokens only, never the org's).
 		meAgentTokenH := handler.NewAgentTokenHandler(cfg, pool, keys, webhooks.Dispatcher())
+		if distribution.TenantProtocolKeys {
+			meAgentTokenH.SetTenantKeys(tenantKeys)
+		}
 		me.GET("/agent-tokens", meAgentTokenH.ListMine)
 		me.DELETE("/agent-tokens/:id", meAgentTokenH.RevokeMine)
 
@@ -2183,25 +2242,21 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		Int("routes", len(e.Routes())).
 		Msg("routes registered")
 
+	webhookDispatcher := webhooks.Dispatcher()
 	srvRef = &Server{
-		domainInvalidate:    invalidateCustomDomain,
+		tenantKeyRotationH: tenantKeyRotationH,
+		echo:               e, cfg: cfg, pool: pool, enc: enc,
+		webhookDisp: webhookDispatcher, ssfDisp: ssfDisp,
+		oidcH: oidcH, fedH: fedH,
 		domainResolverClose: customDomainResolver.Close,
-		tenantKeyRotationH:  tenantKeyRotationH,
-		echo:                e,
-		cfg:                 cfg,
-		pool:                pool,
-		enc:                 enc,
-		dispatcher:          dispatcher,
-		retention:           retentionWorker,
-		gdprWorker:          gdprWorker,
-		webhookDisp:         webhooks.Dispatcher(),
-		webhookRepo:         webhookRepo,
-		ssfDisp:             ssfDisp,
-		pamNotifier:         pamNotifier,
-		feedClient:          feedClient,
-		merkleSealer:        merkleSealer,
-		oidcH:               oidcH,
-		fedH:                fedH,
+		background: &workerRuntime{
+			lifecycle: worker.NewLifecycle(context.Background()),
+			pool:      pool, enc: enc, projection: repository.NewEntityEventsRepository(pool),
+			auditDispatcher: dispatcher, auditRetention: retentionWorker, gdprRetention: gdprWorker,
+			scim: scimPusher, webhook: webhookDispatcher, webhookRepo: webhookRepo,
+			pamNotifier: pamNotifier, auditSealer: merkleSealer, feed: feedClient,
+			invalidateDomain: func(ctx context.Context, host string) { _ = rdb.Del(ctx, "clavex:custom_domain:"+host).Err() },
+		},
 	}
 	// Keep a typed reference to the DB signer (if that is the active backend)
 	// so the scheduled key-rotation worker can call Rotate() on it.
@@ -2287,11 +2342,9 @@ func hasBearerAuth(r *http.Request) bool {
 }
 
 func (s *Server) Start() error {
-	ctx := context.Background()
-	s.dispatcher.Start(ctx)
-	s.retention.Start(ctx)
-	s.gdprWorker.Start(ctx)
-	s.webhookDisp.StartRetryWorker(ctx, s.webhookRepo)
+	ctx := s.background.lifecycle.Context()
+	defer s.background.lifecycle.Cancel()
+
 	entityReviewBaseURL := s.cfg.Auth.IssuerBase
 	if entityReviewBaseURL == "" {
 		scheme := "https"
@@ -2300,43 +2353,29 @@ func (s *Server) Start() error {
 		}
 		entityReviewBaseURL = fmt.Sprintf("%s://%s", scheme, s.cfg.HTTP.BaseDomain)
 	}
-	for len(entityReviewBaseURL) > 0 && entityReviewBaseURL[len(entityReviewBaseURL)-1] == '/' {
-		entityReviewBaseURL = entityReviewBaseURL[:len(entityReviewBaseURL)-1]
-	}
-	if s.merkleSealer != nil {
-		go s.merkleSealer.RunAllOrgs(ctx, 5*time.Minute)
-	}
-	go worker.RunWalletStatusMonitor(ctx, s.pool)
-	go worker.RunEntityReviewWorker(ctx, s.pool, entityReviewBaseURL)
-	go worker.RunPAMRotationWorker(ctx, s.pool, s.enc, s.pamNotifier, s.webhookDisp)
-	go worker.RunDeviceCARotationWorker(ctx, s.pool, s.enc, s.webhookDisp)
+	s.background.startServices(strings.TrimRight(entityReviewBaseURL, "/"))
 	if err := s.startDeviceMTLSListener(ctx); err != nil {
 		log.Error().Err(err).Msg("device-mtls: disabled — startup error")
 	}
-	go worker.RunKeyRotationWorker(ctx, s.pool, s.dbSigner, s.pqcSigner, s.orgSigners, s.orgPQCSigners)
-	go worker.RunEntityEventsProjectionWorker(ctx, s.pool)
-
-	// Custom-domain ingress reconciler (opt-in, in-cluster only) + re-verify.
-	if ir, enabled, err := ingressreconcile.NewFromEnv(s.pool, s.enc); err != nil {
-		log.Error().Err(err).Msg("ingress-reconcile: disabled — config error")
-	} else if enabled {
-		go worker.RunIngressReconcileWorker(ctx, s.pool, ir)
-	}
-	go worker.RunDomainVerifyWorker(ctx, s.pool, net.DefaultResolver, worker.DomainVerifyOptions{Policy: capability.New(func() license.State {
+	s.background.startMaintenance(func(ctx context.Context) {
+		worker.RunKeyRotationWorker(ctx, s.pool, s.dbSigner, s.pqcSigner, s.orgSigners, s.orgPQCSigners)
+	}, capability.New(func() license.State {
 		if s.licenseChecker == nil {
 			return license.State{Tier: "community"}
 		}
 		return s.licenseChecker.State()
-	}), Invalidate: s.domainInvalidate})
-	if s.feedClient != nil {
-		if s.licenseChecker != nil {
-			s.feedClient.UpdateLicenseJWT(s.licenseChecker.RawToken())
+	}), func() (string, bool) {
+		if s.licenseChecker == nil {
+			return "", false
 		}
-		s.feedClient.Start(ctx)
-		go worker.RunShieldFeedWorker(ctx, s.feedClient)
-	}
+		return s.licenseChecker.RawToken(), true
+	})
 	s.addLicenseRoutes()
+	startReservedBilling(ctx, s.pool, s.echo)
+	return s.serveHTTP()
+}
 
+func (s *Server) serveHTTP() error {
 	if s.cfg.HTTP.TLSCertFile != "" && s.cfg.HTTP.TLSKeyFile != "" {
 		// Build a custom *tls.Config that optionally enforces mutual-TLS client
 		// authentication (RFC 8705). When MTLSClientCACertFile is provided,
@@ -2362,6 +2401,10 @@ func (s *Server) Start() error {
 
 // Shutdown gracefully drains in-flight requests and audit workers.
 func (s *Server) Shutdown(ctx context.Context) error {
+	s.background.lifecycle.Cancel()
+	if s.domainResolverClose != nil {
+		defer s.domainResolverClose()
+	}
 	// Close delegation write admission even while HTTP shutdown drains handlers.
 	// A blocked write returns a drain error; never report quarantine from shutdown.
 	var drainErr error
@@ -2370,16 +2413,12 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		drainErr = s.oidcH.DrainDelegationRelease(ctx)
 		log.Info().Interface("delegation_release", s.oidcH.DelegationReleaseSnapshot()).Bool("local_drain_confirmed", drainErr == nil).Msg("local delegation drain result; network delivery and resource acceptance not attested")
 	}
-	if s.domainResolverClose != nil {
-		defer s.domainResolverClose()
-	}
-	s.retention.Stop()
-	s.gdprWorker.Stop()
-	s.dispatcher.Stop()
+	s.background.stopManagedServices()
 	if s.deviceMTLSSrv != nil {
 		_ = s.deviceMTLSSrv.Shutdown(ctx)
 	}
-	return s.echo.Shutdown(ctx)
+	shutdownErr := s.echo.Shutdown(ctx)
+	return errors.Join(drainErr, shutdownErr, s.background.lifecycle.Drain(ctx))
 }
 
 // errorHandler maps domain errors to HTTP responses consistently.

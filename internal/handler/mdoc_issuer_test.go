@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/clavex-eu/clavex/internal/db"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,7 +204,7 @@ func TestMdocVaultImportAndIssuanceWithoutStoredPrivateKey(t *testing.T) {
 
 func TestMdocSignerDowngradeGuard(t *testing.T) {
 	f := vciFixture(t)
-	downSQL, err := os.ReadFile("../db/migrations/000193_wallet_mdoc_signer.down.sql")
+	downSQL, err := db.HistoricalMigration("000193_wallet_mdoc_signer.down.sql")
 	require.NoError(t, err)
 	for _, vaultRef := range []string{"", "tenant-mdoc"} {
 		var key *string

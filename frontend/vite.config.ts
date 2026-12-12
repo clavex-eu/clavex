@@ -2,10 +2,25 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve, sep } from 'path'
 import fs from 'fs'
+import { publicDistribution } from './src/distribution/profile'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    {
+      name: 'reserved-composition-guard',
+      generateBundle(_options, bundle) {
+        if (!publicDistribution && mode !== 'public-pilot') return
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type !== 'chunk') continue
+          for (const id of Object.keys(chunk.modules)) {
+            if (id.includes('/frontend/private/') || id.endsWith('/distribution/private.tsx')) {
+              this.error('Reserved Cloud component entered the public bundle')
+            }
+          }
+        }
+      },
+    },
     // Serve marketing/ static HTML files during dev (e.g. /marketing/compare.html)
     {
       name: 'serve-marketing',
@@ -33,6 +48,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
+      '@distribution': resolve(__dirname, mode === 'public-pilot' ? 'src/distribution/public.tsx' : 'src/distribution/selected.tsx'),
     },
   },
   server: {
@@ -44,7 +60,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: '../build/frontend',
+    outDir: mode === 'public-pilot' ? '../build/frontend-public-pilot' : '../build/frontend',
     emptyOutDir: true,
   },
-})
+}))

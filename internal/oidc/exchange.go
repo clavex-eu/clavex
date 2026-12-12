@@ -388,6 +388,9 @@ func ExchangeRefreshToken(
 		rt = successor
 	}
 
+	if !scopeWithinRegistration(rt.Scope, tc.RegisteredScopes) {
+		return nil, &TokenError{Code: "invalid_grant", Description: "refresh token scope is no longer registered"}
+	}
 	if rt.ClientID != clientID {
 		return nil, &TokenError{Code: "invalid_grant", Description: "token was not issued to this client"}
 	}
@@ -685,6 +688,8 @@ type TokenExchangeResponse struct {
 	Scope           string `json:"scope"`
 }
 
+// narrowScope returns the intersection of granted and requested scopes
+// (space-separated). Returns "" if the request exceeds what was granted.
 func narrowScope(granted, requested string) string {
 	grantedSet := make(map[string]bool)
 	for _, s := range splitScope(granted) {

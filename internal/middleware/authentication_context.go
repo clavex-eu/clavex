@@ -17,6 +17,7 @@ const (
 	credentialAPIKey
 	credentialJWTSVID
 	credentialX509SVID
+	credentialWITSVID
 )
 const (
 	identityHuman identityKind = iota + 1
@@ -30,9 +31,11 @@ const (
 )
 
 type credentialEvidence struct {
-	kind      credentialKind
-	reference string // verified record/JTI reference only; never a credential
-	verifier  string
+	kind         credentialKind
+	reference    string // verified record/JTI reference only; never a credential
+	verifier     string
+	authority    string
+	policyDigest string
 }
 type entityIdentity struct {
 	kind    identityKind

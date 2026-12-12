@@ -44,14 +44,13 @@ func (r witLostReplyRedis) Eval(ctx context.Context, script string, keys []strin
 }
 
 func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
-	f := newSPIFFEHTTPFixture(t)
+	f := newDelegationFixture(t)
 	ctx := context.Background()
 	e := f.server.Config.Handler.(*echo.Echo)
-	e.POST("/:org_slug/register", f.h.Register)
-	e.GET("/:org_slug/jwks", f.h.JWKS)
+	e.POST("/:org_slug/register", f.handler.Register)
 	id := "spiffe://wit.test.invalid/service/test"
-	raw, _ := json.Marshal(map[string]any{"client_name": "wit-test", "redirect_uris": []string{"https://rp.invalid/cb"}, "grant_types": []string{"client_credentials"}, "scope": "openid", "token_endpoint_auth_method": spiffe.WITMethod, "spiffe_id": id})
-	r, err := f.server.Client().Post(f.server.URL+"/"+f.org.Slug+"/register", "application/json", strings.NewReader(string(raw)))
+	raw, _ := json.Marshal(map[string]any{"client_name": "wit-test", "redirect_uris": []string{"https://rp.invalid/cb"}, "grant_types": []string{"client_credentials"}, "token_endpoint_auth_method": spiffe.WITMethod, "spiffe_id": id, "scope": "openid"})
+	r, err := f.http.Post(f.server.URL+"/"+f.org.Slug+"/register", "application/json", strings.NewReader(string(raw)))
 	require.NoError(t, err)
 	var reg map[string]any
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&reg))
@@ -84,7 +83,7 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 	proof := func() string {
 		return signer(holder, "oauth-client-attestation-pop+jwt", jwt.MapClaims{"aud": issuer, "iat": time.Now().Unix(), "jti": uuid.NewString()})
 	}
-	info, err := f.h.rdb.Info(ctx, "server").Result()
+	info, err := f.handler.rdb.Info(ctx, "server").Result()
 	require.NoError(t, err)
 	runID := regexp.MustCompile(`run_id:([a-f0-9]{40})`).FindStringSubmatch(info)[1]
 	policy := spiffe.Policy{Version: 3, Revision: uuid.New(), IssuedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour), MaxRemainingSeconds: 600, ReplayProfile: "bearer", WITReplayRunID: runID, Authorities: []spiffe.Authority{{ID: "wit-authority", Domain: "wit.test.invalid", Bundle: bundle}}, Bindings: []spiffe.Binding{{OrganizationID: f.org.ID, ClientID: clientID, SPIFFEID: id, AuthorityID: "wit-authority", Enabled: true, AuthenticationMethods: []string{spiffe.WITMethod}}}}
@@ -95,15 +94,15 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, b, 0600))
 		h := sha256.Sum256(b)
 		pin := hex.EncodeToString(h[:])
-		f.h.cfg.Auth.SPIFFEClientAuthFile = path
-		f.h.cfg.Auth.SPIFFEClientAuthSHA256 = pin
-		_, err = f.h.pool.Exec(ctx, `UPDATE identity.organizations SET settings=settings||jsonb_build_object($2::text,$3::text) WHERE id=$1`, f.org.ID, spiffe.TenantPin, pin)
+		f.handler.cfg.Auth.SPIFFEClientAuthFile = path
+		f.handler.cfg.Auth.SPIFFEClientAuthSHA256 = pin
+		_, err = f.pool.Exec(ctx, `UPDATE identity.organizations SET settings=settings||jsonb_build_object($2::text,$3::text) WHERE id=$1`, f.org.ID, spiffe.TenantPin, pin)
 		require.NoError(t, err)
 	}
 	e.POST("/:org_slug/token", func(c echo.Context) error {
-		err := f.h.Token(c)
+		err := f.handler.Token(c)
 		if err == nil && c.Response().Status == 200 && c.FormValue("client_id") == clientID {
-			require.True(t, oauthCredentialAdmitted(c, f.org.ID, clientID))
+			require.True(t, middleware.SPIFFEClientAdmitted(c, f.org.ID, clientID))
 			require.Nil(t, middleware.GetClaims(c))
 			require.False(t, middleware.IsHumanManagement(c))
 			require.False(t, middleware.IsMachineManagement(c))
@@ -119,7 +118,7 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 		require.NoError(t, err)
 		req.Header = headers.Clone()
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		resp, err := f.server.Client().Do(req)
+		resp, err := f.http.Do(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
 		var out map[string]any
@@ -141,7 +140,7 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 	require.Equal(t, 200, code, out)
 	deny(f.org.Slug, form(), h)
 	token := out["access_token"].(string)
-	jwksResponse, err := f.server.Client().Get(f.server.URL + "/" + f.org.Slug + "/jwks")
+	jwksResponse, err := f.http.Get(f.server.URL + "/" + f.org.Slug + "/jwks")
 	require.NoError(t, err)
 	set, err := jwk.ParseReader(jwksResponse.Body)
 	require.NoError(t, err)
@@ -195,7 +194,7 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := spiffe.VerifyWIT(ctx, wit, same, a, id, issuer, clientID, 600, time.Now(), witReplayStore{f.h.rdb, runID})
+			_, err := spiffe.VerifyWIT(ctx, wit, same, a, id, issuer, clientID, 600, time.Now(), witReplayStore{f.handler.rdb, runID})
 			if err == nil {
 				mu.Lock()
 				accepted++
@@ -206,17 +205,17 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 	wg.Wait()
 	require.Equal(t, 1, accepted)
 	// An ambiguous write denies even when the reservation actually succeeded.
-	originalRedis := f.h.rdb
-	f.h.rdb = witLostReplyRedis{originalRedis}
+	originalRedis := f.handler.rdb
+	f.handler.rdb = witLostReplyRedis{originalRedis}
 	ambiguousHeaders := headers()
 	deny(f.org.Slug, form(), ambiguousHeaders)
-	f.h.rdb = originalRedis
+	f.handler.rdb = originalRedis
 	deny(f.org.Slug, form(), ambiguousHeaders) // protected state survived the lost reply
 	code, out = request(f.org.Slug, form(), headers())
 	require.Equal(t, 200, code, out)
-	f.h.rdb = nil
+	f.handler.rdb = nil
 	deny(f.org.Slug, form(), headers())
-	f.h.rdb = originalRedis
+	f.handler.rdb = originalRedis
 	// Redis process divergence, missing trust and disabled registration fail closed.
 	policy.WITReplayRunID = strings.Repeat("0", 40)
 	activate()
@@ -231,7 +230,7 @@ func TestSPIFFEWITHTTPAndSharedReplay(t *testing.T) {
 	require.NoError(t, os.Remove(path))
 	deny(f.org.Slug, form(), headers())
 	activate()
-	_, err = f.h.pool.Exec(ctx, `UPDATE identity.oidc_clients SET is_active=false WHERE client_id=$1`, clientID)
+	_, err = f.pool.Exec(ctx, `UPDATE identity.oidc_clients SET is_active=false WHERE client_id=$1`, clientID)
 	require.NoError(t, err)
 	deny(f.org.Slug, form(), headers())
 }

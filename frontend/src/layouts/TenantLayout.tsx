@@ -4,6 +4,7 @@ import { Outlet, NavLink, useNavigate, useParams, useLocation } from 'react-rout
 import { useAuthStore } from '@/stores/auth'
 import { doLogout } from '@/lib/logout'
 import { Users, Shield, KeyRound, Palette, FileText, LogOut, LayoutDashboard, ArrowLeft, Network, FolderOpen, Activity, Settings2, Globe, Layers, ShieldCheck, ShieldAlert, Award, BadgeCheck, BarChart2, FlaskConical, Webhook, Share2, ScrollText, Radio, Brain, SlidersHorizontal, QrCode, Rocket, ScanLine, Zap, Database, ClipboardCheck, GitBranch, ShieldOff, Sparkles, Bot, Cpu, Share, ArrowRightLeft, MailCheck, Gauge, LayoutTemplate, UserPlus, PieChart, Antenna, Router, Store, RotateCw, type LucideIcon } from 'lucide-react'
+import { reservedTenantNavigation } from '@distribution'
 import { ClavexLogo } from '@/components/logo/ClavexLogo'
 
 type NavItem = { to: string; icon: LucideIcon; label: string; end?: boolean }
@@ -137,6 +138,7 @@ export default function TenantLayout() {
         { to: `${base}/stream`,          icon: Zap,            label: 'Clavex Stream'     },
         { to: `${base}/webhooks`,        icon: Webhook,        label: 'Webhooks'          },
         { to: `${base}/sessions`,        icon: Activity,       label: 'Sessions'          },
+        ...reservedTenantNavigation(base),
         { to: `${base}/custom-domains`,  icon: Globe,          label: 'Custom Domains'    },
       ],
     },

@@ -259,7 +259,7 @@ func Verify(raw string, a Authority, expectedID, audience string, maxRemaining i
 	}
 	seen := map[string]bool{}
 	var verified *jwt.RegisteredClaims
-	var verifiedKeyID string
+ var verifiedKeyID string
 	for _, data := range bundle.Keys {
 		var meta map[string]any
 		if json.Unmarshal(data, &meta) != nil {
@@ -306,7 +306,7 @@ func Verify(raw string, a Authority, expectedID, audience string, maxRemaining i
 		_, e = jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) { return public, nil }, jwt.WithValidMethods([]string{alg}), jwt.WithExpirationRequired(), jwt.WithAudience(audience), jwt.WithIssuedAt(), jwt.WithTimeFunc(func() time.Time { return now }))
 		if e == nil {
 			verified = claims
-			verifiedKeyID = keyID
+ verifiedKeyID = keyID
 		}
 	}
 	if verified == nil || verified.Subject != expectedID || len(verified.Audience) != 1 || verified.Audience[0] != audience || verified.ExpiresAt == nil || verified.ExpiresAt.Sub(now) > time.Duration(maxRemaining)*time.Second {

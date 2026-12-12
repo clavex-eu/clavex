@@ -340,6 +340,7 @@ func (h *OIDCHandler) renderDeviceConsentPage(c echo.Context, orgSlug, dcIDStr, 
 		c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
 		return deviceConsentPageTmpl.Execute(c.Response(), data)
 	}
+
 	if !h.deviceCodeInTenant(c, dc) {
 		return echo.ErrNotFound
 	}
@@ -410,6 +411,7 @@ func (h *OIDCHandler) DeviceConsentSubmit(c echo.Context) error {
 	if pErr != nil {
 		return renderErr("An error occurred. Please sign in again.")
 	}
+
 	user, userErr := h.users.GetByID(ctx, userID)
 	if userErr != nil || !user.IsActive || user.OrgID != dc.OrgID || ssoSess.OrgID != dc.OrgID.String() {
 		return echo.ErrForbidden
@@ -448,8 +450,7 @@ func (h *OIDCHandler) DeviceConsentSubmit(c echo.Context) error {
 
 // ── §3.5 Token polling: grant_type=urn:ietf:params:oauth:grant-type:device_code
 
-// deviceCodeInTenant binds every device-request lookup to the active URL tenant.
-// Knowing a request identifier or user code must not cross this boundary.
+// deviceCodeInTenant keeps request lookup, display and approval in the active URL tenant.
 func (h *OIDCHandler) deviceCodeInTenant(c echo.Context, dc *repository.DeviceCode) bool {
 	org, err := h.orgs.GetBySlug(c.Request().Context(), c.Param("org_slug"))
 	return err == nil && org.IsActive && dc.OrgID == org.ID

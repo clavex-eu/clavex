@@ -15,7 +15,7 @@ build, configuration and profiles; it is not a certification claim.
 | Suite upstream | https://gitlab.com/openid/conformance-suite.git |
 | Suite release / commit | `release-v5.3.4` / `23353b36957d6466010de767c812d2c91ed37638` |
 | Tested backend source | Private revision `cd9f16cbf42052f794e5f0f7c58135c18df610c3` |
-| Tested backend image | `ghcr.io/fcraviolatti/clavex_private:conformance-cd9f16cb` |
+| Tested backend image | Private historical conformance artifact (not publicly distributed; no public-artifact acceptance implied) |
 | Tested image digest | `sha256:7cf71a12b2c3e81428fe287cd8fe4a5476cc418ad386a5d3f35a5c70cfee2bd9` |
 | Laboratory tooling/network correction | Private revision `8deee731` and its ancestors |
 | Runner packages | Playwright 1.64.1, requests 2.34.2 |

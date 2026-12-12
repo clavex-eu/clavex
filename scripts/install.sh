@@ -2,7 +2,7 @@
 # Clavex one-click installer
 #
 # Usage:
-#   curl -fsSL https://get.clavex.eu | sh
+#   curl -fsSL https://get.clavex.eu | bash
 #
 # What it does:
 #   1. Checks prerequisites (Docker, Compose v2, openssl, curl/wget)

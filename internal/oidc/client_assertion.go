@@ -61,6 +61,9 @@ func ValidateClientAssertionJWTWithProfile(
 	invalid := func(desc string) (string, error) {
 		return "", &TokenError{Code: "invalid_client", Description: desc}
 	}
+	if HasWAGTokenType(assertion) {
+		return invalid("unsupported client assertion profile")
+	}
 
 	// ── Step 1: parse unverified to extract clientID from iss/sub ────────────
 	unverified, err := jwt.Parse([]byte(assertion),

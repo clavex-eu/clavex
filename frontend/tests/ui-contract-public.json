@@ -1,0 +1,993 @@
+{
+  "format": 1,
+  "profile": "public",
+  "revision": "c48bea0cc47e4acf54f26ce66f0c07e94872c928",
+  "reviewed_delta": "Canonical composition reorders only the existing Sweden Connect alias among disjoint tenant routes. All 108 route/guard strings, API call arrays and authentication hashes are unchanged; the checker remains order-sensitive.",
+  "files": {
+    "src/App.tsx": {
+      "calls": [],
+      "routes": [
+        "<Route path=\"/login\" element={<LoginPage />} />",
+        "<Route path=\"/comparison\" element={<ComparisonPage />} />",
+        "<Route path=\"/pricing\" element={<PricingPage />} />",
+        "<Route path=\"/credentials\" element={<MarketplacePage />} />",
+        "<Route path=\"/\" element={<SmartRedirect />} />",
+        "<Route\n          path=\"/admin\"\n          element={\n            <RequireSuperAdmin>\n              <SuperAdminLayout />\n            </RequireSuperAdmin>\n          }\n        >",
+        "<RequireSuperAdmin>",
+        "<Route index element={<Navigate to=\"/admin/orgs\" replace />} />",
+        "<Route path=\"orgs\" element={<OrgsPage />} />",
+        "<Route path=\"orgs/:orgId\" element={<OrgDetailPage />} />",
+        "<Route path=\"orgs/:orgId/users\" element={<OrgUsersPage />} />",
+        "<Route path=\"orgs/:orgId/clients\" element={<OrgClientsPage />} />",
+        "<Route path=\"orgs/:orgId/branding\" element={<OrgBrandingPage />} />",
+        "<Route path=\"orgs/:orgId/audit\" element={<OrgAuditPage />} />",
+        "<Route path=\"orgs/:orgId/roles\" element={<OrgRolesPage />} />",
+        "<Route path=\"orgs/:orgId/captcha\" element={<OrgCaptchaPage />} />",
+        "<Route path=\"provision\" element={<ProvisionOrgPage />} />",
+        "<Route path=\"health\" element={<HealthDashboardPage />} />",
+        "<Route path=\"api-keys\" element={<SuperadminAPIKeysPage />} />",
+        "<Route path=\"signing-keys\" element={<SuperadminSigningKeysPage />} />",
+        "<Route path=\"license\" element={<LicensePage />} />",
+        "<Route path=\"spid-instance\" element={<Navigate to=\"/admin/federation-infrastructure\" replace />} />",
+        "<Route path=\"federation-infrastructure\" element={<div className=\"space-y-6\"><OpenIDFederation /><SPIDInstanceConfigPage /></div>} />",
+        "<Route\n          path=\"/admin/:orgSlug\"\n          element={\n            <RequireAuth>\n              <TenantLayout />\n            </RequireAuth>\n          }\n        >",
+        "<RequireAuth>",
+        "<Route index element={<TenantDashboard />} />",
+        "<Route path=\"users\" element={<TenantUsersPage />} />",
+        "<Route path=\"roles\" element={<TenantRolesPage />} />",
+        "<Route path=\"groups\" element={<TenantGroupsPage />} />",
+        "<Route path=\"clients\" element={<TenantClientsPage />} />",
+        "<Route path=\"client-scopes\" element={<TenantClientScopesPage />} />",
+        "<Route path=\"branding\" element={<TenantBrandingPage />} />",
+        "<Route path=\"captcha\" element={<TenantCaptchaPage />} />",
+        "<Route path=\"audit\" element={<TenantAuditPage />} />",
+        "<Route path=\"ldap\" element={<TenantLdapPage />} />",
+        "<Route path=\"sessions\" element={<TenantSessionsPage />} />",
+        "<Route path=\"settings\" element={<TenantSettingsPage />} />",
+        "<Route path=\"webhooks\" element={<TenantWebhooksPage />} />",
+        "<Route path=\"scim-push\" element={<TenantScimPushPage />} />",
+        "<Route path=\"sweden-connect\" element={<Navigate to=\"../euroid/sweden-connect/configuration\" replace />} />",
+        "<Route path=\"identity-providers\" element={<TenantIdentityProvidersPage />} />",
+        "<Route path=\"openid-federation\" element={<TenantOpenIDFederation />} />",
+        "<Route path=\"euroid/:scheme?/:section?\" element={<EuroID />} />",
+        "<Route path=\"spid\" element={<Navigate to=\"../euroid/spid/configuration\" replace />} />",
+        "<Route path=\"credentials\" element={<CredentialStatusPage />} />",
+        "<Route path=\"risk-dashboard\" element={<RiskDashboardPage />} />",
+        "<Route path=\"security/breached-passwords\" element={<BreachedPasswordsPage />} />",
+        "<Route path=\"shield-dashboard\" element={<ShieldDashboardPage />} />",
+        "<Route path=\"verified-credentials\" element={<VerifiedCredentialsPage />} />",
+        "<Route path=\"marketplace\" element={<MarketplaceListingsPage />} />",
+        "<Route path=\"credential-schema-generator\" element={<CredentialSchemaGeneratorPage />} />",
+        "<Route path=\"credential-analytics\" element={<CredentialAnalyticsPage />} />",
+        "<Route path=\"custom-domains\" element={<CustomDomainsPage />} />",
+        "<Route path=\"policy-simulate\" element={<PolicySimulatePage />} />",
+        "<Route path=\"policy-batch-simulate\" element={<PolicyBatchSimulatePage />} />",
+        "<Route path=\"grants\" element={<TenantGrantsPage />} />",
+        "<Route path=\"eidas\" element={<Navigate to=\"../euroid/eidas/configuration\" replace />} />",
+        "<Route path=\"policy-editor\" element={<PolicyEditorPage />} />",
+        "<Route path=\"login-intelligence\" element={<LoginIntelligencePage />} />",
+        "<Route path=\"lockout-admin\" element={<LockoutAdminPage />} />",
+        "<Route path=\"stream\" element={<StreamDevPage />} />",
+        "<Route path=\"ssf-streams\" element={<SSFStreamsPage />} />",
+        "<Route path=\"cae-monitor\" element={<CAEMonitorPage />} />",
+        "<Route path=\"passkey-policy\" element={<PasskeyPolicyPage />} />",
+        "<Route path=\"passkey-exchange\" element={<PasskeyExchangePage />} />",
+        "<Route path=\"mds-catalog\" element={<MDSCatalogPage />} />",
+        "<Route path=\"credential-offers\" element={<CredentialOffersPage />} />",
+        "<Route path=\"onboarding\" element={<OnboardingWizardPage />} />",
+        "<Route path=\"wallet-verifier\" element={<WalletVerifierPage />} />",
+        "<Route path=\"eidas-rp-metadata\" element={<Navigate to=\"../euroid/eidas/metadata\" replace />} />",
+        "<Route path=\"scim-compliance\" element={<SCIMCompliancePage />} />",
+        "<Route path=\"lifecycle-rules\" element={<LifecycleRulesPage />} />",
+        "<Route path=\"access-reviews\" element={<AccessReviewsPage />} />",
+        "<Route path=\"login-flows\" element={<LoginFlowsPage />} />",
+        "<Route path=\"ai-assistant\" element={<AIAssistantPage />} />",
+        "<Route path=\"ip-rules\" element={<IPRulesPage />} />",
+        "<Route path=\"service-accounts\" element={<ServiceAccountsPage />} />",
+        "<Route path=\"agent-tokens\" element={<AgentTokensPage />} />",
+        "<Route path=\"api-keys\" element={<APIKeysPage />} />",
+        "<Route path=\"key-rotation\" element={<KeyRotationPage />} />",
+        "<Route path=\"actions\" element={<ActionsV2Page />} />",
+        "<Route path=\"wsfed-rps\" element={<WsFedRPsPage />} />",
+        "<Route path=\"app-families\" element={<AppFamiliesPage />} />",
+        "<Route path=\"qtsp-assessment\" element={<QTSPAssessmentPage />} />",
+        "<Route path=\"pam\" element={<PAMPage />} />",
+        "<Route path=\"device-ca\" element={<DeviceCAPage />} />",
+        "<Route path=\"fga\" element={<FGAPage />} />",
+        "<Route path=\"admin-delegation\" element={<AdminDelegationPage />} />",
+        "<Route path=\"entity-review\" element={<EntityReviewPage />} />",
+        "<Route path=\"cross-org-trust\" element={<CrossOrgTrustPage />} />",
+        "<Route path=\"compliance\" element={<CompliancePage />} />",
+        "<Route path=\"security-center\" element={<SecurityCenterPage />} />",
+        "<Route path=\"enrichment-hook\" element={<EnrichmentHookPage />} />",
+        "<Route path=\"rate-limits\" element={<RateLimitsPage />} />",
+        "<Route path=\"email-policy\" element={<EmailPolicyPage />} />",
+        "<Route path=\"login-template\" element={<LoginTemplatePage />} />",
+        "<Route path=\"auto-enroll\" element={<AutoEnrollPage />} />",
+        "<Route path=\"lifecycle-report\" element={<LifecycleReportPage />} />",
+        "<Route path=\"audit-sinks\" element={<AuditSinksPage />} />",
+        "<Route path=\"*\" element={<Navigate to=\"/\" replace />} />",
+        "<Route\n          path=\"/portal/:orgSlug\"\n          element={\n            <RequireAuth>\n              <PortalLayout />\n            </RequireAuth>\n          }\n        >",
+        "<RequireAuth>",
+        "<Route index element={<Navigate to=\"sso\" replace />} />",
+        "<Route path=\"sso\"     element={<SSOPortalPage />}     />",
+        "<Route path=\"scim\"    element={<SCIMPortalPage />}    />",
+        "<Route path=\"domains\" element={<DomainsPortalPage />} />",
+        "<Route path=\"mfa\"     element={<MFAPortalPage />}     />",
+        "<Route path=\"my-agents\" element={<MyAgentGrantsPage />} />"
+      ]
+    },
+    "src/components/AccessReviewsPage.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/access-reviews`,{\n        name:          form.name,\n        description:   form.description || undefined,\n        frequency:     form.frequency,\n        starts_at:     form.starts_at ? new Date(form.starts_at).toISOString() : undefined,\n        ends_at:       form.ends_at   ? new Date(form.ends_at).toISOString()   : undefined,\n        reminder_days: days,\n        auto_revoke:   form.auto_revoke,\n      })",
+        "api.get(`/organizations/${orgId}/access-reviews/${campaign.id}/items`)",
+        "api.post(`/organizations/${orgId}/access-reviews/${campaign.id}/launch`)",
+        "api.delete(`/organizations/${orgId}/access-reviews/${campaign.id}`)",
+        "api.get(`/organizations/${orgId}/access-reviews`)"
+      ],
+      "routes": []
+    },
+    "src/components/AuditLogPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/audit`)"
+      ],
+      "routes": []
+    },
+    "src/components/BrandingPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/branding`)",
+        "api.put(`/organizations/${orgId}/branding`,body)"
+      ],
+      "routes": []
+    },
+    "src/components/ClientScopesPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/client-scopes`)",
+        "api.post(`/organizations/${orgId}/client-scopes`,body)",
+        "api.delete(`/organizations/${orgId}/client-scopes/${id}`)",
+        "api.put(`/organizations/${orgId}/client-scopes/${scope.id}`,{\n        name: scope.name,\n        description: scope.description,\n        is_default: !scope.is_default,\n      })"
+      ],
+      "routes": []
+    },
+    "src/components/ClientsPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/clients/${clientId}/branding`)",
+        "api.put(`/organizations/${orgId}/clients/${clientId}/branding`,form)",
+        "api.delete(`/organizations/${orgId}/clients/${clientId}/branding`)",
+        "api.get(`/organizations/${orgId}/clients/${clientId}/mappers`)",
+        "api.post(`/organizations/${orgId}/clients/${clientId}/mappers`,body)",
+        "api.delete(`/organizations/${orgId}/clients/${clientId}/mappers/${id}`)",
+        "api.get(`/organizations/${orgId}/clients`)",
+        "api.post(`/organizations/${orgId}/clients`,body)",
+        "api.patch(`/organizations/${orgId}/clients/${id}`,body)",
+        "api.delete(`/organizations/${orgId}/clients/${id}`)",
+        "api.post(`/organizations/${orgId}/clients/${id}/secret`)"
+      ],
+      "routes": []
+    },
+    "src/components/ConsentGrantsPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/grants`)",
+        "api.delete(`/organizations/${orgId}/grants/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/components/EnterpriseSAMLProvider.tsx": {
+      "calls": [
+        "api.get(target)",
+        "api.get('/organizations/' + orgId + '/federation-credentials')",
+        "api.get(target + '/enrollments')",
+        "api.put(target,body)",
+        "api.post(target,body)",
+        "api.post(target + path,body)",
+        "api.get(target + '/metadata',{ responseType: 'blob' })"
+      ],
+      "routes": []
+    },
+    "src/components/FederatedIdentityLifecycle.tsx": {
+      "calls": [
+        "api.get(`${orgPath(orgId)}/users/${id}`)",
+        "api.get(orgPath(orgId) + '/users',{\n      params: { q: query, limit: 30 }, signal,\n    })"
+      ],
+      "routes": []
+    },
+    "src/components/FederationCredentials.tsx": {
+      "calls": [
+        "api.get(path)",
+        "api.get(path + '/audit')",
+        "api.put(path + suffix,body)",
+        "api.post(path + suffix,body)"
+      ],
+      "routes": []
+    },
+    "src/components/IdentityProvidersPage.tsx": {
+      "calls": [
+        "api.patch(`/organizations/${orgId}/identity-providers/${editing.id}`,body)",
+        "api.post(`/organizations/${orgId}/identity-providers`,body)",
+        "api.delete(`/organizations/${orgId}/identity-providers/${id}`)",
+        "api.get(enterpriseSAMLRoot(orgId))"
+      ],
+      "routes": []
+    },
+    "src/components/LifecycleRulesPage.tsx": {
+      "calls": [
+        "api.put(`/organizations/${orgId}/lifecycle-rules/${rule!.id}`,data)",
+        "api.post(`/organizations/${orgId}/lifecycle-rules`,data)",
+        "api.delete(`/organizations/${orgId}/lifecycle-rules/${rule.id}`)",
+        "api.get(`/organizations/${orgId}/lifecycle-rules`)"
+      ],
+      "routes": []
+    },
+    "src/components/LoginFlowsPage.tsx": {
+      "calls": [
+        "api.get(flowBase(orgId))",
+        "api.post(flowBase(orgId),d)",
+        "api.delete(`${flowBase(orgId)}/${id}`)",
+        "api.put(`${flowBase(orgId)}/${f.id}`,{ ...f, is_active: !f.is_active })",
+        "api.put(`${flowBase(orgId)}/${flowId}/steps`,s)"
+      ],
+      "routes": []
+    },
+    "src/components/NationalIdentity.tsx": {
+      "calls": [
+        "api.get(policyPath)",
+        "api.get(apiRoot + '/enrollments')",
+        "api.get(org + '/spid/identity-idps',{ params: { include_test: true } })",
+        "api.get(org + '/federation-credentials')",
+        "api.get(apiRoot + '/federation-status')",
+        "api.put(policyPath,isSPID ? {\n      expected_revision: value.revision, policy: value.policy,\n      self_service_linking: !!value.self_service_linking, verified_attribute_matching: !!value.verified_attribute_matching,\n    } : { expected_revision: value.revision, settings: {\n      policy: value.policy, self_service_linking: !!value.self_service_linking, issuer: value.issuer,\n      ...(isBroker ? { verified_attribute_matching: attributeSupported && !!value.verified_attribute_matching, federation: value.federation && { ...value.federation, required_trust_marks: value.federation.required_trust_marks?.filter(Boolean) }, public_key_pem: value.federation ? undefined : value.public_key_pem, algorithm: value.federation || value.verification_mode === 'oauth2' ? undefined : value.algorithm || 'RS256', required_acr: registrationAssurance || value.required_acr, map_roles: isEnterprise && !!value.map_roles } : {}),\n      ...(isBundID ? { idp_signing_sha256: value.idp_signing_sha256 } : {}),\n    } })",
+        "api.post(apiRoot + input.path,input.body)"
+      ],
+      "routes": []
+    },
+    "src/components/NationalProviderForms.tsx": {
+      "calls": [
+        "api.post(orgPath(orgId) + '/' + scheme,body)",
+        "api.put(endpoint + '/config',body)",
+        "api.post(orgPath(orgId) + '/identity-providers/bundid-saml/import-credential',{ expected_updated_at })",
+        "api.get(endpoint + '/metadata',{ responseType: 'blob' })"
+      ],
+      "routes": []
+    },
+    "src/components/RolesPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/roles/${roleId}/children`)",
+        "api.put(`/organizations/${orgId}/roles/${roleId}/children/${cid}`)",
+        "api.delete(`/organizations/${orgId}/roles/${roleId}/children/${cid}`)",
+        "api.get(`/organizations/${orgId}/roles`)",
+        "api.post(`/organizations/${orgId}/roles`,body)",
+        "api.delete(`/organizations/${orgId}/roles/${roleId}`)"
+      ],
+      "routes": []
+    },
+    "src/components/ScimPushPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/scim-push`)",
+        "api.post(`/organizations/${orgId}/scim-push`,body)",
+        "api.patch(`/organizations/${orgId}/scim-push/${id}`,body)",
+        "api.delete(`/organizations/${orgId}/scim-push/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/components/SessionsPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/sessions`)",
+        "api.delete(`/organizations/${orgId}/sessions/${id}`)",
+        "api.get(`/organizations/${orgId}/users/${userId}/sessions`)",
+        "api.delete(`/organizations/${orgId}/users/${userId}/sessions`)"
+      ],
+      "routes": []
+    },
+    "src/components/SettingsPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/password-policy`)",
+        "api.put(`/organizations/${orgId}/password-policy`,body)",
+        "api.get(`/organizations/${orgId}/smtp`)",
+        "api.put(`/organizations/${orgId}/smtp`,body)",
+        "api.post(`/organizations/${orgId}/smtp/test`,{ to: testEmail })"
+      ],
+      "routes": []
+    },
+    "src/components/SwedenConnectProvider.tsx": {
+      "calls": [
+        "api.get(root + '/enrollments')",
+        "api.put(root + action.path,action.body)",
+        "api.post(root + action.path,action.body)",
+        "api.get(root + '/credentials/encryption-preview',{ responseType: 'blob' })"
+      ],
+      "routes": []
+    },
+    "src/components/UsersPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/users`)",
+        "api.get(`/organizations/${orgId}/roles`)",
+        "api.post(`/organizations/${orgId}/users`,body)",
+        "api.delete(`/organizations/${orgId}/users/${id}`)",
+        "api.patch(`/organizations/${orgId}/users/${id}`,{ is_email_verified: true })",
+        "api.post(`/organizations/${orgId}/users/import`,fd,{\n        headers: { 'Content-Type': 'multipart/form-data' },\n      })",
+        "api.put(`/organizations/${orgId}/roles/${roleId}/users/${userId}`)",
+        "api.put(`/organizations/${orgId}/users/${userId}/required-actions`,{ actions })",
+        "api.put(`/organizations/${orgId}/users/${userId}/attributes`,attrs)",
+        "api.get(`/organizations/${orgId}/users/${showDevices!.id}/trusted-devices`)",
+        "api.delete(`/organizations/${orgId}/users/${showDevices!.id}/trusted-devices/${deviceId}`)",
+        "api.delete(`/organizations/${orgId}/users/${showDevices!.id}/trusted-devices`)"
+      ],
+      "routes": []
+    },
+    "src/components/WebhooksPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/webhooks/${webhook.id}/deliveries`)",
+        "api.post(`/organizations/${orgId}/webhooks/${webhook.id}/deliveries/${deliveryId}/retry`)",
+        "api.get(`/organizations/${orgId}/webhooks`)",
+        "api.post(`/organizations/${orgId}/webhooks`,body)",
+        "api.patch(`/organizations/${orgId}/webhooks/${id}`,body)",
+        "api.delete(`/organizations/${orgId}/webhooks/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/components/federation/OpenIDFederation.tsx": {
+      "calls": [
+        "api.get(path)",
+        "api.get(owner + '/federation-credentials')",
+        "api.put(path,{\n        platform_revision: data.authority.platform_revision,\n        tenant_revision: data.authority.tenant_revision,\n        ...(importBootstrap ? { import_bootstrap: true } : {\n          settings: { ...settings, authority_hints: hints.split(/\\s+/).filter(Boolean),\n            required_rp_trust_marks: rpMarks.split(/\\s+/).filter(Boolean),\n            required_op_trust_marks: opMarks.split(/\\s+/).filter(Boolean),\n            ...(orgId ? {\n              resolve_subjects: resolveSubjects.split(/\\s+/).filter(Boolean),\n              wallet_federation: walletEnabled ? {\n                version: 'draft-06', trust_anchor: walletAnchor.trim(),\n                wallet_providers: walletProviders.split(/\\s+/).filter(Boolean),\n                credential_issuers: walletIssuers.split(/\\s+/).filter(Boolean),\n                issuance_types: issuanceTypes.split(/\\s+/).filter(Boolean),\n                verifier_queries: JSON.parse(verifierQueries),\n                required_marks: JSON.parse(walletMarks),\n              } : undefined,\n            } : {}) },\n        }),\n      })",
+        "api.get(path,{ params: { status: 'all' } })",
+        "api.put(path,body,{ params: { entity_id: entity } })",
+        "api.post(path,body)",
+        "api.delete(path,{ params: { entity_id: entity } })",
+        "api.post(base + '/trust-mark-types',{ trust_mark_id: type })",
+        "api.post(base + '/trust-marks',{ trust_mark_id: type, sub: entity })",
+        "api.delete(base + '/trust-marks',{ data: { trust_mark_id: type, sub: entity } })",
+        "api.get(path + '/detail',{ params: { entity_id: sub.entity_id } })"
+      ],
+      "routes": []
+    },
+    "src/lib/federationProviders.ts": {
+      "calls": [
+        "api.get(path)",
+        "api.get(providerPath(orgId))"
+      ],
+      "routes": []
+    },
+    "src/lib/logout.ts": {
+      "calls": [
+        "api.post('/auth/logout')"
+      ],
+      "routes": []
+    },
+    "src/pages/Login.tsx": {
+      "calls": [
+        "api.post('/auth/login',{ org_slug: orgSlug, email, password })"
+      ],
+      "routes": []
+    },
+    "src/pages/admin/CaptchaPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/captcha`)",
+        "api.put(`/organizations/${orgId}/captcha`,{\n        provider,\n        site_key: siteKey,\n        secret_key: secretKey,\n        is_active: isActive,\n      })",
+        "api.delete(`/organizations/${orgId}/captcha`)"
+      ],
+      "routes": []
+    },
+    "src/pages/admin/Orgs.tsx": {
+      "calls": [
+        "api.get('/organizations')"
+      ],
+      "routes": []
+    },
+    "src/pages/admin/SPIDInstanceConfig.tsx": {
+      "calls": [
+        "api.get('/spid/instance-config')",
+        "api.put('/spid/instance-config',payload)",
+        "api.post('/spid/instance-config/import-credential',{ expected_updated_at })",
+        "api.get('/spid/metadata',{ responseType: 'blob' })"
+      ],
+      "routes": []
+    },
+    "src/pages/portal/MyAgentGrants.tsx": {
+      "calls": [
+        "api.get('/me/agent-tokens')",
+        "api.delete(`/me/agent-tokens/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/portal/SelfServePortal.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/identity-providers`)",
+        "api.post(`/organizations/${orgId}/identity-providers`,body)",
+        "api.delete(`/organizations/${orgId}/identity-providers/${id}`)",
+        "api.get(`/organizations/${orgId}/scim/tokens`)",
+        "api.post(`/organizations/${orgId}/scim/tokens`,{ name: 'IT Admin token' })",
+        "api.delete(`/organizations/${orgId}/scim/tokens/${id}`)",
+        "api.get(`/organizations/${orgId}`)",
+        "api.patch(`/organizations/${orgId}`,{ auto_enroll_domains: domains })",
+        "api.get(`/organizations/${orgId}`)",
+        "api.patch(`/organizations/${orgId}`,{ mfa_required: required })"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/APIKeys.tsx": {
+      "calls": [
+        "api.get('/superadmin/api-keys')",
+        "api.post('/superadmin/api-keys',body)",
+        "api.delete(`/superadmin/api-keys/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/HealthDashboard.tsx": {
+      "calls": [
+        "api.post('/superadmin/rotate-signing-key')",
+        "api.post('/superadmin/rotate-enc-key')",
+        "api.get('/superadmin/health')",
+        "api.get('/superadmin/license')"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/License.tsx": {
+      "calls": [
+        "api.get('/superadmin/license')",
+        "api.get('/superadmin/license/installation-id')",
+        "api.put('/superadmin/license',{ token: tok })"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/OrgDetail.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}`)",
+        "api.patch(`/organizations/${orgId}`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/Orgs.tsx": {
+      "calls": [
+        "api.get('/organizations')",
+        "api.post('/organizations',body)"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/ProvisionOrg.tsx": {
+      "calls": [
+        "api.post('/organizations/provision',body)"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/SigningKeys.tsx": {
+      "calls": [
+        "api.put(`/superadmin/signing-keys/${entry.key_kind}`,body)",
+        "api.post(meta.rotatePath)",
+        "api.get('/organizations')",
+        "api.get('/superadmin/signing-keys')"
+      ],
+      "routes": []
+    },
+    "src/pages/superadmin/WalletIssuerCertificates.tsx": {
+      "calls": [
+        "api.get(`/superadmin/organizations/${orgId}/mdoc/vault-signers`)",
+        "api.post(`/superadmin/organizations/${orgId}/mdoc/issuers`,{\n        display_name: name.trim(), doc_type: docType.trim(), ds_certificate_pem: cert.trim(),\n        iaca_certificate_pem: ca.trim(), validity_hours: hours,\n        ...(backend === 'local' ? { ds_private_key_pem: privateKey } : { vault_signer_ref: profile }),\n        replace_existing: !!existing && replace,\n      })",
+        "api.get(`/superadmin/organizations/${orgId}/mdoc/issuers`)",
+        "api.delete(`/superadmin/organizations/${orgId}/mdoc/issuers/${issuer.id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/AIAssistant.tsx": {
+      "calls": [
+        "api.put(`/organizations/${orgId}/ai/config`,{\n        anthropic_api_key: key.trim() || null,\n      })",
+        "api.post(endpoint!,body)",
+        "api.get(`/organizations/${orgId}/ai/config`,{ signal })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/APIKeys.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/api-keys`)",
+        "api.get(`/organizations/${orgId}/my-admin-permissions`)",
+        "api.get('/admin-roles/permissions')",
+        "api.post(`/organizations/${orgId}/api-keys`,body)",
+        "api.delete(`/organizations/${orgId}/api-keys/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/ActionsV2.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/actions/targets`)",
+        "api.get(`/organizations/${orgId}/actions/executions`)",
+        "api.put(`/organizations/${orgId}/actions/targets/${f.name}`,{\n        url: f.url,\n        timeout_ms: f.timeout_ms,\n        ...(f.signing_secret ? { signing_secret: f.signing_secret } : {}),\n        is_active: f.is_active,\n      })",
+        "api.delete(`/organizations/${orgId}/actions/targets/${id}`)",
+        "api.post(`/organizations/${orgId}/actions/executions`,f)",
+        "api.put(`/organizations/${orgId}/actions/executions/${id}`,body)",
+        "api.delete(`/organizations/${orgId}/actions/executions/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/AdminDelegation.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/users`,{ params: { search, limit: 10 } })",
+        "api.put(`/organizations/${orgId}/users/${userId}/admin-roles/${role.id}`)",
+        "api.delete(`/organizations/${orgId}/users/${userId}/admin-roles/${role.id}`)",
+        "api.patch(`/organizations/${orgId}/admin-roles/${role.id}`,{\n        name, description: desc, permissions: perms,\n      })",
+        "api.delete(`/organizations/${orgId}/admin-roles/${role.id}`)",
+        "api.get(`/organizations/${orgId}/admin-roles`)",
+        "api.get('/admin-roles/permissions')",
+        "api.get(`/organizations/${orgId}/my-admin-permissions`)",
+        "api.post(`/organizations/${orgId}/admin-roles`,{ name, description: desc, permissions: perms })",
+        "api.post(`/organizations/${orgId}/admin-roles/system/ensure`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/AgentTokens.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/agent-tokens`)",
+        "api.get(`/organizations/${orgId}/agent-tokens/mcp-scopes`)",
+        "api.post(`/organizations/${orgId}/agent-tokens`,body)",
+        "api.delete(`/organizations/${orgId}/agent-tokens/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/AppFamilies.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/app-families`)",
+        "api.post(`/organizations/${orgId}/app-families`,body)",
+        "api.delete(`/organizations/${orgId}/app-families/${id}`)",
+        "api.post(`/organizations/${orgId}/app-families/${familyId}/members`,{ client_id: clientId })",
+        "api.delete(`/organizations/${orgId}/app-families/${familyId}/members/${clientId}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/AuditSinks.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/audit/sinks`)",
+        "api.post(`/organizations/${orgId}/audit/sinks`,body)",
+        "api.patch(`/organizations/${orgId}/audit/sinks/${id}`,{ is_active: active })",
+        "api.patch(`/organizations/${orgId}/audit/sinks/${id}`,{ config })",
+        "api.delete(`/organizations/${orgId}/audit/sinks/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/AutoEnroll.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/auto-enroll`)",
+        "api.get(`/organizations/${orgId}/roles`)",
+        "api.put(`/organizations/${orgId}/auto-enroll`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/BreachedPasswords.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/security/breached-passwords`,{\n        params: { page, per_page: PER_PAGE },\n      })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CAEMonitor.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/ssf/streams`)",
+        "api.post(`/${orgSlug}/ssf/stream/verify`,{ state: 'cae-test' },{\n        headers: { Authorization: `Bearer ${stream.client_id}` },\n      })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/Compliance.tsx": {
+      "calls": [
+        "api.get(base)",
+        "api.post(base,toPayload(form))",
+        "api.put(`${base}/${id}`,toPayload(form))",
+        "api.delete(`${base}/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CredentialAnalytics.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/oid4vci/analytics/summary`,{ signal, params: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) } })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CredentialOffers.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/oid4vci/offers`,body)",
+        "api.patch(`/organizations/${orgId}/oid4vci/configs/${config.id}`,{\n        source_idp_type: idpType || null,\n        claims_mapping: mapping,\n      })",
+        "api.post(`/organizations/${orgId}/oid4vci/offers/${offerId}/send`,{ channel, to: to || undefined })",
+        "api.get(`/organizations/${orgId}/oid4vci/configs`)",
+        "api.get(`/organizations/${orgId}/oid4vci/offers`)",
+        "api.post(`/organizations/${orgId}/oid4vci/catalog/${preset}`,{})"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CredentialSchemaGenerator.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/ai/suggest-credential-schema`,{ description: desc, lang })",
+        "api.post(`/organizations/${orgId}/oid4vci/configs`,{\n          vct:           schema.vct,\n          display_name:  schema.display_name,\n          description:   schema.description || undefined,\n          claims_mapping: schema.claims_mapping,\n          ttl_seconds:   schema.ttl_seconds,\n          category:      schema.category,\n          schema_fields: schema.schema_fields,\n        })",
+        "api.patch(`/organizations/${orgId}/oid4vci/configs/${configId}`,{\n          selective_disclosure: schema.selective_disclosure ?? true,\n          source_idp_type:      schema.source_idp_type ?? null,\n        })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CredentialStatus.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/oid4vci/issued/${cred.id}/revoke`,{ reason })",
+        "api.get(`/organizations/${orgId}/oid4vci/issued`)",
+        "api.get(`/organizations/${orgId}/oid4vp/sessions`)",
+        "api.post(`/organizations/${orgId}/oid4vci/issued/${cred.id}/restore`)",
+        "api.post(`/organizations/${orgId}/oid4vci/issued/${cred.id}/suspend`,{})"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CrossOrgTrust.tsx": {
+      "calls": [
+        "api.get(base)",
+        "api.get(`${base}/inbound`)",
+        "api.post(base,{\n      ...body,\n      max_token_ttl: body.max_token_ttl ? parseInt(body.max_token_ttl, 10) : undefined,\n    })",
+        "api.delete(`${base}/${id}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/CustomDomains.tsx": {
+      "calls": [
+        "api.put(`/organizations/${orgId}/custom-domains/${domain.id}/certificate`,{\n        cert_pem: cert, key_pem: key,\n      })",
+        "api.get(`/organizations/${orgId}/custom-domains`,{ signal })",
+        "api.post(`/organizations/${orgId}/custom-domains`,{ domain: d })",
+        "api.post(`/organizations/${orgId}/custom-domains/${id}/verify`,{})",
+        "api.delete(`/organizations/${orgId}/custom-domains/${id}/certificate`)",
+        "api.delete(`/organizations/${orgId}/custom-domains/${id}`,fallback\n        ? { headers: { 'X-Clavex-Confirm-Fallback': fallback } }\n        : undefined)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/Dashboard.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/security-posture`)",
+        "api.get(`/organizations/${orgId}/users`)",
+        "api.get(`/organizations/${orgId}/roles`)",
+        "api.get(`/organizations/${orgId}/clients`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/DeviceCA.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/devices/ca`)",
+        "api.put(`/organizations/${orgId}/devices/ca`,body)",
+        "api.delete(`/organizations/${orgId}/devices/ca`)",
+        "api.post(`/organizations/${orgId}/devices/${body.device_id}/enrollment-secrets`,body.fleet_id ? { fleet_id: body.fleet_id } : {})"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/EidasPage.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/eidas`)",
+        "api.put(`/organizations/${orgId}/eidas`,cfg)",
+        "api.post(`/organizations/${orgId}/eidas/credentials/import`,{\n        expected_updated_at: cfg.updated_at,\n      })",
+        "api.get(`/organizations/${orgId}/eidas/metadata`,{ responseType: 'blob' })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/EidasRPMetadata.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/eidas-rp-metadata?${params}`,{ responseType: 'blob' })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/EmailPolicy.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/email-policy`)",
+        "api.put(`/organizations/${orgId}/email-policy`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/EnrichmentHook.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/enrichment-hook`)",
+        "api.put(`/organizations/${orgId}/enrichment-hook`,body)",
+        "api.delete(`/organizations/${orgId}/enrichment-hook`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/EntityReview.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/entity-review/decide`,{\n        token: item.review_token,\n        decision,\n        comment: comment.trim() || undefined,\n      })",
+        "api.get(`/organizations/${orgId}/entity-review-campaigns/${campaign.id}/items`)",
+        "api.post(`/organizations/${orgId}/entity-review-campaigns/${campaign.id}/activate`,{\n        reviewer_id: rid,\n      })",
+        "api.delete(`/organizations/${orgId}/entity-review-campaigns/${campaign.id}`)",
+        "api.post(`/organizations/${orgId}/entity-review-campaigns`,{\n        ...form,\n        name: form.name.trim(),\n        description: form.description.trim() || undefined,\n        starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : undefined,\n        ends_at: new Date(form.ends_at).toISOString(),\n      })",
+        "api.get(`/organizations/${orgId}/entity-review-campaigns`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/FGA.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/fga/stores`)",
+        "api.post(`/organizations/${orgId}/fga/stores`)",
+        "api.get(`/organizations/${orgId}/fga/model`)",
+        "api.put(`/organizations/${orgId}/fga/model`,body)",
+        "api.get(`/organizations/${orgId}/fga/templates`)",
+        "api.post(`/organizations/${orgId}/fga/templates/${templateId}/import`)",
+        "api.get(`/organizations/${orgId}/fga/read?${params}`)",
+        "api.post(`/organizations/${orgId}/fga/write`,payload)",
+        "api.post(`/organizations/${orgId}/fga/check`,form)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/Groups.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/groups`)",
+        "api.get(`/organizations/${orgId}/groups/${selected!.id}/members`)",
+        "api.get(`/organizations/${orgId}/groups/${selected!.id}/roles`)",
+        "api.get(`/organizations/${orgId}/users`)",
+        "api.get(`/organizations/${orgId}/roles`)",
+        "api.post(`/organizations/${orgId}/groups`,form)",
+        "api.delete(`/organizations/${orgId}/groups/${id}`)",
+        "api.post(`/organizations/${orgId}/groups/${selected!.id}/members`,{ user_id: userId })",
+        "api.delete(`/organizations/${orgId}/groups/${selected!.id}/members/${userId}`)",
+        "api.post(`/organizations/${orgId}/groups/${selected!.id}/roles`,{ role_id: roleId })",
+        "api.delete(`/organizations/${orgId}/groups/${selected!.id}/roles/${roleId}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/IPRules.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/ip-rules`)",
+        "api.post(`/organizations/${orgId}/ip-rules`,{\n        type: formType,\n        cidr: formCIDR.trim(),\n        notes: formNotes.trim(),\n      })",
+        "api.delete(`/organizations/${orgId}/ip-rules/${ruleId}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/KeyRotation.tsx": {
+      "calls": [
+        "api.put(`/organizations/${orgId}/key-rotation/${entry.key_kind}`,body)",
+        "api.post(`/organizations/${orgId}/key-rotation/${entry.key_kind}/rotate`)",
+        "api.get(`/organizations/${orgId}/key-rotation`)",
+        "api.get(`/organizations/${orgId}/pam/ssh-ca/rotation`)",
+        "api.post(`/organizations/${orgId}/pam/ssh-ca/rotation/start`)",
+        "api.post(`/organizations/${orgId}/pam/ssh-ca/rotation/${id}/abort`)",
+        "api.post(`/organizations/${orgId}/pam/ssh-ca/rotation/${id}/mark-ready`)",
+        "api.post(`/organizations/${orgId}/pam/ssh-ca/rotation/${id}/complete`)",
+        "api.get(`/organizations/${orgId}/devices/ca/rotation`)",
+        "api.post(`/organizations/${orgId}/devices/ca/rotation/start`)",
+        "api.post(`/organizations/${orgId}/devices/ca/rotation/${id}/abort`)",
+        "api.post(`/organizations/${orgId}/devices/ca/rotation/${id}/mark-ready`)",
+        "api.post(`/organizations/${orgId}/devices/ca/rotation/${id}/complete`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/Ldap.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/ldap`,{\n        name: form.name,\n        host: form.host,\n        port: Number(form.port),\n        use_tls: form.use_tls,\n        bind_dn: form.bind_dn || undefined,\n        bind_password: form.bind_password || undefined,\n        base_dn: form.base_dn,\n        user_filter: form.user_filter,\n      })",
+        "api.get(`/organizations/${orgId}/ldap`)",
+        "api.delete(`/organizations/${orgId}/ldap/${id}`)",
+        "api.post(`/organizations/${orgId}/ldap/${id}/sync`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/LifecycleReport.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/lifecycle-report`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/LockoutAdmin.tsx": {
+      "calls": [
+        "api.put(`/organizations/${orgId}/lockout/unlock/${encodeURIComponent(email)}`)",
+        "api.post(`/organizations/${orgId}/lockout/unlock-link`,{ email })",
+        "api.get(`/organizations/${orgId}/lockout`)",
+        "api.delete(`/organizations/${orgId}/lockout`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/LoginIntelligence.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/risk-dashboard`)",
+        "api.get(`/organizations/${orgId}/login-history`,{ params: { limit: 50 } })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/LoginTemplate.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/login-template`)",
+        "api.put(`/organizations/${orgId}/login-template`,body)",
+        "api.delete(`/organizations/${orgId}/login-template`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/MDSCatalog.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/mds/sync`)",
+        "api.get(`/organizations/${orgId}/mds/entries`,{ params })",
+        "api.post(`/organizations/${orgId}/mds/sync`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/MarketplaceListings.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/marketplace/listings`,body)",
+        "api.delete(`/organizations/${orgId}/marketplace/listings/${listing.id}`)",
+        "api.get(`/organizations/${orgId}/marketplace/listings`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/OnboardingWizard.tsx": {
+      "calls": [
+        "api.patch(`/organizations/${orgId}`,{\n      name: org.name || undefined,\n      display_name: org.display_name || undefined,\n    })",
+        "api.put(`/organizations/${orgId}/branding`,{\n      primary_color:   brand.primary_color,\n      logo_url:        brand.logo_url || undefined,\n      welcome_title:   brand.welcome_title,\n      bg_color:        '#ffffff',\n      text_color:      '#1A2332',\n    })",
+        "api.post(`/organizations/${orgId}/users`,{\n      email:      user.email,\n      password:   user.password,\n      first_name: user.first_name || undefined,\n      last_name:  user.last_name  || undefined,\n      role:       'admin',\n    })",
+        "api.post(`/organizations/${orgId}/clients`,{\n      name:          client.name,\n      redirect_uris: [client.redirect_uri],\n      is_public:     client.app_type === 'spa' || client.app_type === 'mobile',\n      grant_types:   client.app_type === 'machine'\n        ? ['client_credentials']\n        : ['authorization_code', 'refresh_token'],\n    })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/PAM.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/pam/access-requests`,{ params: { status, per_page: 50 } })",
+        "api.post(`/organizations/${orgId}/pam/access-requests`,body)",
+        "api.post(`/organizations/${orgId}/pam/access-requests/${id}/approve`,{})",
+        "api.post(`/organizations/${orgId}/pam/access-requests/${id}/deny`,{})",
+        "api.post(`/organizations/${orgId}/pam/access-requests/${id}/revoke`,{ reason: 'Manually revoked' })",
+        "api.get(`/organizations/${orgId}/pam/credentials`)",
+        "api.get(`/organizations/${orgId}/pam/credentials/${rotLogId}/rotation-log`)",
+        "api.post(`/organizations/${orgId}/pam/credentials`,body)",
+        "api.delete(`/organizations/${orgId}/pam/credentials/${id}`)",
+        "api.post(`/organizations/${orgId}/pam/credentials/${id}/checkout`,{ reason: 'Manual checkout' })",
+        "api.post(`/organizations/${orgId}/pam/credentials/unused/return`,{ checkout_id: checkoutId })",
+        "api.get(`/organizations/${orgId}/pam/sessions/${session.id}/events`)",
+        "api.get(`/organizations/${orgId}/pam/sessions`,{ params: { per_page: 50 } })",
+        "api.get(`/organizations/${orgId}/pam/ssh-ca`)",
+        "api.put(`/organizations/${orgId}/pam/ssh-ca`,body)",
+        "api.delete(`/organizations/${orgId}/pam/ssh-ca`)",
+        "api.post(`/organizations/${orgId}/pam/ssh-ca/sign`,body)",
+        "api.get(`/organizations/${orgId}/pam/ssh-ca/public-key`)",
+        "api.get(`/organizations/${orgId}/pam/ssh-ca/public-key`)",
+        "api.get(`/organizations/${orgId}/pam/break-glass/config`)",
+        "api.get(`/organizations/${orgId}/pam/access-requests?status=active&is_break_glass=true`)",
+        "api.post(`/organizations/${orgId}/pam/access-requests/break-glass`,body)",
+        "api.put(`/organizations/${orgId}/pam/break-glass/config`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/PasskeyExchange.tsx": {
+      "calls": [
+        "api.post('/me/passkeys/export',{\n        password: encrypted ? password : '',\n        title: 'My Clavex passkeys',\n      },{ responseType: 'json' })",
+        "api.post('/me/passkeys/import',{\n        password,\n        bundle: bundleContent,\n      })",
+        "api.get('/me/passkeys')",
+        "api.delete(`/me/passkeys/${credId}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/PasskeyPolicy.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/webauthn-policy`)",
+        "api.get(`/organizations/${orgId}/webauthn-policy/preview?${qs}`)",
+        "api.put(`/organizations/${orgId}/webauthn-policy`,policy)",
+        "api.delete(`/organizations/${orgId}/webauthn-policy`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/PolicyBatchSimulate.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/auth-policies/simulate/batch`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/PolicyEditor.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/auth-policies/simulate`,body)",
+        "api.get(`/organizations/${orgId}/auth-policies`)",
+        "api.delete(`/organizations/${orgId}/auth-policies/${rule.id}`)",
+        "api.put(`/organizations/${orgId}/auth-policies/${rule.id}`,payload)",
+        "api.post(`/organizations/${orgId}/auth-policies`,payload)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/PolicySimulate.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/auth-policies/simulate`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/QTSPAssessment.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/qtsp-assessment`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/RateLimits.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/rate-limits`)",
+        "api.put(`/organizations/${orgId}/rate-limits`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/RiskDashboard.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/risk-dashboard`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/SCIMCompliance.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/compliance/scim/audit?${params}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/SPIDConfig.tsx": {
+      "calls": [
+        "api.put(`/organizations/${orgId}/spid/config`,body)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/SSFStreams.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/ssf/stream`)",
+        "api.post(`/organizations/${orgId}/ssf/stream`,s)",
+        "api.patch(`/organizations/${orgId}/ssf/stream`,s)",
+        "api.delete(`/organizations/${orgId}/ssf/stream`)",
+        "api.post(`/organizations/${orgId}/ssf/stream/verify`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/SecurityCenter.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/email-policy`)",
+        "api.put(`/organizations/${orgId}/email-policy`,body)",
+        "api.post(`/organizations/${orgId}/feature-flags`,body)",
+        "api.get(`/organizations/${orgId}/feature-flags/${flag.key}/overrides`)",
+        "api.delete(`/organizations/${orgId}/feature-flags/${flag.key}/overrides`,{ data: body })",
+        "api.get(`/organizations/${orgId}/feature-flags`)",
+        "api.post(`/organizations/${orgId}/feature-flags`,body)",
+        "api.post(`/organizations/${orgId}/feature-flags`,{ key: flag.key, description: flag.description, value: !flag.value })",
+        "api.delete(`/organizations/${orgId}/feature-flags/${key}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/ServiceAccounts.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/service-accounts`)",
+        "api.post(`/organizations/${orgId}/service-accounts`,body)",
+        "api.delete(`/organizations/${orgId}/service-accounts/${id}`)",
+        "api.post(`/organizations/${orgId}/service-accounts/${id}/rotate-secret`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/ShieldDashboard.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/shield-dashboard`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/VerifiedCredentials.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/oid4vci/offers`,body)",
+        "api.patch(`/organizations/${orgId}/oid4vci/configs/${config.id}`,{\n        pre_issuance_webhook_url: hookURL.trim() || null,\n        pre_issuance_webhook_secret: hookSecret.trim() || null,\n      })",
+        "api.get(`/organizations/${orgId}/oid4vci/catalog`)",
+        "api.get(`/organizations/${orgId}/oid4vci/issued`)",
+        "api.post(`/organizations/${orgId}/oid4vci/catalog/seed`,{})"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/WalletTrust.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/mdoc/iaca-roots`)",
+        "api.get(`/organizations/${orgId}/mdoc/iaca-catalog`)",
+        "api.post(`/organizations/${v.orgId}/mdoc/iaca-roots`,{ label: v.label, pem: v.pem, doc_types: v.doc_types })",
+        "api.delete(`/organizations/${v.orgId}/mdoc/iaca-roots/${v.id}`)",
+        "api.post(`/organizations/${v.orgId}/mdoc/iaca-roots`,{ label: a.label, pem: a.pem, doc_types: a.doc_types })"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/WalletVerifier.tsx": {
+      "calls": [
+        "api.post(`/organizations/${orgId}/oid4vp/batch-verify`,{ items })",
+        "api.post(`/${orgSlug}/wallet/request`,{\n        ...(usesDCQL ? { dcql_query: dcqlQuery } : { presentation_definition: definition }),\n        ...(conformance ? { wallet_authorization_endpoint: conformance } : {}),\n      })",
+        "api.get(`/organizations/${orgId}/oid4vp/sessions`)",
+        "api.get(`/organizations/${orgId}/oid4vp/sessions/${requestId}`)"
+      ],
+      "routes": []
+    },
+    "src/pages/tenant/WsFedRPs.tsx": {
+      "calls": [
+        "api.get(`/organizations/${orgId}/wsfed/relying-parties`)",
+        "api.post(`/organizations/${orgId}/wsfed/relying-parties`,formToBody(f))",
+        "api.put(`/organizations/${orgId}/wsfed/relying-parties/${id}`,formToBody(f))",
+        "api.delete(`/organizations/${orgId}/wsfed/relying-parties/${id}`)"
+      ],
+      "routes": []
+    }
+  },
+  "authentication": {
+    "src/lib/api.ts": "e1c737fb7e40e60e286afa40eeee0e139529ab54426eee1d0cc5afcc536d8fea",
+    "src/lib/logout.ts": "3cddc759450e291e1612ba35d313ef4e73c54e5e01e15eabacc476a914179994",
+    "src/lib/runtimeConfig.ts": "6d04c01ad90b1726488ac052d3e5d632bf4b4411fa8a0e063b7d1b65096544cf",
+    "src/stores/auth.ts": "1f1badf1a63726eb971f815249b59a88ee480b8cb9acc8a54447096dcce5bd59"
+  },
+  "historical_public_revision": "b3ef4e8ebfdd4854f35b5f70491edfa998844596"
+}

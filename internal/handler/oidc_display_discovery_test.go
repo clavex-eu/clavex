@@ -138,3 +138,22 @@ func TestHybridACRReportsActualContextWithoutUpgradingRequestedAssurance(t *test
 		}
 	}
 }
+
+func TestDCRPublicClientHasNoStoredSecret(t *testing.T) {
+	f := vciFixture(t)
+	h, _, _ := confidentialWallet(t, f)
+	payload := map[string]any{
+		"client_name":                "Public RP",
+		"redirect_uris":              []string{"https://rp.example/callback"},
+		"token_endpoint_auth_method": "none",
+	}
+	rec := f.request(t, h.Register, "", payload)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var registered map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &registered))
+	require.NotContains(t, registered, "client_secret")
+	client, err := h.clients.GetByClientID(t.Context(), registered["client_id"].(string))
+	require.NoError(t, err)
+	require.Nil(t, client.ClientSecretHash)
+	require.Equal(t, "none", client.TokenEndpointAuthMethod)
+}

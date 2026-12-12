@@ -57,8 +57,8 @@ import (
 	"github.com/clavex-eu/clavex/internal/policy"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/risk"
-	"github.com/clavex-eu/clavex/internal/shield"
 	"github.com/clavex-eu/clavex/internal/session"
+	"github.com/clavex-eu/clavex/internal/shield"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
@@ -66,15 +66,16 @@ import (
 
 // AuthZenHandler serves the OpenID AuthZen 1.0 authorization evaluation API.
 type AuthZenHandler struct {
-	cfg     *config.Config
-	keys    oidc.Signer
-	store   *session.Store
-	policy  *policy.Repository
-	users   *repository.UserRepository
-	orgs    *repository.OrgRepository
-	mfa     *repository.MFARepository
-	history *repository.LoginHistoryRepository
-	groups  *repository.GroupRepository
+	tenantKeySupport
+	cfg          *config.Config
+	keys         oidc.Signer
+	store        *session.Store
+	policy       *policy.Repository
+	users        *repository.UserRepository
+	orgs         *repository.OrgRepository
+	mfa          *repository.MFARepository
+	history      *repository.LoginHistoryRepository
+	groups       *repository.GroupRepository
 	risk         *risk.Scorer
 	shieldClient *shield.Client
 	feedClient   *shield.FeedClient
@@ -172,9 +173,9 @@ type azEvalRequest struct {
 // azEvalResponse is the AuthZen §6 evaluation response.
 type azEvalResponse struct {
 	// Decision is true when the subject is allowed to perform the action.
-	Decision bool           `json:"decision"`
+	Decision bool `json:"decision"`
 	// Context carries optional diagnostics (rule name, reason, etc.).
-	Context  map[string]any `json:"context,omitempty"`
+	Context map[string]any `json:"context,omitempty"`
 }
 
 // ── Batch request / response types ───────────────────────────────────────────
@@ -573,7 +574,11 @@ func (h *AuthZenHandler) Evaluate(c echo.Context) error {
 	}
 
 	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
-	tc := &oidc.TokenConfig{Keys: h.keys, Issuer: issuer}
+	signer, err := h.signerForSlug(ctx, orgSlug, h.keys)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	tc := &oidc.TokenConfig{Keys: signer, Issuer: issuer}
 	_, jti, _, err := tc.VerifyAccessToken(rawToken)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
@@ -625,7 +630,11 @@ func (h *AuthZenHandler) EvaluateBatch(c echo.Context) error {
 	}
 
 	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
-	tc := &oidc.TokenConfig{Keys: h.keys, Issuer: issuer}
+	signer, err := h.signerForSlug(ctx, orgSlug, h.keys)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	tc := &oidc.TokenConfig{Keys: signer, Issuer: issuer}
 	_, jti, _, err := tc.VerifyAccessToken(rawToken)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
@@ -766,7 +775,11 @@ func (h *AuthZenHandler) SubjectAttributes(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "missing Bearer token")
 	}
 	issuer := h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
-	tc := &oidc.TokenConfig{Keys: h.keys, Issuer: issuer}
+	signer, err := h.signerForSlug(ctx, orgSlug, h.keys)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	tc := &oidc.TokenConfig{Keys: signer, Issuer: issuer}
 	_, jti, _, err := tc.VerifyAccessToken(rawToken)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")

@@ -4,8 +4,7 @@ package merkle
 // It is designed to be called periodically (e.g. every 5 minutes) or
 // on-demand via the admin API.
 //
-// Concurrency: Sealer is safe for concurrent callers — it uses DB-level
-// row counting to avoid double-sealing the same rows.
+// V2 sealing uses transactional tenant ownership. Legacy semantics are preserved.
 
 import (
 	"context"
@@ -16,10 +15,12 @@ import (
 	"crypto/rsa"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // SealOptions configures the sealer.
 type SealOptions struct {
+	ResolveKey func(context.Context, uuid.UUID) (*rsa.PrivateKey, string, error)
 	// BatchSize is the number of audit rows per checkpoint. Default: 100.
 	BatchSize int
 	// Key is the RSA private key used to sign checkpoints.
@@ -30,8 +31,9 @@ type SealOptions struct {
 
 // Sealer seals pending audit rows into checkpoints.
 type Sealer struct {
-	repo *repository.AuditRepository
-	opts SealOptions
+	repo          *repository.AuditRepository
+	opts          SealOptions
+	integrityPool *pgxpool.Pool
 }
 
 // NewSealer creates a Sealer with the given options.
@@ -40,6 +42,12 @@ func NewSealer(repo *repository.AuditRepository, opts SealOptions) *Sealer {
 		opts.BatchSize = CheckpointSize
 	}
 	return &Sealer{repo: repo, opts: opts}
+}
+
+// WithIntegrityV2 schedules the optional tenant integrity profiles.
+func (s *Sealer) WithIntegrityV2(pool *pgxpool.Pool) *Sealer {
+	s.integrityPool = pool
+	return s
 }
 
 // SealOrg seals any pending rows for a single org.
@@ -69,7 +77,11 @@ func (s *Sealer) SealOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
 		}
 
 		root := RebuildRoot(jsons)
-		proof, err := Sign(root, prevRoot, s.opts.Key, s.opts.KID, orgID.String(),
+		key, kid, err := s.signingKey(ctx, orgID)
+		if err != nil {
+			return created, err
+		}
+		proof, err := Sign(root, prevRoot, key, kid, orgID.String(),
 			ids[0], ids[len(ids)-1], len(ids))
 		if err != nil {
 			return created, fmt.Errorf("sealer: sign: %w", err)
@@ -136,6 +148,9 @@ func (s *Sealer) RunAllOrgs(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if s.integrityPool != nil {
+				s.runIntegrityCycle(ctx)
+			}
 			orgs, err := s.repo.DistinctOrgIDsWithAuditLogs(ctx)
 			if err != nil {
 				slog.Error("merkle sealer: list orgs", "error", err)
@@ -186,7 +201,11 @@ func (s *Sealer) sealPartial(ctx context.Context, orgID uuid.UUID) (int, error) 
 	}
 
 	root := RebuildRoot(jsons)
-	proof, err := Sign(root, prevRoot, s.opts.Key, s.opts.KID, orgID.String(),
+	key, kid, err := s.signingKey(ctx, orgID)
+	if err != nil {
+		return 0, err
+	}
+	proof, err := Sign(root, prevRoot, key, kid, orgID.String(),
 		ids[0], ids[len(ids)-1], len(ids))
 	if err != nil {
 		return 0, fmt.Errorf("sealer partial: sign: %w", err)
@@ -206,4 +225,11 @@ func (s *Sealer) sealPartial(ctx context.Context, orgID uuid.UUID) (int, error) 
 		return 0, fmt.Errorf("sealer partial: insert: %w", err)
 	}
 	return 1, nil
+}
+
+func (s *Sealer) signingKey(ctx context.Context, org uuid.UUID) (*rsa.PrivateKey, string, error) {
+	if s.opts.ResolveKey != nil {
+		return s.opts.ResolveKey(ctx, org)
+	}
+	return s.opts.Key, s.opts.KID, nil
 }

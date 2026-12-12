@@ -252,12 +252,30 @@ func TestNativePQCUpgrade(t *testing.T) {
 				require.NoError(t, pool.QueryRow(ctx, `SELECT key_enc,status FROM signing_keys WHERE kid='classical-fixture'`).Scan(&unchanged, &status))
 				require.Equal(t, classical, unchanged)
 				require.Equal(t, "active", status)
+				downSQL, readErr := db.HistoricalMigration("000217_native_mldsa_seed.down.sql")
+				require.NoError(t, readErr)
+				_, downErr := pool.Exec(ctx, string(downSQL))
 				if historical || enabled {
-					require.Error(t, db.MigrateTo(pool, 216), "unsupported rollback must be blocked")
+					require.Error(t, downErr, "the unchanged SQL custody guard independently blocks rollback")
 				} else {
-					require.NoError(t, db.MigrateTo(pool, 216))
-					require.NoError(t, db.Migrate(pool))
+					require.NoError(t, downErr)
+					upSQL, readErr := db.HistoricalMigration("000217_native_mldsa_seed.up.sql")
+					require.NoError(t, readErr)
+					_, upErr := pool.Exec(ctx, string(upSQL))
+					require.NoError(t, upErr)
 				}
+				identity, err := db.SelectedMigrationIdentity()
+				require.NoError(t, err)
+				rollbackReason := "admitted lineage boundary"
+				if identity.Head > identity.Baseline {
+					rollbackReason = "future migration rollback requires supported snapshot recovery"
+				}
+				require.ErrorContains(t, db.MigrateTo(pool, identity.Baseline-1), rollbackReason)
+				version, dirty, err := db.MigrateVersion(pool)
+				require.NoError(t, err)
+				require.Equal(t, identity.Head, version)
+				require.False(t, dirty)
+				require.NoError(t, db.Migrate(pool))
 			})
 		}
 	}

@@ -35,7 +35,10 @@ func (h *OID4VPHandler) verifyDCQLResponse(ctx context.Context, raw string, sess
 					return nil, unsupportedWalletProfile()
 				}
 				org := authorities[0].org
-				local := h.localCredentialVerificationKey(presentation, walletTenantIssuer(h.cfg.BaseURL(), org.Slug))
+				local, keyErr := h.tenantLocalCredentialKey(ctx, org.ID, presentation, walletTenantIssuer(h.cfg.BaseURL(), org.Slug))
+				if keyErr != nil {
+					return nil, keyErr
+				}
 				result, err = authorities[0].verify(ctx, presentation, credential.Single, session.Nonce, clientID, local)
 			case credential.Format == "dc+sd-jwt":
 				org, orgErr := h.orgs.GetByID(ctx, session.OrgID)
@@ -43,7 +46,10 @@ func (h *OID4VPHandler) verifyDCQLResponse(ctx context.Context, raw string, sess
 					return nil, orgErr
 				}
 				localIssuer := h.cfg.BaseURL() + "/" + org.Slug
-				localKey := h.localCredentialVerificationKey(presentation, localIssuer)
+				localKey, keyErr := h.tenantLocalCredentialKey(ctx, org.ID, presentation, localIssuer)
+				if keyErr != nil {
+					return nil, keyErr
+				}
 				trusted := make(map[string]crypto.PublicKey, len(h.trustedIssuers)+1)
 				for issuer, key := range h.trustedIssuers {
 					trusted[issuer] = key

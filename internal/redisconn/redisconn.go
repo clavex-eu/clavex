@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"github.com/clavex-eu/clavex/internal/config"
+	"github.com/clavex-eu/clavex/internal/metrics"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -33,6 +34,7 @@ func Open(cfg config.RedisConfig) (redis.UniversalClient, error) {
 			Addrs:        addrs,
 			Password:     cfg.Password,
 			PoolSize:     cfg.PoolSize,
+			OnConnect:    metrics.RedisConnectionReady,
 			MinIdleConns: cfg.MinIdleConn,
 			TLSConfig:    tlsCfg,
 		})
@@ -53,6 +55,7 @@ func Open(cfg config.RedisConfig) (redis.UniversalClient, error) {
 			Password:         cfg.Password,
 			DB:               cfg.DB,
 			PoolSize:         cfg.PoolSize,
+			OnConnect:        metrics.RedisConnectionReady,
 			MinIdleConns:     cfg.MinIdleConn,
 			TLSConfig:        tlsCfg,
 		})
@@ -67,11 +70,13 @@ func Open(cfg config.RedisConfig) (redis.UniversalClient, error) {
 			Password:     cfg.Password,
 			DB:           cfg.DB,
 			PoolSize:     cfg.PoolSize,
+			OnConnect:    metrics.RedisConnectionReady,
 			MinIdleConns: cfg.MinIdleConn,
 			TLSConfig:    tlsCfg,
 		})
 	}
 
+	client.AddHook(metrics.RedisPoolHook{})
 	if err := client.Ping(context.Background()).Err(); err != nil {
 		_ = client.Close()
 		return nil, fmt.Errorf("redis ping (%s): %w", cfg.Mode, err)

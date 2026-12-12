@@ -44,7 +44,7 @@ func (r *SigningKeyRepository) GetActive(ctx context.Context) (*SigningKeyRow, e
 		WHERE status = 'active' AND org_id IS NULL AND key_use = 'sig' AND pqc_algorithm IS NULL
 		LIMIT 1`
 
-	row := r.pool.QueryRow(ctx, q)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q)
 	var k SigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.Algorithm, &k.KeyEnc, &k.Status, &k.OrgID,
 		&k.CreatedAt, &k.RetiredAt, &k.ExpiresAt)
@@ -64,7 +64,7 @@ func (r *SigningKeyRepository) GetJWKSKeys(ctx context.Context) ([]*SigningKeyRo
 		  AND (status = 'active' OR (status = 'retired' AND expires_at > NOW()))
 		ORDER BY created_at DESC`
 
-	rows, err := r.pool.Query(ctx, q)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (r *SigningKeyRepository) GetActiveForOrg(ctx context.Context, orgID uuid.U
 		WHERE status = 'active' AND org_id = $1 AND key_use = 'sig' AND pqc_algorithm IS NULL
 		LIMIT 1`
 
-	row := r.pool.QueryRow(ctx, q, orgID)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q, orgID)
 	var k SigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.Algorithm, &k.KeyEnc, &k.Status, &k.OrgID,
 		&k.CreatedAt, &k.RetiredAt, &k.ExpiresAt)
@@ -149,16 +149,25 @@ func (r *SigningKeyRepository) GetActiveForOrg(ctx context.Context, orgID uuid.U
 // per-org, so the org JWKS must surface the global row itself. The migration
 // retires the global key with a grace window, after which it drops out here.
 func (r *SigningKeyRepository) GetJWKSKeysForOrg(ctx context.Context, orgID uuid.UUID) ([]*SigningKeyRow, error) {
+	return r.getSigningKeysForOrg(ctx, orgID, false)
+}
+
+// GetAuditKeysForOrg includes historical public-key sources for offline audit
+// proofs. These keys must never be used as the live OAuth verification set.
+func (r *SigningKeyRepository) GetAuditKeysForOrg(ctx context.Context, orgID uuid.UUID) ([]*SigningKeyRow, error) {
+	return r.getSigningKeysForOrg(ctx, orgID, true)
+}
+func (r *SigningKeyRepository) getSigningKeysForOrg(ctx context.Context, orgID uuid.UUID, historical bool) ([]*SigningKeyRow, error) {
 	const q = `
 		SELECT id, kid, algorithm, key_enc, status, org_id, created_at, retired_at, expires_at
 		FROM signing_keys
 		WHERE (org_id = $1 OR org_id IS NULL)
 		  AND key_use = 'sig'
 		  AND pqc_algorithm IS NULL
-		  AND (status = 'active' OR (status = 'retired' AND expires_at > NOW()))
+		  AND ($2 OR status = 'active' OR (status = 'retired' AND expires_at > NOW()))
 		ORDER BY created_at DESC`
 
-	rows, err := r.pool.Query(ctx, q, orgID)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q, orgID, historical)
 	if err != nil {
 		return nil, err
 	}
@@ -221,20 +230,24 @@ func (r *SigningKeyRepository) GetActiveKeySourceForOrg(ctx context.Context, org
 		WHERE status = 'active' AND org_id = $1 AND key_use = 'sig' AND pqc_algorithm IS NULL
 		LIMIT 1`
 	var source string
-	err := r.pool.QueryRow(ctx, q, orgID).Scan(&source)
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, q, orgID).Scan(&source)
 	return source, err
 }
 
 // RetireActiveForOrg marks the org's current active key as retired (grace 24 h).
 func (r *SigningKeyRepository) RetireActiveForOrg(ctx context.Context, orgID uuid.UUID) error {
-	const q = `
-		UPDATE signing_keys
-		SET status     = 'retired',
-		    retired_at = NOW(),
-		    expires_at = NOW() + $1
-		WHERE status = 'active' AND org_id = $2 AND key_use = 'sig' AND pqc_algorithm IS NULL`
-	_, err := r.pool.Exec(ctx, q, signingKeyGracePeriod, orgID)
-	return err
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "clavex:signing:"+orgID.String()); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE signing_keys SET status='retired', retired_at=NOW(), expires_at=NOW()+$1 WHERE status='active' AND org_id=$2 AND key_use='sig' AND pqc_algorithm IS NULL`, signingKeyGracePeriod, orgID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // DeleteAllForOrg hard-deletes every signing key for an org (use only when
@@ -270,7 +283,7 @@ func (r *SigningKeyRepository) GetActivePQC(ctx context.Context) (*PQCSigningKey
 		WHERE status = 'active' AND org_id IS NULL AND pqc_algorithm IS NOT NULL
 		LIMIT 1`
 
-	row := r.pool.QueryRow(ctx, q)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q)
 	var k PQCSigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.PQCAlgorithm, &k.KeyEnc, &k.PQCPublicKey,
 		&k.Status, &k.CreatedAt, &k.Algorithm, &k.KeyUse, &k.KeyFormat)
@@ -320,7 +333,7 @@ func (r *SigningKeyRepository) GetActivePQCForOrg(ctx context.Context, orgID uui
 		WHERE status = 'active' AND org_id = $1 AND pqc_algorithm IS NOT NULL
 		LIMIT 1`
 
-	row := r.pool.QueryRow(ctx, q, orgID)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q, orgID)
 	var k PQCSigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.PQCAlgorithm, &k.KeyEnc, &k.PQCPublicKey,
 		&k.Status, &k.CreatedAt, &k.Algorithm, &k.KeyUse, &k.KeyFormat)
@@ -368,7 +381,7 @@ func (r *SigningKeyRepository) GetActiveEnc(ctx context.Context) (*SigningKeyRow
 		WHERE status = 'active' AND org_id IS NULL AND key_use = 'enc'
 		LIMIT 1`
 
-	row := r.pool.QueryRow(ctx, q)
+	row := queryForContext(ctx, r.pool).QueryRow(ctx, q)
 	var k SigningKeyRow
 	err := row.Scan(&k.ID, &k.KID, &k.Algorithm, &k.KeyEnc, &k.Status, &k.OrgID,
 		&k.CreatedAt, &k.RetiredAt, &k.ExpiresAt)
@@ -389,7 +402,7 @@ func (r *SigningKeyRepository) GetEncJWKSKeys(ctx context.Context) ([]*SigningKe
 		  AND (status = 'active' OR (status = 'retired' AND expires_at > NOW()))
 		ORDER BY created_at DESC`
 
-	rows, err := r.pool.Query(ctx, q)
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -435,10 +448,10 @@ var ErrImportedSigningKey = errors.New("imported signing keys require explicit k
 // OrgKeyReplacement describes one key category; classical and PQC rotations
 // acquire the same scope lock but never retire one another's keys.
 type OrgKeyReplacement struct {
-	KID, Algorithm, PQCAlgorithm, Source string
-	KeyEnc, PQCPublicKey                 []byte
-	ProvisionOnly, RejectImported        bool
-	CompleteLegacyReset                  bool
+	KID, Algorithm, PQCAlgorithm, Source           string
+	KeyEnc, PQCPublicKey                           []byte
+	ProvisionOnly, RejectImported, RequireExisting bool
+	CompleteLegacyReset                            bool
 }
 
 // ReplaceForOrg commits retirement and insertion together. The scope lock also
@@ -482,6 +495,9 @@ func (r *SigningKeyRepository) replaceSigningKey(ctx context.Context, orgID *uui
 	err = tx.QueryRow(ctx, `SELECT key_source FROM signing_keys WHERE org_id IS NOT DISTINCT FROM $1 AND key_use='sig' AND status='active' AND COALESCE(pqc_algorithm,'')=$2 FOR UPDATE`, orgID, key.PQCAlgorithm).Scan(&source)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
+	}
+	if errors.Is(err, pgx.ErrNoRows) && key.RequireExisting {
+		return false, pgx.ErrNoRows
 	}
 	if err == nil && key.ProvisionOnly {
 		return false, tx.Commit(ctx)

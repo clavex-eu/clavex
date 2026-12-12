@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
+	crewsaml "github.com/crewjam/saml"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/session"
 	"github.com/clavex-eu/clavex/internal/spid"
-	crewsaml "github.com/crewjam/saml"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
@@ -116,10 +116,7 @@ func (h *SPIDHandler) ChangeSPIDIdentityPolicy(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if h.identityOIDC == nil {
-		return echo.ErrServiceUnavailable
-	}
-	actor, err := h.identityOIDC.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -134,6 +131,9 @@ func (h *SPIDHandler) ChangeSPIDIdentityPolicy(c echo.Context) error {
 	}
 	if req.Policy != repository.FederationCompatibility && req.Policy != repository.FederationBindingOnly {
 		return echo.ErrBadRequest
+	}
+	if h.identityOIDC == nil {
+		return echo.ErrServiceUnavailable
 	}
 	key := h.identityOIDC.federationDigestKey()
 	if len(key) == 0 {

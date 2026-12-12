@@ -21,7 +21,7 @@ func (h *OIDCHandler) SwedenImportCredentials(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func (h *OIDCHandler) SwedenRotateCredential(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}

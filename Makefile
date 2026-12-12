@@ -91,15 +91,10 @@ migrate-down: build-backend
 migrate-version: build-backend
 	./$(BINARY_MIGRATE) -config $(MIGRATE_CFG) version
 
-# Create a new migration pair: make migrate-new NAME=add_something
+# Shared schema changes are authored canonically once; histories are frozen.
 migrate-new:
-	@[ -n "$(NAME)" ] || (echo "Usage: make migrate-new NAME=<description>"; exit 1)
-	$(eval VERSION := $(shell printf '%06d' $$(ls internal/db/migrations/*.up.sql 2>/dev/null | wc -l | tr -d ' ' | awk '{print $$1+1}')))
-	@touch internal/db/migrations/$(VERSION)_$(NAME).up.sql
-	@touch internal/db/migrations/$(VERSION)_$(NAME).down.sql
-	@echo "Created:"
-	@echo "  internal/db/migrations/$(VERSION)_$(NAME).up.sql"
-	@echo "  internal/db/migrations/$(VERSION)_$(NAME).down.sql"
+	@echo "Author catalog SQL and append reviewed immutable plan mappings upstream."
+	@exit 1
 
 # ── Keys ─────────────────────────────────────────────────────────────────────
 

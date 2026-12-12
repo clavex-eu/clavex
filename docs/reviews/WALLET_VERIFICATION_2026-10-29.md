@@ -1,8 +1,8 @@
 # Verifica wallet — 29 ottobre 2026
 
 Stato: implementazioni locali dei macro-punti 1–3 adattate nei repository privato
-`/root/projects/clavex_private` e pubblico
-`/root/projects/personal/clavex-eu/clavex`. Macro-punto 4 in corso, **non chiuso**.
+il repository canonico privato e pubblico
+il repository pubblico Clavex. Macro-punto 4 in corso, **non chiuso**.
 Interventi organizzati in commit locali separati; nessun push o deployment. Nessuna attestazione di
 conformità EUDI, IT-Wallet, eIDAS, EHDS o certificazione OpenID.
 

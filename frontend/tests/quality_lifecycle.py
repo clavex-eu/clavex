@@ -66,7 +66,7 @@ with sync_playwright() as pw:
  platform=b.new_context();f.auth(platform,superadmin=True);platform.route('**/*',route);platform_page=platform.new_page();platform_page.goto(a.url+'/admin/federation-infrastructure');platform_page.wait_for_load_state('networkidle');platform_page.get_by_role('heading',name='OpenID Federation shared infrastructure',exact=True).wait_for();assert not platform_page.get_by_text('Something went wrong',exact=True).count();platform.close()
  results.append({'case':'Platform SQL federation management accepts null subordinate lists','result':'PASS'})
  # Cancelling a scoped read on SPA navigation must abort transport and avoid stale updates.
- for view,endpoint in [('custom-domains','/custom-domains'),('credential-analytics','/oid4vci/analytics/summary')]:
+ for view,endpoint in [('billing','/billing'),('custom-domains','/custom-domains'),('credential-analytics','/oid4vci/analytics/summary')]:
   pending[:]=[endpoint];failed=[];page.on('requestfailed',lambda req:failed.append(urlsplit(req.url).path))
   page.goto(a.url+'/admin/sandbox/'+view)
   for _ in range(100):
@@ -79,7 +79,7 @@ with sync_playwright() as pw:
    try:held.abort()
    except Exception:pass
   pending.clear()
- print('verified checkpoint',len(results)+1,flush=True);results.append({'case':'Custom domains and credential analytics cancel pending scoped reads on unmount','result':'PASS'})
+ print('verified checkpoint',len(results)+1,flush=True);results.append({'case':'Billing, custom domains and credential analytics cancel pending scoped reads on unmount','result':'PASS'})
  # A rendered QR has exactly one object URL; closing its dialog releases that URL.
  c.add_init_script("""window.__created=[];window.__revoked=[];const create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);URL.createObjectURL=b=>{const u=create(b);window.__created.push(u);return u};URL.revokeObjectURL=u=>{window.__revoked.push(u);return revoke(u)};""")
  page.goto(a.url+'/admin/sandbox/credential-offers');page.wait_for_load_state('networkidle');page.get_by_role('button',name='QR',exact=True).first.click();page.get_by_alt_text('Credential offer QR code').wait_for()

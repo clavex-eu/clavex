@@ -1,14 +1,13 @@
 package handler
 
 // DevicePKIHandler implements the Device CA API used to authenticate IoT
-// device fleets to an external MQTT broker via mTLS. It is the X.509
+// fleets (e.g. Kimera) to keel-mqtt-gateway via mTLS. It is the X.509
 // counterpart to PAMSSHCARotationHandler/PAMHandler's ssh-ca endpoints.
 //
 // Endpoints:
 //
 //	Admin (org-scoped admin session, "security" permission), under
 //	/api/v1/organizations/:org_id/devices:
-//	  GET    /ca                              — get Device CA config (no token)
 //	  PUT    /ca                               — upsert Device CA config
 //	  DELETE /ca
 //	  POST   /:device_id/enrollment-secrets     — pre-register a device + issue a one-time bootstrap secret
@@ -20,6 +19,10 @@ package handler
 //	session — registered without the admin JWT/CSRF middleware), under the
 //	same path prefix:
 //	  POST   /enroll                            — one-time enrollment: bootstrap secret + CSR -> first certificate
+//
+// GET /ca is registered separately with dual auth (admin session OR Agent
+// Token, scope ScopeDeviceCARead) — see the dedicated group in server.go,
+// mirroring the rotation mark-ready/complete split.
 //
 // The renewal endpoint (device authenticates with its current mTLS cert) is
 // served on a dedicated mTLS listener — see DeviceRenewHandler.
@@ -67,7 +70,16 @@ type deviceCAUpsertBody struct {
 	BootstrapSecretTTLSeconds int    `json:"bootstrap_secret_ttl_seconds"`
 }
 
-// GetDeviceCA handles GET /devices/ca.
+// ScopeDeviceCARead authorises an Agent Token to read the Device CA config
+// (GET /devices/ca) — e.g. a fleet operator refreshing its trust store
+// without an admin session. Verified via DevicePKIRotationHandler.
+// RequireAgentScope, the same PS256/JTI-revocable mechanism already used for
+// device_pki:ca_rotation:manage.
+const ScopeDeviceCARead = "device_pki:ca:read"
+
+// GetDeviceCA handles GET /devices/ca. Dual auth: admin session OR Agent
+// Token with ScopeDeviceCARead — response carries no secrets (DeviceCAConfig
+// omits VaultToken), so read access is safe to delegate to agents.
 func (h *DevicePKIHandler) GetDeviceCA(c echo.Context) error {
 	orgID, err := pamOrgID(c)
 	if err != nil {

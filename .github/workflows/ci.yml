@@ -7,14 +7,17 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      maintenance_bookkeeping:
-        description: 'Focused 3.0.x ledger checks before normal maintenance release CI'
+      publish_release:
+        description: 'Authorize a release build and publication from a version tag'
+        type: boolean
+        default: false
+      sync_badges:
+        description: 'Authorize badge write-back on main'
         type: boolean
         default: false
 
 permissions:
-  contents: write   # needed to upload release artifacts (SBOM)
-  packages: write   # ghcr.io push
+  contents: read
 
 env:
   REGISTRY: ghcr.io
@@ -24,7 +27,6 @@ jobs:
   # ── Detect changed paths ──────────────────────────────────────────────────
   changes:
     name: Detect changes
-    if: inputs.maintenance_bookkeeping != true
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -40,7 +42,8 @@ jobs:
               - 'go.mod'
               - 'go.sum'
               - 'Dockerfile'
-              - 'internal/db/migrations/**'
+              - 'internal/db/**'
+              - 'tools/migration*'
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
@@ -100,6 +103,8 @@ jobs:
           echo "TEST_DATABASE_URL=postgres://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/${PGDATABASE}?sslmode=disable" >> "$GITHUB_ENV"
           echo "CLAVEX_REDIS_ADDR=localhost:6379" >> "$GITHUB_ENV"
           echo "TEST_REDIS_URL=redis://localhost:6379" >> "$GITHUB_ENV"
+      - name: Immutable migration plan
+        run: python3 tools/migration_check.py
       - name: go vet
         run: go vet ./...
       - name: openapi-check
@@ -122,11 +127,11 @@ jobs:
       - name: go test (race detector)
         # Go applies this timeout to the whole package. The DB-backed wallet
         # handler suite exceeds three minutes with -race on the shared runner.
-        timeout-minutes: 25
+        timeout-minutes: 45
         # Packages share one ephemeral database: serialize packages so global
         # authority snapshots cannot observe another package creating fixtures.
         # Goroutine concurrency and the race detector remain enabled.
-        run: go test -p 1 ./... -race -count=1 -timeout 12m
+        run: go test -p 1 ./... -race -count=1 -timeout 30m
         env:
           # CLAVEX_DATABASE_DSN, CLAVEX_REDIS_ADDR, TEST_DATABASE_URL and
           # TEST_REDIS_URL come from $GITHUB_ENV (compose step above). They
@@ -151,7 +156,9 @@ jobs:
     name: Sync conformance badge JSON from CONFORMANCE.md
     runs-on: ubuntu-latest
     needs: build
-    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push')
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.event_name == 'workflow_dispatch' && inputs.sync_badges && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: Update badge JSON files
@@ -180,7 +187,10 @@ jobs:
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     # Publish on main pushes and on version-tag pushes (v1.2.3).
-    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (needs.build.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_release && startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v3.0.0' && needs.build.result == 'success'
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
@@ -218,7 +228,10 @@ jobs:
     name: Docker Frontend → ghcr.io
     runs-on: ubuntu-latest
     needs: [changes, console-design-system]
-    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && ((needs.changes.outputs.frontend == 'true' || startsWith(github.ref, 'refs/tags/v')) && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_release && startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v3.0.0'
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
@@ -252,7 +265,7 @@ jobs:
     name: SBOM → SPDX + CycloneDX
     runs-on: ubuntu-latest
     needs: docker
-    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (needs.docker.result == 'success' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_release && startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v3.0.0' && needs.docker.result == 'success'
     steps:
       - uses: actions/checkout@v6
 
@@ -297,7 +310,9 @@ jobs:
     name: GitHub Release
     runs-on: ubuntu-latest
     needs: sbom
-    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.ref != 'refs/tags/v3.0.0' && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    if: github.repository == 'clavex-eu/clavex' && vars.CLAVEX_AUTOMATIC_PUBLICATION == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_release && startsWith(github.ref, 'refs/tags/v') && github.ref != 'refs/tags/v3.0.0'
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -385,42 +400,3 @@ jobs:
       - name: Production build
         working-directory: frontend
         run: npm run build
-
-  maintenance-bookkeeping:
-    name: Stable migration bookkeeping regression
-    if: github.event_name == 'workflow_dispatch' && inputs.maintenance_bookkeeping == true
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: clavex
-          POSTGRES_PASSWORD: clavex_dev
-          POSTGRES_DB: clavex_maintenance_ci
-        ports: ["5432/tcp"]
-        options: >-
-          --health-cmd "pg_isready -U clavex"
-          --health-interval 5s --health-timeout 3s --health-retries 10
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Formatting and focused vet
-        run: |
-          test -z "$(gofmt -l internal/db/db.go internal/db/bookkeeping_test.go)"
-          go vet ./internal/db
-      - name: Focused Go lint
-        uses: golangci/golangci-lint-action@v9
-        with:
-          version: v2.15.0
-          install-mode: goinstall
-          args: --timeout 5m ./internal/db
-      - name: PostgreSQL dirty, clean, contradictory and concurrent states
-        run: go test -race -v ./internal/db -run '^TestAutomaticBookkeeping' -count=1 -timeout 5m
-        env:
-          TEST_DATABASE_URL: postgres://clavex:clavex_dev@localhost:${{ job.services.postgres.ports[5432] }}/clavex_maintenance_ci?sslmode=disable

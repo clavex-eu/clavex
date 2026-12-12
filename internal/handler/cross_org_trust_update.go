@@ -3,7 +3,6 @@ package handler
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 
@@ -65,11 +64,7 @@ func (h *CrossOrgTrustHandler) Update(c echo.Context) error {
 		return e
 	}
 	var fields map[string]json.RawMessage
-	decoder := json.NewDecoder(http.MaxBytesReader(c.Response().Writer, c.Request().Body, 16<<10))
-	if e = decoder.Decode(&fields); e != nil {
-		return echo.ErrBadRequest
-	}
-	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+	if e = delegationJSON(c, &fields); e != nil {
 		return echo.ErrBadRequest
 	}
 	for _, name := range []string{"allowed_client_ids", "allowed_scopes", "max_token_ttl", "require_mfa", "is_active"} {

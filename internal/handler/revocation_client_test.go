@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -47,7 +48,7 @@ func revokeRequest(e *echo.Echo, slug string, form url.Values, basicID, secret s
 }
 
 func TestRevocationClientAdmissionAndOwnership(t *testing.T) {
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
 	create := func(org *models.Organization, public bool) (*models.OIDCClient, string) {
 		c, s, e := f.h.clients.Create(ctx, org.ID, "", "revocation client", []string{"https://rp.invalid/cb"}, nil, nil, nil, nil, public)
@@ -173,7 +174,7 @@ func TestRevocationClientAdmissionAndOwnership(t *testing.T) {
 }
 
 func TestRevocationPrivateKeyJWTAndTLS(t *testing.T) {
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
 	e := echo.New()
 	e.POST("/:org_slug/revoke", f.h.Revoke)
@@ -269,8 +270,72 @@ func (r revocationUnavailableRedis) Set(ctx context.Context, k string, v interfa
 	return c
 }
 
+func TestRevocationDependencyFailureAndDurableDenial(t *testing.T) {
+	f := newParityHTTPFixture(t)
+	ctx := context.Background()
+	cl, secret, err := f.h.clients.Create(ctx, f.org.ID, "", "failure", []string{"https://rp.invalid/cb"}, nil, nil, nil, nil, false)
+	require.NoError(t, err)
+	tc, err := f.h.verificationTC(ctx, "https://issuer.example/"+f.org.Slug, f.org.Slug)
+	require.NoError(t, err)
+	raw, jti, err := tc.IssueAccessToken(cl.ClientID, "read", nil, nil, nil)
+	require.NoError(t, err)
+	f.h.store = session.NewStore(revocationUnavailableRedis{f.h.rdb}).WithDelegationRevocations(f.h.pool)
+	e := echo.New()
+	e.POST("/:org_slug/revoke", f.h.Revoke)
+	r := revokeRequest(e, f.org.Slug, url.Values{"token": {raw}}, cl.ClientID, secret)
+	require.Equal(t, 503, r.Code)
+	var durable bool
+	require.NoError(t, f.h.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.delegation_parent_revocations WHERE jti=$1)`, jti).Scan(&durable))
+	require.True(t, durable, "Redis failure must not reopen SQL authority")
+	// A closed independent pool deterministically models unavailable mandatory SQL,
+	// without stopping shared test infrastructure or losing fixture cleanup access.
+	pool, err := pgxpool.New(ctx, os.Getenv("TEST_DATABASE_URL"))
+	require.NoError(t, err)
+	pool.Close()
+	f.h.orgs = repository.NewOrgRepository(pool)
+	require.Equal(t, 503, revokeRequest(e, f.org.Slug, url.Values{"token": {"unknown"}}, cl.ClientID, secret).Code)
+}
+
+func TestRevocationPreservesDelegationOwnershipAndRotation(t *testing.T) {
+	f := newDelegationFixture(t)
+	f.server.Config.Handler.(*echo.Echo).POST("/:org_slug/revoke", f.handler.Revoke)
+	f.approve(t)
+	tokens, cookies := f.loginConfidential(t)
+	g := f.consent(t, tokens.AccessToken, cookies)
+	other, _, err := f.handler.clients.Create(context.Background(), f.org.ID, "", "other public client", []string{"https://rp.invalid/cb"}, nil, nil, nil, nil, true)
+	require.NoError(t, err)
+	// Reuse a real source parent, not a fabricated untracked JWT.
+	for _, raw := range []string{tokens.AccessToken, tokens.RefreshToken} {
+		proof := f.proof(t, tokens.AccessToken, g)
+		var before string
+		snapshot := func() string {
+			var s string
+			require.NoError(t, f.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM identity.delegation_parent_revocations)::text||':'||(SELECT count(*) FROM identity.delegation_family_revocations)::text||':'||(SELECT count(*) FROM identity.delegation_events)::text`).Scan(&s))
+			return s
+		}
+		before = snapshot()
+		r := f.call(t, "POST", "/"+f.org.Slug+"/revoke", url.Values{"client_id": {other.ClientID}, "token": {raw}})
+		require.Equal(t, 200, r.Code, r.Body.String())
+		require.Equal(t, before, snapshot())
+		r = f.call(t, "POST", "/"+f.org.Slug+"/revoke", url.Values{"token": {raw}})
+		require.Equal(t, 401, r.Code)
+		require.Equal(t, before, snapshot())
+		require.Equal(t, 200, f.redeem(t, proof).Code, "foreign/no-auth revocation must not destroy source authority")
+	}
+	r := f.source(t, "/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens.RefreshToken}})
+	require.Equal(t, 200, r.Code, r.Body.String())
+	var next oidc.TokenSet
+	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &next))
+	proof := f.proof(t, next.AccessToken, g)
+	require.Equal(t, 200, f.redeem(t, proof).Code, "normal rotation keeps authority")
+	proof = f.proof(t, next.AccessToken, g)
+	r = f.source(t, "/revoke", url.Values{"token": {next.RefreshToken}})
+	require.Equal(t, 200, r.Code, r.Body.String())
+	assertNoAuthority(t, f, next.AccessToken, g, proof)
+}
+
 func TestRevocationServiceAccountNamespaceIsNotOAuthAdmission(t *testing.T) {
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
 	repo := repository.NewServiceAccountRepository(f.h.pool)
 	sa, secret, err := repo.Create(ctx, repository.CreateServiceAccountParams{OrgID: f.org.ID, Name: "owned namespace probe"})
@@ -289,7 +354,7 @@ func TestRevocationServiceAccountNamespaceIsNotOAuthAdmission(t *testing.T) {
 }
 
 func TestRevocationRealTLSPrivateKeyPossession(t *testing.T) {
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
 	cl, _, err := f.h.clients.Create(ctx, f.org.ID, "", "real mTLS revoker", []string{}, nil, nil, nil, nil, false)
 	require.NoError(t, err)
@@ -355,7 +420,7 @@ func TestRevocationRealTLSPrivateKeyPossession(t *testing.T) {
 }
 
 func TestRevocationMalformedRequestsHaveNoEffects(t *testing.T) {
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	cl, secret, err := f.h.clients.Create(context.Background(), f.org.ID, "", "bounds", []string{}, nil, nil, nil, nil, false)
 	require.NoError(t, err)
 	e := echo.New()
@@ -404,7 +469,7 @@ func TestRevocationMalformedRequestsHaveNoEffects(t *testing.T) {
 }
 
 func TestRevocationServiceAccountTokenNamespaceCollision(t *testing.T) {
-	f := newH1HTTPFixture(t)
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
 	repo := repository.NewServiceAccountRepository(f.h.pool)
 	f.h.WithServiceAccountRepository(repo)
@@ -413,7 +478,7 @@ func TestRevocationServiceAccountTokenNamespaceCollision(t *testing.T) {
 	e := echo.New()
 	e.POST("/:org_slug/token", f.h.Token)
 	e.POST("/:org_slug/revoke", f.h.Revoke)
-	req := httptest.NewRequest("POST", "/"+f.org.Slug+"/token", strings.NewReader(url.Values{"client_id": {sa.ClientID}, "grant_type": {"client_credentials"}, "scope": {"read"}}.Encode()))
+	req := httptest.NewRequest("POST", "/"+f.org.Slug+"/token", strings.NewReader(url.Values{"grant_type": {"client_credentials"}, "scope": {"read"}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetBasicAuth(sa.ClientID, saSecret)
 	rec := httptest.NewRecorder()
@@ -448,32 +513,86 @@ func (r revocationFailedDelete) Del(ctx context.Context, keys ...string) *redis.
 	return c
 }
 
-func TestRevocationPublicDependenciesFailClosed(t *testing.T) {
-	f := newH1HTTPFixture(t)
+func TestRevocationRealRedisFailureAndCacheRetry(t *testing.T) {
+	f := newParityHTTPFixture(t)
 	ctx := context.Background()
-	cl, secret, err := f.h.clients.Create(ctx, f.org.ID, "", "deps", []string{}, nil, nil, nil, nil, false)
+	cl, secret, err := f.h.clients.Create(ctx, f.org.ID, "", "dependency contract", []string{}, nil, nil, nil, nil, false)
 	require.NoError(t, err)
+	e := echo.New()
+	e.POST("/:org_slug/revoke", f.h.Revoke)
+	rawRefresh := uuid.NewString()
+	require.NoError(t, f.h.tokens.Create(ctx, repository.CreateRefreshTokenParams{OrgID: f.org.ID, ClientID: cl.ClientID, FamilyID: uuid.New(), TokenHash: oidc.HashToken(rawRefresh), Scope: "read", ExpiresAt: time.Now().Add(time.Hour)}))
+	originalTokens := f.h.tokens
+	closed, err := pgxpool.New(ctx, os.Getenv("TEST_DATABASE_URL"))
+	require.NoError(t, err)
+	closed.Close()
+	f.h.tokens = repository.NewRefreshTokenRepository(closed)
+	require.Equal(t, 503, revokeRequest(e, f.org.Slug, url.Values{"token": {rawRefresh}}, cl.ClientID, secret).Code)
+	row, err := originalTokens.GetByHash(ctx, oidc.HashToken(rawRefresh))
+	require.NoError(t, err)
+	require.Nil(t, row.RevokedAt)
+	f.h.tokens = originalTokens
 	tc, err := f.h.verificationTC(ctx, "https://issuer.example/"+f.org.Slug, f.org.Slug)
 	require.NoError(t, err)
 	raw, jti, err := tc.IssueAccessToken(cl.ClientID, "read", nil, nil, nil)
 	require.NoError(t, err)
-	e := echo.New()
-	e.POST("/:org_slug/revoke", f.h.Revoke)
-	f.h.store = session.NewStore(revocationUnavailableRedis{f.h.rdb})
+	good := f.h.rdb
+	fault, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer fault.Close()
+	go func() {
+		for {
+			conn, err := fault.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close()
+		}
+	}()
+	down := redis.NewClient(&redis.Options{Addr: fault.Addr().String(), DialTimeout: 100 * time.Millisecond, ReadTimeout: 100 * time.Millisecond, WriteTimeout: 100 * time.Millisecond, MaxRetries: -1})
+	defer down.Close()
+	f.h.rdb = down
+	f.h.store = session.NewStore(down).WithDelegationRevocations(f.h.pool)
 	require.Equal(t, 503, revokeRequest(e, f.org.Slug, url.Values{"token": {raw}}, cl.ClientID, secret).Code)
-	revoked, err := f.h.rdb.Exists(ctx, "clavex:revoked:"+jti).Result()
+	var durable bool
+	require.NoError(t, f.h.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity.delegation_parent_revocations WHERE jti=$1)`, jti).Scan(&durable))
+	require.True(t, durable)
+	// Unknown-token success and SQL-only refresh revocation do not require Redis
+	// for Basic authentication; neither may invent a cache-based fallback.
+	require.Equal(t, 200, revokeRequest(e, f.org.Slug, url.Values{"token": {"unknown"}}, cl.ClientID, secret).Code)
+	require.Equal(t, 200, revokeRequest(e, f.org.Slug, url.Values{"token": {rawRefresh}}, cl.ClientID, secret).Code)
+	row, err = originalTokens.GetByHash(ctx, oidc.HashToken(rawRefresh))
 	require.NoError(t, err)
-	require.Zero(t, revoked)
-	f.h.store = session.NewStore(f.h.rdb)
-	f.h.rdb = revocationFailedDelete{f.h.rdb}
-	require.Equal(t, 503, revokeRequest(e, f.org.Slug, url.Values{"token": {raw}}, cl.ClientID, secret).Code)
-	// Public Redis denial may already be committed when DEL fails; no NHI SQL sink.
-	denied, err := f.h.store.IsRevoked(ctx, jti)
+	require.NotNil(t, row.RevokedAt)
+	// A private-key assertion with JTI requires the shared replay store even when
+	// its target token is unknown. A Redis TCP failure must never skip replay.
+	pub, err := jwk.FromRaw(f.h.tc.Keys.PublicKey())
 	require.NoError(t, err)
-	require.True(t, denied)
-	pool, err := pgxpool.New(ctx, os.Getenv("TEST_DATABASE_URL"))
+	set := jwk.NewSet()
+	require.NoError(t, set.AddKey(pub))
+	data, err := json.Marshal(set)
 	require.NoError(t, err)
-	pool.Close()
-	f.h.orgs = repository.NewOrgRepository(pool)
-	require.Equal(t, 503, revokeRequest(e, f.org.Slug, url.Values{"token": {"unknown"}}, cl.ClientID, secret).Code)
+	_, err = f.h.pool.Exec(ctx, `UPDATE identity.oidc_clients SET token_endpoint_auth_method='private_key_jwt',jwks=$2 WHERE client_id=$1`, cl.ClientID, data)
+	require.NoError(t, err)
+	assertion, err := jwt.NewBuilder().Issuer(cl.ClientID).Subject(cl.ClientID).Audience([]string{tc.Issuer + "/revoke"}).IssuedAt(time.Now()).Expiration(time.Now().Add(time.Minute)).JwtID(uuid.NewString()).Build()
+	require.NoError(t, err)
+	signed, err := jwt.Sign(assertion, jwt.WithKey(jwa.PS256, f.h.tc.Keys.PrivateKey()))
+	require.NoError(t, err)
+	before := f.authority(t)
+	r := revokeRequest(e, f.org.Slug, url.Values{"token": {"unknown"}, "client_id": {cl.ClientID}, "client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}, "client_assertion": {string(signed)}}, "", "")
+	require.Equal(t, 503, r.Code)
+	require.Equal(t, before, f.authority(t))
+	_, err = f.h.pool.Exec(ctx, `UPDATE identity.oidc_clients SET token_endpoint_auth_method='client_secret_basic' WHERE client_id=$1`, cl.ClientID)
+	require.NoError(t, err)
+	f.h.rdb = revocationFailedDelete{good}
+	f.h.store = session.NewStore(good).WithDelegationRevocations(f.h.pool)
+	fresh, _, err := tc.IssueAccessToken(cl.ClientID, "read", nil, nil, nil)
+	require.NoError(t, err)
+	cacheKey := introspectCacheKey(tc.Issuer, fresh)
+	require.NoError(t, good.Set(ctx, cacheKey, "owned cached fixture", time.Minute).Err())
+	require.Equal(t, 503, revokeRequest(e, f.org.Slug, url.Values{"token": {fresh}}, cl.ClientID, secret).Code)
+	require.Equal(t, "owned cached fixture", good.Get(ctx, cacheKey).Val())
+	f.h.rdb = good
+	require.Equal(t, 200, revokeRequest(e, f.org.Slug, url.Values{"token": {fresh}}, cl.ClientID, secret).Code)
+	require.Equal(t, int64(0), good.Exists(ctx, cacheKey).Val())
 }

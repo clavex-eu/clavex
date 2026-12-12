@@ -269,7 +269,8 @@ func (tc *TokenConfig) VerifyAccessToken(raw string) (jwt.Token, string, time.Ti
 // and sender constraints. Unlike resource aud they are not mapper extensions.
 func accessTokenReservedClaim(name string) bool {
 	switch name {
-	case OAuthClientOwnerClaim, OAuthClientRegistrationClaim, "iss", "sub", "org_id", "jti", "iat", "nbf", "exp", "scope", "cnf":
+	case OAuthClientOwnerClaim, OAuthClientRegistrationClaim, "iss", "sub", "org_id", "jti", "iat", "nbf", "exp", "scope", "cnf",
+		"clavex_principal_type", "clavex_wag_provider":
 		return true
 	}
 	return false
@@ -404,6 +405,9 @@ func (tc *TokenConfig) SignUserInfoClaims(clientID string, claims map[string]any
 // the trusted signer. It never follows token-supplied jku/x5u URLs or chooses a
 // tenant from unverified claims. Access tokens remain restricted to PS256.
 func (tc *TokenConfig) parseSignedToken(raw string, validate bool) (jwt.Token, error) {
+	if HasWAGTokenType(raw) {
+		return nil, fmt.Errorf("unsupported token profile")
+	}
 	data := tc.Keys.JWKS()
 	if provider, ok := tc.Keys.(interface{ VerificationJWKS() []byte }); ok {
 		data = provider.VerificationJWKS()

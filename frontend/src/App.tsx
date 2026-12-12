@@ -69,6 +69,7 @@ import ShieldDashboardPage from '@/pages/tenant/ShieldDashboard'
 import VerifiedCredentialsPage from '@/pages/tenant/VerifiedCredentials'
 import CredentialSchemaGeneratorPage from '@/pages/tenant/CredentialSchemaGenerator'
 import CredentialAnalyticsPage from '@/pages/tenant/CredentialAnalytics'
+import { reservedTenantRoutes } from '@distribution'
 import CustomDomainsPage from '@/pages/tenant/CustomDomains'
 import PolicySimulatePage from '@/pages/tenant/PolicySimulate'
 import PolicyBatchSimulatePage from '@/pages/tenant/PolicyBatchSimulate'
@@ -211,10 +212,10 @@ export default function App() {
           <Route path="settings" element={<TenantSettingsPage />} />
           <Route path="webhooks" element={<TenantWebhooksPage />} />
           <Route path="scim-push" element={<TenantScimPushPage />} />
+          <Route path="sweden-connect" element={<Navigate to="../euroid/sweden-connect/configuration" replace />} />
           <Route path="identity-providers" element={<TenantIdentityProvidersPage />} />
           <Route path="openid-federation" element={<TenantOpenIDFederation />} />
           <Route path="euroid/:scheme?/:section?" element={<EuroID />} />
-          <Route path="sweden-connect" element={<Navigate to="../euroid/sweden-connect/configuration" replace />} />
           <Route path="spid" element={<Navigate to="../euroid/spid/configuration" replace />} />
           <Route path="credentials" element={<CredentialStatusPage />} />
           <Route path="risk-dashboard" element={<RiskDashboardPage />} />
@@ -224,6 +225,7 @@ export default function App() {
           <Route path="marketplace" element={<MarketplaceListingsPage />} />
           <Route path="credential-schema-generator" element={<CredentialSchemaGeneratorPage />} />
           <Route path="credential-analytics" element={<CredentialAnalyticsPage />} />
+          {reservedTenantRoutes}
           <Route path="custom-domains" element={<CustomDomainsPage />} />
           <Route path="policy-simulate" element={<PolicySimulatePage />} />
           <Route path="policy-batch-simulate" element={<PolicyBatchSimulatePage />} />

@@ -35,7 +35,7 @@ func TestPublicDirectionalTrustHistory(t *testing.T) {
 		[]string{"code"}, nil, true)
 	require.NoError(t, err)
 	repo := NewCrossOrgTrustRepository(pool)
-	out, err := repo.CreateWithStatus(t.Context(), source.ID, target.ID,
+	out, err := repo.CreateConfigured(t.Context(), source.ID, target.ID,
 		[]string{"openid"}, []string{client.ClientID}, nil, false, "owner-fixture", false)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, out.Revision)

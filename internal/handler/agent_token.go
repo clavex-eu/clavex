@@ -36,7 +36,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/lestrrat-go/jwx/v2/jwa"
-	"github.com/lestrrat-go/jwx/v2/jws"
 	jwtlib "github.com/lestrrat-go/jwx/v2/jwt"
 )
 
@@ -45,6 +44,7 @@ const agentTokenMaxTTL = 90 * 24 * time.Hour
 
 // AgentTokenHandler issues and manages AI agent tokens.
 type AgentTokenHandler struct {
+	tenantKeySupport
 	cfg      *config.Config
 	pool     *pgxpool.Pool
 	keys     oidc.Signer
@@ -216,9 +216,11 @@ func (h *AgentTokenHandler) Issue(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	hdrs := jws.NewHeaders()
-	_ = hdrs.Set(jws.KeyIDKey, h.keys.KID())
-	signed, err := jwtlib.Sign(tok, jwtlib.WithKey(jwa.PS256, h.keys.CryptoSigner(), jws.WithProtectedHeaders(hdrs)))
+	signer, err := h.signerForOrg(ctx, orgID, h.keys)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	signed, err := oidc.SignJWT(tok, signer, jwa.PS256)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -267,7 +269,7 @@ func (h *AgentTokenHandler) Issue(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, issueAgentTokenResponse{
-		Token:     string(signed),
+		Token:     signed,
 		TokenID:   record.ID.String(),
 		ExpiresAt: expiresAt.Format(time.RFC3339),
 	})

@@ -61,7 +61,8 @@ const cibaVPACR = "urn:clavex:acr:oid4vp-credential"
 //	GET  /api/v1/organizations/:org_id/oid4vp/sessions       → list sessions
 //	GET  /api/v1/organizations/:org_id/oid4vp/sessions/:id   → get session status
 type OID4VPHandler struct {
-	walletFederation           *walletFederationRuntime
+	walletFederation *walletFederationRuntime
+	tenantKeySupport
 	responseEncryption         *secretcrypto.Encryptor
 	repo                       *repository.OID4WRepository
 	orgs                       *repository.OrgRepository
@@ -624,13 +625,17 @@ func (h *OID4VPHandler) Response(c echo.Context) error {
 		result, err = h.verifyDCQLResponse(trustCtx, vpToken, session, effectiveClientID, federated)
 	} else {
 		def := unmarshalPresentationDef(session.PresentationDefinition)
+		localKey, keyErr := h.tenantLocalCredentialKey(ctx, org.ID, vpToken, h.cfg.BaseURL()+"/"+org.Slug)
+		if keyErr != nil {
+			return echo.ErrServiceUnavailable
+		}
 		result, err = oid4w.VerifyPresentation(
 			vpToken,
 			def,
 			session.Nonce,
 			effectiveClientID,
 			nil, // no additional trusted issuers beyond local key
-			h.localCredentialVerificationKey(vpToken, h.cfg.BaseURL()+"/"+org.Slug),
+			localKey,
 		)
 	}
 	if err != nil {
@@ -722,6 +727,7 @@ func (h *OID4VPHandler) RequestStatus(c echo.Context) error {
 	if err != nil || sess.OrgID != org.ID {
 		return c.JSON(http.StatusNotFound, map[string]string{"status": "not_found"})
 	}
+
 	resp := map[string]any{"status": sess.Status}
 	if sess.Status == "verified" && sess.VPClaims != nil {
 		resp["verified_claims"] = sess.VPClaims
@@ -1062,7 +1068,12 @@ func (h *OID4VPHandler) RPMetadata(c echo.Context) error {
 	}
 
 	// Public JWKS from the org's signing key
-	jwksRaw := json.RawMessage(h.keys.JWKS())
+	signer, resolveErr := h.signerForOrg(c.Request().Context(), orgID, h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	signer = oidc.SigningSnapshot(signer)
+	jwksRaw := json.RawMessage(signer.JWKS())
 
 	entityConfig := map[string]interface{}{
 		"iss":         entityID,
@@ -1096,7 +1107,7 @@ func (h *OID4VPHandler) RPMetadata(c echo.Context) error {
 		}
 	}
 
-	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256, h.keys.CryptoSigner()))
+	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.RS256, signer.CryptoSigner()))
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -1191,7 +1202,11 @@ func (h *OID4VPHandler) BatchVerify(c echo.Context) error {
 	results := make([]itemResult, len(body.Items))
 	for i, item := range body.Items {
 		def := unmarshalPresentationDef(item.PresentationDefinition)
-		vr, err := oid4w.VerifyPresentation(item.VPToken, def, item.Nonce, item.Audience, nil, h.localCredentialVerificationKey(item.VPToken, h.cfg.BaseURL()+"/"+org.Slug))
+		localKey, keyErr := h.tenantLocalCredentialKey(c.Request().Context(), org.ID, item.VPToken, h.cfg.BaseURL()+"/"+org.Slug)
+		if keyErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		vr, err := oid4w.VerifyPresentation(item.VPToken, def, item.Nonce, item.Audience, nil, localKey)
 		if err == nil {
 			scoped, tx, txErr := h.repo.BeginIssuance(c.Request().Context())
 			if txErr != nil {

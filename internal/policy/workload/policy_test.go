@@ -1,6 +1,7 @@
 package workload
 
 import (
+	"encoding/json"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/lestrrat-go/jwx/v2/jwt"
 	"github.com/stretchr/testify/require"
@@ -40,4 +41,14 @@ func TestWorkloadMappingAndIdentity(t *testing.T) {
 	require.NotEqual(t, ExternalSubject("org", "issuer-a", "same"), ExternalSubject("other-org", "issuer-a", "same"))
 	require.NotEqual(t, "user-uuid", ExternalSubject("org", "issuer-a", "user-uuid"))
 	require.Equal(t, ExternalSubject("org", "issuer-a", "same"), ExternalSubject("org", "issuer-a", "same"))
+}
+
+func TestWorkloadPolicyRejectsUnknownFields(t *testing.T) {
+	for _, raw := range []string{
+		`{"max_assertion_lifetime_seconds":300,"max_token_ttl_seconds":120,"bindingz":[]}`,
+		`{"max_assertion_lifetime_seconds":300,"max_token_ttl_seconds":120,"bindings":[{"subject":"exact","client_id":"deploy","repository":"owner/project"}]}`,
+	} {
+		var p models.JWTBearerWorkloadPolicy
+		require.Error(t, json.Unmarshal([]byte(raw), &p))
+	}
 }

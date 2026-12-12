@@ -2,7 +2,7 @@ package repository
 
 import (
 	"context"
-	"os"
+	"github.com/clavex-eu/clavex/internal/db"
 	"sort"
 	"strings"
 	"sync"
@@ -103,9 +103,9 @@ func TestRandomStatusMigrationPreservesLegacyReservationsAndBlocksUnsafeRollback
 	schema := pgx.Identifier{"status_migration_" + strings.ReplaceAll(uuid.NewString(), "-", "")}.Sanitize()
 	_, err = tx.Exec(ctx, `CREATE SCHEMA `+schema+`; CREATE TABLE `+schema+`.credential_status_lists(next_slot int NOT NULL); INSERT INTO `+schema+`.credential_status_lists VALUES(0),(1),(7),(8),(9),(65535),(65536)`)
 	require.NoError(t, err)
-	up, err := os.ReadFile("../db/migrations/000194_random_status_slots.up.sql")
+	up, err := db.HistoricalMigration("000194_random_status_slots.up.sql")
 	require.NoError(t, err)
-	down, err := os.ReadFile("../db/migrations/000194_random_status_slots.down.sql")
+	down, err := db.HistoricalMigration("000194_random_status_slots.down.sql")
 	require.NoError(t, err)
 	apply := func(raw []byte) error {
 		_, e := tx.Exec(ctx, strings.ReplaceAll(string(raw), "identity.", schema+"."))

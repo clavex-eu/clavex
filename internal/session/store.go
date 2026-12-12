@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -634,6 +634,9 @@ func (s *Store) SaveSSOSession(ctx context.Context, sess *SSOSession) error {
 // GetSSOSession retrieves an SSOSession by ID.
 // Returns nil, nil if not found or expired.
 func (s *Store) GetSSOSession(ctx context.Context, id string) (*SSOSession, error) {
+	if s == nil || s.rdb == nil {
+		return nil, errors.New("SSO session store unavailable")
+	}
 	b, err := s.rdb.Get(ctx, prefixSSO+id).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, nil

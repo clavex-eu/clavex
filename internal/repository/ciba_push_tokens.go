@@ -12,13 +12,13 @@ import (
 
 // CIBADeviceToken is a push token registered by a user's mobile device.
 type CIBADeviceToken struct {
-	ID          uuid.UUID
-	OrgID       uuid.UUID
-	UserID      uuid.UUID
-	Platform    string // "apns" or "fcm"
-	DeviceToken string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID          uuid.UUID `json:"id"`
+	OrgID       uuid.UUID `json:"org_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Platform    string    `json:"platform"` // "apns" or "fcm"
+	DeviceToken string    `json:"device_token"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // CIBAPushTokenRepository manages the ciba_device_tokens table.

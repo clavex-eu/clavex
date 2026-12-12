@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/delegation"
 	"html/template"
 	"io"
 	"net/http"
@@ -26,7 +27,7 @@ import (
 	captchapkg "github.com/clavex-eu/clavex/internal/captcha"
 	"github.com/clavex-eu/clavex/internal/config"
 	"github.com/clavex-eu/clavex/internal/connector"
-	"github.com/clavex-eu/clavex/internal/delegation"
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"github.com/clavex-eu/clavex/internal/enrichment"
 	"github.com/clavex-eu/clavex/internal/federation"
 	"github.com/clavex-eu/clavex/internal/flowengine"
@@ -36,7 +37,6 @@ import (
 	"github.com/clavex-eu/clavex/internal/metrics"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
-	"github.com/clavex-eu/clavex/internal/nhi/spiffe"
 	"github.com/clavex-eu/clavex/internal/oid4w"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/clavex-eu/clavex/internal/policy"
@@ -62,7 +62,7 @@ import (
 const ssoCookie = "clavex_sso"
 
 // bsCookie is the non-HttpOnly browser-state cookie used by the check_session_iframe
-// (OIDC Session Management 1.0 §3). Its value is the SSO session ID and must be
+// (OIDC Session Management 1.0 §3). Its value is a one-way, domain-separated digest of the SSO session ID and must be
 // readable by the JS running in the OP check-session iframe (no HttpOnly).
 // SameSite=None is required so the cookie is sent when the iframe is loaded
 // cross-origin from an RP page.
@@ -102,6 +102,8 @@ func setSSOCookie(c echo.Context, sessID string) {
 
 // setSSOCookieNamed sets the SSO cookie under an arbitrary name.
 // Used for isolated sessions (session_isolation=true clients).
+// SSO requires HTTPS, including when TLS terminates at a trusted ingress.
+// Never derive this protection from caller-controlled forwarding headers.
 func setSSOCookieNamed(c echo.Context, name, sessID string) {
 	c.SetCookie(&http.Cookie{
 		Name:     name,
@@ -109,17 +111,24 @@ func setSSOCookieNamed(c echo.Context, name, sessID string) {
 		Path:     "/",
 		MaxAge:   int(session.SSOSessionTTL.Seconds()),
 		HttpOnly: true,
+		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
-	// Also set the non-HttpOnly browser-state cookie read by the check_session_iframe.
+	setBrowserStateCookie(c, sessID)
+}
+
+// browserStateForSSO is not a bearer session credential. Exposing the session
+// handle in the JavaScript-readable iframe cookie would defeat HttpOnly.
+func browserStateForSSO(sessID string) string {
+	sum := sha256.Sum256([]byte("clavex-browser-state\x00" + sessID))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func setBrowserStateCookie(c echo.Context, sessID string) {
 	c.SetCookie(&http.Cookie{
-		Name:     bsCookie,
-		Value:    sessID,
-		Path:     "/",
+		Name: bsCookie, Value: browserStateForSSO(sessID), Path: "/",
 		MaxAge:   int(session.SSOSessionTTL.Seconds()),
-		HttpOnly: false,
-		Secure:   true,
-		SameSite: http.SameSiteNoneMode,
+		HttpOnly: false, Secure: true, SameSite: http.SameSiteNoneMode,
 	})
 }
 
@@ -185,60 +194,61 @@ var formPostTmpl = template.Must(template.New("form_post").Parse(`<!DOCTYPE html
 type OIDCHandler struct {
 	spidReuse         *spidReusePolicy
 	delegationRelease *delegation.ReleaseDrain
-	swedenConnect     *swedenConnectRuntime
-	swedenDynamicMu   sync.Mutex
-	swedenDynamic     *swedenConnectRuntime
-	cfg               *config.Config
-	pool              *pgxpool.Pool
-	tc                *oidc.TokenConfig
-	store             *session.Store
-	rdb               redis.UniversalClient
-	orgs              *repository.OrgRepository
-	clients           *repository.ClientRepository
-	users             *repository.UserRepository
-	codes             *repository.AuthCodeRepository
-	tokens            *repository.RefreshTokenRepository
-	groups            *repository.GroupRepository
-	mfa               *repository.MFARepository
-	mappers           *repository.MapperRepository
-	audit             *repository.AuditRepository
-	smtp              *repository.SMTPRepository
-	pwPolicy          *repository.PasswordPolicyRepository
-	breach            *breach.Checker
-	deviceCodes       *repository.DeviceCodeRepository
-	jwtBearerIssuers  *repository.JWTBearerTrustedIssuerRepository
-	cibaRequests      *repository.CIBARepository
-	cibaNotifyCfg     *repository.CIBANotificationRepository
-	cibaPushTokens    *repository.CIBAPushTokenRepository
-	vpSessions        *repository.OID4WRepository
-	smsSettings       *repository.SMSSettingsRepository
-	captchaRepo       *repository.CaptchaRepository
-	loginHistory      *repository.LoginHistoryRepository
-	geo               *geoip.DB
-	policies          *policy.Repository
-	riskScorer        *risk.Scorer
-	shieldClient      *shield.Client     // nil when AbuseIPDB/Tor intel disabled
-	feedClient        *shield.FeedClient // nil when distributed threat feed disabled
-	trustedDev        *repository.TrustedDeviceRepository
-	grantRepo         *repository.RARGrantRepository
-	crossOrgTrusts    *repository.CrossOrgTrustRepository
-	ssfDisp           *ssf.Dispatcher                  // nil when SSF is not configured
-	walletStepUp      *WalletStepUpHandler             // nil when wallet step-up is not configured
-	oid4vpH           *OID4VPHandler                   // nil when OID4VP challenge is not configured
-	flowEngine        *flowengine.Engine               // nil when no flow is configured
-	guard             *lockout.Guard                   // nil when adaptive lockout is disabled
-	ipRules           *repository.IPRulesRepository    // nil when IP rules are not configured
-	idpRepo           *repository.IDPRepository        // for rendering IDP buttons on login page
-	spidRepo          *repository.SPIDRepository       // for rendering SPID buttons on login page
-	eidasRepo         *repository.EidasRepository      // for rendering eIDAS button on login page
-	bundidSAMLRepo    *repository.BundIDSAMLRepository // for rendering BundID SAML button on login page
-	serviceAccounts   *repository.ServiceAccountRepository
-	flags             *repository.FeatureFlagRepository // nil when feature flags disabled
-	orgSigners        *oidc.OrgSignerCache              // nil unless key_backend=db; when set, every org signs with its own auto-provisioned key
-	vciH              *OID4VCIHandler                   // nil when OID4VCI is not configured; delegates pre-authorized_code grant
-	pqcSigner         *oidc.PQCSigner                   // nil when pqc_enabled=false; global passive JWKS exposure only
-	orgPQCSigners     *oidc.OrgPQCSignerCache           // nil unless pqc_enabled+key_backend=db; per-org PQC key auto-provisioned on first use
-	encKeys           *oidc.EncKeySet                   // nil when request-object encryption is not enabled
+	tenantKeySupport
+	swedenConnect    *swedenConnectRuntime
+	swedenDynamicMu  sync.Mutex
+	swedenDynamic    *swedenConnectRuntime
+	cfg              *config.Config
+	pool             *pgxpool.Pool
+	tc               *oidc.TokenConfig
+	store            *session.Store
+	rdb              redis.UniversalClient
+	orgs             *repository.OrgRepository
+	clients          *repository.ClientRepository
+	users            *repository.UserRepository
+	codes            *repository.AuthCodeRepository
+	tokens           *repository.RefreshTokenRepository
+	groups           *repository.GroupRepository
+	mfa              *repository.MFARepository
+	mappers          *repository.MapperRepository
+	audit            *repository.AuditRepository
+	smtp             *repository.SMTPRepository
+	pwPolicy         *repository.PasswordPolicyRepository
+	breach           *breach.Checker
+	deviceCodes      *repository.DeviceCodeRepository
+	jwtBearerIssuers *repository.JWTBearerTrustedIssuerRepository
+	cibaRequests     *repository.CIBARepository
+	cibaNotifyCfg    *repository.CIBANotificationRepository
+	cibaPushTokens   *repository.CIBAPushTokenRepository
+	vpSessions       *repository.OID4WRepository
+	smsSettings      *repository.SMSSettingsRepository
+	captchaRepo      *repository.CaptchaRepository
+	loginHistory     *repository.LoginHistoryRepository
+	geo              *geoip.DB
+	policies         *policy.Repository
+	riskScorer       *risk.Scorer
+	shieldClient     *shield.Client     // nil when AbuseIPDB/Tor intel disabled
+	feedClient       *shield.FeedClient // nil when distributed threat feed disabled
+	trustedDev       *repository.TrustedDeviceRepository
+	grantRepo        *repository.RARGrantRepository
+	crossOrgTrusts   *repository.CrossOrgTrustRepository
+	ssfDisp          *ssf.Dispatcher                  // nil when SSF is not configured
+	walletStepUp     *WalletStepUpHandler             // nil when wallet step-up is not configured
+	oid4vpH          *OID4VPHandler                   // nil when OID4VP challenge is not configured
+	flowEngine       *flowengine.Engine               // nil when no flow is configured
+	guard            *lockout.Guard                   // nil when adaptive lockout is disabled
+	ipRules          *repository.IPRulesRepository    // nil when IP rules are not configured
+	idpRepo          *repository.IDPRepository        // for rendering IDP buttons on login page
+	spidRepo         *repository.SPIDRepository       // for rendering SPID buttons on login page
+	eidasRepo        *repository.EidasRepository      // for rendering eIDAS button on login page
+	bundidSAMLRepo   *repository.BundIDSAMLRepository // for rendering BundID SAML button on login page
+	serviceAccounts  *repository.ServiceAccountRepository
+	flags            *repository.FeatureFlagRepository // nil when feature flags disabled
+	orgSigners       *oidc.OrgSignerCache              // nil unless key_backend=db; when set, every org signs with its own auto-provisioned key
+	vciH             *OID4VCIHandler                   // nil when OID4VCI is not configured; delegates pre-authorized_code grant
+	pqcSigner        *oidc.PQCSigner                   // nil when pqc_enabled=false; global passive JWKS exposure only
+	orgPQCSigners    *oidc.OrgPQCSignerCache           // nil unless pqc_enabled; explicit overrides or global inheritance
+	encKeys          *oidc.EncKeySet                   // nil when request-object encryption is not enabled
 	// Agent-token UEBA step-up (opt-in). When agentUEBAEnabled is true, Introspect
 	// records agent-token usage and scores it for anomalous call-rate / scope
 	// drift, reusing the wallet step-up + SSF machinery for the delegating user.
@@ -315,9 +325,8 @@ func (h *OIDCHandler) WithServiceAccountRepository(r *repository.ServiceAccountR
 	return h
 }
 
-// WithOrgSigners attaches an OrgSignerCache so that every organisation signs
-// tokens and serves JWKS with its own RSA key. Keys are auto-provisioned on
-// first use, so this is per-org isolation by default (not gated on BYOK).
+// WithOrgSigners selects explicit organisation overrides for token signing and
+// JWKS; organisations without an override inherit the installation signer.
 func (h *OIDCHandler) WithOrgSigners(c *oidc.OrgSignerCache) *OIDCHandler {
 	h.orgSigners = c
 	return h
@@ -467,9 +476,10 @@ func NewOIDCHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalC
 		grantRepo:         repository.NewRARGrantRepository(pool),
 		crossOrgTrusts:    repository.NewCrossOrgTrustRepository(pool),
 	}
-	if pool != nil {
-		h.store.WithDelegationRevocations(pool)
-	}
+	// Source revocation/refresh provenance must be shared even on a replica
+	// with delegation issuance locally disabled. Local opt-out is not authority
+	// to acknowledge Redis-only revocations while another replica issues tokens.
+	h.store.WithDelegationRevocations(pool)
 	h.riskScorer = risk.NewScorer(h.loginHistory, h.shieldClient, h.feedClient)
 	h.trustedDev = repository.NewTrustedDeviceRepository(pool)
 	h.idpRepo = repository.NewIDPRepository(pool)
@@ -579,6 +589,14 @@ func (h *OIDCHandler) newTC(issuer string) *oidc.TokenConfig {
 // The issuer comes from trusted request configuration, never from token claims.
 func (h *OIDCHandler) verificationTC(ctx context.Context, issuer, orgSlug string) (*oidc.TokenConfig, error) {
 	tc := h.newTC(issuer)
+	if h.tenantKeys != nil {
+		var err error
+		tc.Keys, err = h.tenantKeys.ForSlug(ctx, orgSlug)
+		if err != nil {
+			return nil, err
+		}
+		return tc, nil
+	}
 	if h.orgSigners == nil {
 		return tc, nil
 	}
@@ -618,11 +636,19 @@ func applyTTLOverrides(tc *oidc.TokenConfig, org *models.Organization, cl *model
 }
 
 // applyOrgOverrides applies per-org/per-client TTL overrides AND switches
-// tc.Keys to the org-specific signer. Every org has its own signer (auto-
-// provisioned on first use), so this always runs when orgSigners is wired.
+// tc.Keys to the effective signer. Tenant overrides are
+// configured explicitly; otherwise the installation key is inherited.
 // It supersedes direct calls to applyTTLOverrides at token-issuance sites.
 func (h *OIDCHandler) applyOrgOverrides(ctx context.Context, tc *oidc.TokenConfig, org *models.Organization, cl *models.OIDCClient) error {
 	applyTTLOverrides(tc, org, cl)
+	if h.tenantKeys != nil {
+		if org == nil {
+			return fmt.Errorf("tenant unavailable for signing")
+		}
+		var err error
+		tc.Keys, err = h.tenantKeys.ForOrg(ctx, org.ID)
+		return err
+	}
 	if org != nil && h.orgSigners != nil {
 		var err error
 		tc.Keys, err = h.orgSigners.Resolve(ctx, org.ID)
@@ -793,6 +819,13 @@ func (h *OIDCHandler) Discovery(c echo.Context) error {
 		resp["request_object_signing_alg_values_supported"] = []string{"RS256", "PS256", "ES256"}
 	}
 
+	if wagInteroperabilityVerified && org.IsActive && h.orgSigners != nil &&
+		h.wagIssuerConfigured() {
+		enabled, err := h.jwtBearerIssuers.WAGEnabled(ctx, org.ID)
+		if err == nil && enabled {
+			resp["authorization_grant_profiles_supported"] = []string{oidc.WAGProfile}
+		}
+	}
 	return c.JSON(http.StatusOK, resp)
 }
 
@@ -801,7 +834,7 @@ func (h *OIDCHandler) Discovery(c echo.Context) error {
 // are returned (its active key plus any retired-within-grace keys). Otherwise
 // the global JWKS is returned.
 // When pqc_enabled=true an ML-DSA-65 PQC key is appended to all JWKS responses
-// (hybrid mode per NIST SP 800-208 / BSI TR-02102-1) — the org's own PQC key
+// (experimental RFC 9964 passive publication) — the org's own PQC key
 // when per-org PQC signers are wired, otherwise the global one.
 func (h *OIDCHandler) JWKS(c echo.Context) error {
 	c.Response().Header().Set("Cache-Control", "no-cache")
@@ -816,7 +849,16 @@ func (h *OIDCHandler) JWKS(c echo.Context) error {
 	}
 
 	var jwks []byte
-	if h.orgSigners != nil && orgID != nil {
+	if h.tenantKeys != nil {
+		if orgID == nil {
+			return echo.ErrNotFound
+		}
+		signer, err := h.tenantKeys.ForOrg(ctx, *orgID)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		jwks = signer.JWKS()
+	} else if h.orgSigners != nil && orgID != nil {
 		signer, err := h.orgSigners.Resolve(ctx, *orgID)
 		if err != nil {
 			return echo.ErrServiceUnavailable
@@ -898,9 +940,6 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		})
 	}
 
-	if err := validateSPIFFERegistration(req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata", "error_description": "invalid SPIFFE method, identity, grant, scope or composite profile"})
-	}
 	if err := validateClientDisplayMetadata(req.LogoURI, req.PolicyURI, req.TosURI); err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata", "error_description": err.Error()})
 	}
@@ -916,6 +955,9 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		}
 	}
 
+	if err := validateSPIFFERegistrationMetadata(req); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_client_metadata", "error_description": "invalid SPIFFE registration"})
+	}
 	var jwksUriPtr *string
 	if req.JWKSUri != "" {
 		jwksUriPtr = &req.JWKSUri
@@ -950,7 +992,7 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 	}
 
 	var spiffeScopes []string
-	if spiffeMethod(req.TokenEndpointAuthMethod) {
+	if distribution.Public && spiffeMethod(req.TokenEndpointAuthMethod) && req.Scope != "" {
 		spiffeScopes = strings.Split(req.Scope, " ")
 	}
 	client, secret, err := h.clients.RegisterClient(ctx, repository.RegisterClientParams{
@@ -996,12 +1038,14 @@ func (h *OIDCHandler) Register(c echo.Context) error {
 		}
 	}
 
-	if spiffeMethod(client.TokenEndpointAuthMethod) {
-		resp["spiffe_id"] = client.Metadata["spiffe_id"]
-		resp["scope"] = strings.Join(client.Scopes, " ")
+	if req.TokenEndpointAuthMethod == "spiffe_jwt" || req.TokenEndpointAuthMethod == "spiffe_x509" || req.TokenEndpointAuthMethod == "spiffe_wit" {
+		resp["spiffe_id"] = req.SPIFFEID
+		if distribution.Public {
+			resp["scope"] = strings.Join(client.Scopes, " ")
+		}
 	}
 	// RFC 7591 §3.2.1: MUST NOT return client_secret for non-secret auth methods.
-	if !spiffeMethod(client.TokenEndpointAuthMethod) && client.TokenEndpointAuthMethod != "private_key_jwt" &&
+	if client.TokenEndpointAuthMethod != "spiffe_x509" && client.TokenEndpointAuthMethod != "spiffe_wit" && client.TokenEndpointAuthMethod != "spiffe_jwt" && client.TokenEndpointAuthMethod != "private_key_jwt" &&
 		client.TokenEndpointAuthMethod != "tls_client_auth" &&
 		client.TokenEndpointAuthMethod != "none" {
 		resp["client_secret"] = secret
@@ -1351,7 +1395,8 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 						return echo.ErrServiceUnavailable
 					}
 				}
-				sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), ssoSess.ID)
+				setBrowserStateCookie(c, ssoSess.ID)
+				sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), browserStateForSSO(ssoSess.ID))
 				return h.redirectWithCode(c, req.RedirectURI, code, req.State, orgSlug, req.ClientID, req.ResponseMode, hybridTok, sessState)
 			}
 		}
@@ -1417,7 +1462,8 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 								return echo.ErrServiceUnavailable
 							}
 						}
-						sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), ssoSess.ID)
+						setBrowserStateCookie(c, ssoSess.ID)
+						sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), browserStateForSSO(ssoSess.ID))
 						return h.redirectWithCode(c, req.RedirectURI, code, req.State, orgSlug, req.ClientID, req.ResponseMode, hybridTok, sessState)
 					}
 				}
@@ -1985,7 +2031,7 @@ skipMFA:
 			return echo.ErrServiceUnavailable
 		}
 	}
-	sessState := oidc.ComputeSessionState(loginSess.ClientID, oidc.RPOriginFromRedirectURI(loginSess.RedirectURI), ssoSess.ID)
+	sessState := oidc.ComputeSessionState(loginSess.ClientID, oidc.RPOriginFromRedirectURI(loginSess.RedirectURI), browserStateForSSO(ssoSess.ID))
 	return h.redirectWithCode(c, loginSess.RedirectURI, code, loginSess.State, loginSess.OrgSlug, loginSess.ClientID, loginSess.ResponseMode, hybridTok, sessState)
 }
 
@@ -1999,12 +2045,20 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 	ctx := c.Request().Context()
 	orgSlug := c.Param("org_slug")
 
+	formErr := c.Request().ParseForm()
 	grantType := c.FormValue("grant_type")
-	if err := h.spiffeGrantBoundary(c, grantType); err != nil {
-		if err == echo.ErrServiceUnavailable {
+	if grantType == jwtBearerGrantType {
+		if handled, err := h.dispatchWAG(c, formErr); handled {
 			return err
 		}
-		return tokenError(c, "unauthorized_client", "SPIFFE profiles support client_credentials only")
+	}
+	if distribution.Public {
+		if err := h.spiffeGrantBoundary(c, grantType); err != nil {
+			if err == echo.ErrServiceUnavailable {
+				return err
+			}
+			return tokenError(c, "unauthorized_client", "SPIFFE profiles support client_credentials only")
+		}
 	}
 
 	ctx, span := tracing.Tracer("clavex/handler").Start(ctx, "handler.token")
@@ -2029,6 +2083,10 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		if handles {
 			return h.vciH.Token(c)
 		}
+	}
+	// Token Exchange has its own deliberately restricted proof/subject profile.
+	if grantType == "urn:ietf:params:oauth:grant-type:token-exchange" {
+		return h.tokenExchangeGrant(c)
 	}
 	tc, resolveErr := h.verificationTC(ctx, h.issuerFromRequest(c, orgSlug), orgSlug)
 	if resolveErr != nil {
@@ -2200,9 +2258,6 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		var clForRefresh *models.OIDCClient
 		if fetched, clErr := h.clients.GetByClientID(ctx, clientID); clErr == nil {
 			clForRefresh = fetched
-			if _, federated := fetched.Metadata["federation_entity_id"]; federated {
-				tc.RegisteredScopes = fetched.Scopes
-			}
 			if _, federated := fetched.Metadata["federation_entity_id"]; federated &&
 				!slices.Contains(fetched.GrantTypes, "refresh_token") {
 				return tokenError(c, "unauthorized_client", "federation client is not registered for refresh_token")
@@ -2266,7 +2321,7 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 			refreshEnricher,
 			h.flags,
 			attestJKT,
-			clForRefresh != nil && clForRefresh.TokenEndpointAuthMethod == "none",
+			clForRefresh.TokenEndpointAuthMethod == "none",
 		)
 		if err != nil {
 			var te *oidc.TokenError
@@ -2286,26 +2341,36 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		return c.JSON(http.StatusOK, ts)
 
 	case "client_credentials":
-		if strings.HasPrefix(c.FormValue("client_id"), "sa_") && c.FormValue("client_assertion_type") == spiffe.AssertionType {
-			return tokenError(c, "invalid_client", "SPIFFE requires a registered OAuth client")
+		org, err := h.orgs.GetBySlug(ctx, orgSlug)
+		if err != nil || !org.IsActive {
+			return tokenError(c, "invalid_client", "tenant unavailable")
 		}
-		// Check if this is a service account (client_id prefix "sa_").
 		ccClientID := c.FormValue("client_id")
-		if h.serviceAccounts != nil && strings.HasPrefix(ccClientID, "sa_") {
-			ccSecret := c.FormValue("client_secret")
-			if ccSecret == "" {
-				_, ccSecret, _ = c.Request().BasicAuth()
+		if basicID, _, ok := c.Request().BasicAuth(); ok {
+			if ccClientID != "" && ccClientID != basicID {
+				return tokenError(c, "invalid_client", "conflicting client_id")
 			}
-			sa, err := h.serviceAccounts.VerifySecret(ctx, ccClientID, ccSecret)
+			ccClientID = basicID
+		}
+		if h.serviceAccounts != nil && strings.HasPrefix(ccClientID, "sa_") {
+			if c.FormValue("client_assertion_type") != "" || c.FormValue("client_assertion") != "" {
+				return tokenError(c, "invalid_client", "service account assertion authentication is not supported")
+			}
+			ccSecret := c.FormValue("client_secret")
+			if _, basicSecret, ok := c.Request().BasicAuth(); ok {
+				ccSecret = basicSecret
+			}
+			sa, err := h.serviceAccounts.VerifySecretForOrg(ctx, org.ID, ccClientID, ccSecret)
 			if err != nil {
 				return tokenError(c, "invalid_client", "invalid service account credentials")
+			}
+			if err := h.applyOrgOverrides(ctx, tc, org, nil); err != nil {
+				return echo.ErrServiceUnavailable
 			}
 			scope := c.FormValue("scope")
 			if scope == "" {
 				scope = strings.Join(sa.Scopes, " ")
 			} else {
-				// RFC 6749 §3.3: constrain the requested scope to the service
-				// account's granted scopes (empty sa.Scopes ⇒ allow-all).
 				scope = oidc.FilterScope(scope, sa.Scopes)
 			}
 			te, err := oidc.ExchangeClientCredentials(ctx, "sa:"+sa.ID.String(), scope, tc, dpop, mtls)
@@ -2320,41 +2385,40 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		if err != nil {
 			return tokenError(c, "invalid_client", echoMsg(err))
 		}
-		// Apply per-org/per-client TTL overrides for client_credentials, and
-		// constrain the requested scope to the client's registered scopes
-		// (RFC 6749 §3.3; empty client.Scopes ⇒ allow-all).
-		ccScope := c.FormValue("scope")
-		if ccCl, ccClErr := h.clients.GetByClientID(ctx, clientID); ccClErr == nil {
-			var ccOrg *models.Organization
-			if o, oErr := h.orgs.GetBySlug(ctx, orgSlug); oErr == nil {
-				ccOrg = o
-			}
-			if err := h.applyOrgOverrides(ctx, tc, ccOrg, ccCl); err != nil {
-				return echo.ErrServiceUnavailable
-			}
-			credential, _ := c.Request().Context().Value(oauthCredentialKey{}).(*oauthCredential)
-			if credential != nil || spiffeMethod(ccCl.TokenEndpointAuthMethod) {
-				if ccOrg == nil || !ccOrg.IsActive || !ccCl.IsActive || ccCl.OrgID != ccOrg.ID || !spiffeMethod(ccCl.TokenEndpointAuthMethod) || !oauthCredentialAdmitted(c, ccOrg.ID, clientID) || (credential.kind == jwtSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.Method) || (credential.kind == x509SVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.X509Method) || (credential.kind == witSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.WITMethod) {
-					return tokenError(c, "invalid_client", "SPIFFE positive admission required")
-				}
-				// Authentication only: existing RFC8705/DPoP token binding is a separate profile.
-				mtls = nil
-				dpop = nil
-			}
-			ccScope = oidc.FilterScope(ccScope, ccCl.Scopes)
-		} else if c.Request().Context().Value(oauthCredentialKey{}) != nil {
+		cl, err := h.clients.GetForOrg(ctx, clientID, org.ID)
+		if err != nil {
+			return tokenError(c, "invalid_client", "client unavailable in tenant")
+		}
+		if !clientCredentialsAllowed(cl) {
+			return tokenError(c, "unauthorized_client", "client is not authorised for client_credentials")
+		}
+		if err := h.applyOrgOverrides(ctx, tc, org, cl); err != nil {
 			return echo.ErrServiceUnavailable
 		}
-		te, err := oidc.ExchangeClientCredentials(ctx, clientID, ccScope, tc, dpop, mtls)
+		if distribution.Public && spiffeMethod(cl.TokenEndpointAuthMethod) && (len(cl.GrantTypes) != 1 || cl.GrantTypes[0] != "client_credentials" || len(cl.Scopes) == 0) {
+			return tokenError(c, "unauthorized_client", "SPIFFE registration must select only client_credentials and explicit scopes")
+		}
+		if spiffeMethod(cl.TokenEndpointAuthMethod) && !spiffeScopesAdmitted(c.FormValue("scope"), cl.Scopes) {
+			return tokenError(c, "invalid_scope", "SPIFFE scopes must all belong to the registration")
+		}
+		scope := oidc.FilterScope(c.FormValue("scope"), cl.Scopes)
+		// The new profile must not inherit the legacy empty-scope -> api
+		// default when no registered scope survived filtering.
+		if (cl.TokenEndpointAuthMethod == "spiffe_jwt" || cl.TokenEndpointAuthMethod == "spiffe_x509" || cl.TokenEndpointAuthMethod == "spiffe_wit") && scope == "" {
+			return tokenError(c, "invalid_scope", "an explicit registered scope is required for SPIFFE client authentication")
+		}
+		// X.509-SVID v1 authenticates the TLS peer only. Do not inherit the
+		// generic automatic RFC8705 token-binding behaviour or header parsing.
+		if cl.TokenEndpointAuthMethod == "spiffe_x509" || cl.TokenEndpointAuthMethod == "spiffe_wit" {
+			mtls = nil
+		}
+		te, err := oidc.ExchangeClientCredentials(ctx, clientID, scope, tc, dpop, mtls)
 		if err != nil {
 			return echo.ErrInternalServerError
 		}
 		go repository.TouchClientLastUsed(context.Background(), h.pool, clientID)
 		metrics.TokensIssuedTotal.WithLabelValues(orgSlug, "client_credentials").Inc()
 		return c.JSON(http.StatusOK, te)
-
-	case tokenExchangeGrantType:
-		return h.tokenExchangeGrant(c)
 
 	case "urn:ietf:params:oauth:grant-type:device_code": // RFC 8628
 		return h.deviceCodeGrant(c)
@@ -2763,11 +2827,10 @@ func (h *OIDCHandler) Logout(c echo.Context) error {
 		return c.FormValue(key)
 	}
 
+	// Explicit RP requests use browser confirmation. Preserve non-RP
+	// logout for existing private administrative/application callers.
 	if c.Request().Method == http.MethodPost {
 		c.Request().Body = http.MaxBytesReader(c.Response().Writer, c.Request().Body, 16<<10)
-		if err := c.Request().ParseForm(); err != nil {
-			return echo.ErrBadRequest
-		}
 	}
 	if clientID := param("client_id"); clientID != "" {
 		return h.confirmRPLogout(c, clientID)
@@ -2781,7 +2844,9 @@ func (h *OIDCHandler) Logout(c echo.Context) error {
 	}
 
 	if hint := param("id_token_hint"); hint != "" {
-		_ = oidc.RevokeAccessToken(ctx, hint, tc, h.store)
+		if err := oidc.RevokeAccessToken(ctx, hint, tc, h.store); err != nil {
+			return echo.ErrServiceUnavailable
+		}
 	}
 
 	// Clear the SSO session and both cookies so subsequent prompt=none
@@ -2790,7 +2855,7 @@ func (h *OIDCHandler) Logout(c echo.Context) error {
 		_ = h.store.DeleteSSOSession(ctx, cookie.Value)
 		c.SetCookie(&http.Cookie{
 			Name: ssoCookie, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 		})
 	}
 	c.SetCookie(&http.Cookie{
@@ -2837,26 +2902,52 @@ func (h *OIDCHandler) CheckSession(c echo.Context) error {
 // certificate (RFC 8705 §2 — tls_client_auth), or an attestation-based
 // client assertion (draft-ietf-oauth-attestation-based-client-auth).
 // Returns (clientID, clientSecret, error).
+// clientCredentialsAllowed requires explicit grant registration and confidential
+// authentication. Public clients remain supported by authorization code + PKCE.
+func clientCredentialsAllowed(cl *models.OIDCClient) bool {
+	if cl == nil || !cl.IsActive {
+		return false
+	}
+	allowed := false
+	for _, grant := range cl.GrantTypes {
+		if grant == "client_credentials" {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return false
+	}
+	switch cl.TokenEndpointAuthMethod {
+	case "private_key_jwt", "tls_client_auth", "attest_jwt_client_auth", "spiffe_jwt", "spiffe_x509", "spiffe_wit":
+		return true // authenticateClient already verified the required proof
+	case "", "client_secret_basic", "client_secret_post":
+		return cl.ClientSecretHash != nil && *cl.ClientSecretHash != ""
+	default:
+		return false
+	}
+}
+
+// authenticateClient binds every authenticated OAuth client to the endpoint tenant.
+// The credential verifier deliberately supports public clients for code + PKCE;
+// individual grants must additionally enforce their confidential-client rules.
 func (h *OIDCHandler) authenticateClient(c echo.Context) (string, string, string, error) {
-	id, secret, proof, err := h.authenticateClientCredentials(c)
+	clientID, secret, jkt, err := h.authenticateClientCredentials(c)
 	if err != nil {
 		return "", "", "", err
 	}
-	if slug := c.Param("org_slug"); slug != "" {
-		ctx := c.Request().Context()
-		org, err := h.orgs.GetBySlug(ctx, slug)
-		if err != nil || !org.IsActive {
-			return "", "", "", echo.ErrUnauthorized
-		}
-		client, err := h.clients.GetForOrg(ctx, id, org.ID)
-		if err != nil || !client.IsActive {
-			return "", "", "", echo.ErrUnauthorized
-		}
-		if !h.federationClientUsable(ctx, client, org) {
-			return "", "", "", echo.ErrUnauthorized
-		}
+	if basicID, _, ok := c.Request().BasicAuth(); ok && basicID != clientID {
+		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "conflicting client_id")
 	}
-	return id, secret, proof, nil
+	org, err := h.orgs.GetBySlug(c.Request().Context(), c.Param("org_slug"))
+	if err != nil || !org.IsActive {
+		return "", "", "", echo.ErrUnauthorized
+	}
+	client, err := h.clients.GetForOrg(c.Request().Context(), clientID, org.ID)
+	if err != nil || !h.federationClientUsable(c.Request().Context(), client, org) {
+		return "", "", "", echo.ErrUnauthorized
+	}
+	return clientID, secret, jkt, nil
 }
 
 func (h *OIDCHandler) openIDFederationAuthority(ctx context.Context, org *models.Organization) (federation.AuthorityView, error) {
@@ -2881,24 +2972,20 @@ func (h *OIDCHandler) federationClientUsable(ctx context.Context, client *models
 }
 
 func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, string, string, error) {
-	// SPIFFE profiles have their own transport/verifier and positive admission.
-	if c.FormValue("client_assertion_type") == spiffe.AssertionType {
-		id, err := h.authenticateSPIFFE(c, spiffe.Method)
-		return id, "", "", err
-	}
-	if h.cfg.Auth.SPIFFEClientAuthFile != "" && c.FormValue("client_id") != "" {
-		client, err := h.clients.GetByClientID(c.Request().Context(), c.FormValue("client_id"))
-		if err == nil && spiffeMethod(client.TokenEndpointAuthMethod) {
-			if client.TokenEndpointAuthMethod == spiffe.WITMethod {
-				id, err := h.authenticateClientBySPIFFEWIT(c)
-				return id, "", "", err
-			}
-			id, err := h.authenticateSPIFFE(c, client.TokenEndpointAuthMethod)
+	// Select the WIT profile using trusted registration, before generic attestation.
+	// A registered WIT client cannot substitute any other credential presentation.
+	if id := c.FormValue("client_id"); id != "" {
+		cl, err := h.clients.GetByClientID(c.Request().Context(), id)
+		if err == nil && cl.TokenEndpointAuthMethod == "spiffe_wit" {
+			id, err := h.authenticateClientBySPIFFEWIT(c)
 			return id, "", "", err
 		}
 	}
 
 	switch c.FormValue("client_assertion_type") {
+	case "urn:ietf:params:oauth:client-assertion-type:jwt-spiffe":
+		clientID, err := h.authenticateClientBySPIFFE(c)
+		return clientID, "", "", err
 	// private_key_jwt: client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
 	case "urn:ietf:params:oauth:client-assertion-type:jwt-bearer":
 		clientID, err := h.authenticateClientByAssertion(c)
@@ -2907,6 +2994,10 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 	case "urn:ietf:params:oauth:client-assertion-type:jwt-client-attestation":
 		clientID, jkt, err := h.authenticateClientByAttestationAssertion(c)
 		return clientID, "", jkt, err
+	}
+
+	if c.FormValue("client_assertion_type") != "" || c.FormValue("client_assertion") != "" {
+		return "", "", "", echo.ErrUnauthorized
 	}
 
 	// Header-based attestation transport (draft-ietf-oauth-attestation-based-client-auth §8):
@@ -2921,7 +3012,7 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 	// tls_client_auth (RFC 8705 §2): client sends client_id in the request body
 	// and authenticates by presenting a TLS client certificate. The server verifies
 	// that the certificate's Subject DN or SAN matches what the client registered.
-	if r := c.Request(); r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+	if r := c.Request(); r.TLS != nil && len(r.TLS.PeerCertificates) > 0 && len(r.TLS.VerifiedChains) > 0 {
 		clientID := c.FormValue("client_id")
 		if clientID != "" {
 			client, err := h.clients.GetByClientID(r.Context(), clientID)
@@ -2937,6 +3028,9 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 
 	// Try HTTP Basic first (client_secret_basic)
 	clientID, clientSecret, ok := c.Request().BasicAuth()
+	if ok && c.FormValue("client_id") != "" && c.FormValue("client_id") != clientID {
+		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "conflicting client_id")
+	}
 	if !ok {
 		clientID = c.FormValue("client_id")
 		clientSecret = c.FormValue("client_secret")
@@ -2953,38 +3047,32 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 	// Clients that require stronger authentication must not authenticate via
 	// this fallthrough path (no assertion / no cert in the request).
 	switch client.TokenEndpointAuthMethod {
+	case "spiffe_x509":
+		id, err := h.authenticateClientBySPIFFEX509(c)
+		return id, "", "", err
+	case "spiffe_jwt", "spiffe_wit":
+		return "", "", "", echo.ErrUnauthorized
 	case "private_key_jwt":
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "client_assertion required")
 	case "attest_jwt_client_auth":
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "attestation client_assertion required")
 	case "tls_client_auth":
 		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "mTLS certificate required")
-	case spiffe.Method, spiffe.X509Method, spiffe.WITMethod:
-		return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "SPIFFE profile verification required")
-	}
-	if strings.HasPrefix(client.TokenEndpointAuthMethod, "spiffe_") {
+	case "none":
+		// Registered public authentication is none even when DCR retained an
+		// unused secret hash internally. client_id selects, not authenticates;
+		// the grant/PKCE/DPoP checks supply the actual authorisation authority.
+		if ok || clientSecret != "" || c.FormValue("client_assertion") != "" {
+			return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "public client must not use confidential credentials")
+		}
+		return clientID, "", "", nil
+	case "", "client_secret_basic", "client_secret_post":
+		// Existing secret-based profiles only. Unknown profiles never fall through.
+	default:
 		return "", "", "", echo.ErrUnauthorized
 	}
 
-	// The registered method identifies a public client, including historical
-	// DCR rows containing an unused hash that was never returned to the client.
-	if client.TokenEndpointAuthMethod == "none" {
-		if ok || clientSecret != "" {
-			return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "public client must not present a client secret")
-		}
-		if slug := c.Param("org_slug"); slug != "" {
-			org, err := h.orgs.GetBySlug(c.Request().Context(), slug)
-			if err != nil || !org.IsActive || org.ID != client.OrgID {
-				return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "client does not belong to this tenant")
-			}
-		}
-		grant := c.FormValue("grant_type")
-		if grant == "client_credentials" || (grant != "" && !slices.Contains(client.GrantTypes, grant)) {
-			return "", "", "", echo.NewHTTPError(http.StatusUnauthorized, "grant not permitted for public client")
-		}
-		return clientID, "", "", nil
-	}
-	// Preserve legacy registration behaviour for other existing methods.
+	// Legacy non-public registrations with no stored secret.
 	if client.ClientSecretHash == nil {
 		return clientID, "", "", nil
 	}
@@ -3734,6 +3822,7 @@ func (h *OIDCHandler) AuthorizeResume(c echo.Context) error {
 	return h.completeAuthorizedLogin(c, loginSess, nil, "login.success.idp", "")
 }
 
+// completeAuthorizedLogin finishes an already authenticated transaction.
 func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session.LoginSession, userID *uuid.UUID, event, detail string) error {
 	ctx := c.Request().Context()
 	sessID := loginSess.ID

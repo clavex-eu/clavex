@@ -3,14 +3,11 @@ package server
 import (
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +28,7 @@ import (
 func TestOpenIDFederationFinalMounted(t *testing.T) {
 	dsn, cache := os.Getenv("FED01_TEST_DSN"), os.Getenv("FED01_TEST_REDIS")
 	if dsn == "" || cache == "" {
-		t.Skip("owned public candidate schema and Redis required")
+		t.Skip("owned PostgreSQL schema 211 and Redis required")
 	}
 	ctx := t.Context()
 	db, err := pgxpool.ParseConfig(dsn)
@@ -101,11 +98,7 @@ func TestOpenIDFederationFinalMounted(t *testing.T) {
 	mux.HandleFunc("/rp/.well-known/openid-federation", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(leaf)) })
 	mux.HandleFunc("/issue", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(subs[r.URL.Query().Get("sub")])) })
 
-	keyFile := filepath.Join(t.TempDir(), "op-fixture.pem")
-	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{
-		Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key()),
-	}), 0600))
-	signer, err := oidc.LoadKeySet(keyFile)
+	signer, err := oidc.LoadKeySet(newSwedenTestKey(t, t.TempDir(), "op", 0, false).keyPath)
 	require.NoError(t, err)
 	cfg := &config.Config{}
 	cfg.Auth.AdminSecret = rand.Text() + rand.Text()

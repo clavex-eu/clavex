@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDeviceTenantBoundariesAndLegitimateExchange(t *testing.T) {
+func TestPublicBaselineDeviceTenantBoundariesAndLegitimateExchange(t *testing.T) {
 	f := newH1HTTPFixture(t)
 	ctx := context.Background()
 	client, secret, err := f.h.clients.Create(ctx, f.org.ID, "", "isolated device", []string{"https://rp.invalid/cb"}, nil, []string{"urn:ietf:params:oauth:grant-type:device_code"}, nil, nil, false)

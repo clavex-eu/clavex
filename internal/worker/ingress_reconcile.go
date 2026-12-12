@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"github.com/clavex-eu/clavex/internal/workerlock"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/ingressreconcile"
@@ -21,7 +22,7 @@ func RunIngressReconcileWorker(ctx context.Context, pool *pgxpool.Pool, r *ingre
 	log.Info().Msg("ingress-reconcile-worker: started (interval=2m)")
 
 	reconcile := func() {
-		withLeaderLock(ctx, pool, lockIngressReconcile, func() {
+		workerlock.WithLeaderLock(ctx, pool, lockIngressReconcile, func() {
 			if err := r.Reconcile(ctx); err != nil {
 				log.Warn().Err(err).Msg("ingress-reconcile-worker: reconcile failed")
 			}

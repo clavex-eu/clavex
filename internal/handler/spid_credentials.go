@@ -50,7 +50,7 @@ func (h *SPIDHandler) ImportPlatformCredential(c echo.Context) error {
 	if h.identityOIDC == nil {
 		return echo.ErrServiceUnavailable
 	}
-	actor, err := h.identityOIDC.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}

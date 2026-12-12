@@ -36,14 +36,14 @@ func TestDeviceEmitRotationAction_Provenance(t *testing.T) {
 		au := &fakeAuditor{}
 		h := &DevicePKIRotationHandler{auditor: au}
 		c := e.NewContext(httptest.NewRequest(http.MethodPost, "/", nil), httptest.NewRecorder())
-		c.Set(ctxAgentID, "fleet-agent")
+		c.Set(ctxAgentID, "keel-fleet")
 		c.Set(ctxDelegatedBy, uuid.New().String())
 
 		h.emitRotationAction(c, context.Background(), orgID, "device_ca.rotation.completed", "rid")
 
 		require.Len(t, au.params, 1)
 		meta := au.params[0].Metadata
-		assert.Equal(t, "fleet-agent", meta["agent_id"])
+		assert.Equal(t, "keel-fleet", meta["agent_id"])
 		assert.Equal(t, "agent_token", meta["via"])
 	})
 
@@ -97,7 +97,7 @@ func TestDeviceRequireAgentScope(t *testing.T) {
 			"token_type":   "agent",
 			"org_id":       orgID.String(),
 			"scope":        "mcp:read " + ScopeDeviceCARotationManage,
-			"agent_id":     "mqtt-broker-agent",
+			"agent_id":     "keel-mqtt-gateway",
 			"delegated_by": uuid.New().String(),
 		}
 	}
@@ -177,4 +177,11 @@ func TestDeviceRequireAgentScope(t *testing.T) {
 // or vice versa).
 func TestDeviceCARotationScope_DistinctFromSSHCA(t *testing.T) {
 	assert.NotEqual(t, ScopeSSHCARotationManage, ScopeDeviceCARotationManage)
+}
+
+// sanity: read scope distinct from rotation-manage scope — a copy-paste bug
+// wiring the wrong scope would let a read-only agent token drive rotation.
+func TestDeviceCAReadScope_DistinctFromRotation(t *testing.T) {
+	assert.NotEqual(t, ScopeDeviceCARead, ScopeDeviceCARotationManage)
+	assert.NotEqual(t, ScopeDeviceCARead, ScopeSSHCARotationManage)
 }

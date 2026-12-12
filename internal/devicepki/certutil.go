@@ -27,8 +27,8 @@ func FormatSerial(sn *big.Int) string {
 }
 
 // ParseCN splits the external Subject CN contract "<deviceID>@<tenantID>"
-// (fixed by the external MQTT broker's client-auth contract) back into its
-// parts.
+// (fixed by keel-mqtt-gateway, see internal/broker/hooks.go /
+// internal/auth/crypto.go) back into its parts.
 func ParseCN(cn string) (deviceExternalID, tenantID string, ok bool) {
 	return strings.Cut(cn, "@")
 }

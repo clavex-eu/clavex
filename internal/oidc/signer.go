@@ -66,6 +66,8 @@ var _ Signer = (*KeySet)(nil)
 // a valid signature labelled with the wrong key identifier.
 func activeSigningKey(signer Signer) (crypto.Signer, string) {
 	switch s := signer.(type) {
+	case *inheritedOrgSigner:
+		return activeSigningKey(s.Signer)
 	case *KeySet:
 		s.mu.RLock()
 		defer s.mu.RUnlock()
@@ -82,23 +84,3 @@ func activeSigningKey(signer Signer) (crypto.Signer, string) {
 		return signer.CryptoSigner(), signer.KID()
 	}
 }
-
-// SigningSnapshot retains the active key and ID from the same observation.
-func SigningSnapshot(signer Signer) Signer {
-	key, kid := activeSigningKey(signer)
-	return &signingSnapshot{Signer: signer, key: key, kid: kid}
-}
-
-type signingSnapshot struct {
-	Signer
-	key crypto.Signer
-	kid string
-}
-
-func (s *signingSnapshot) CryptoSigner() crypto.Signer { return s.key }
-func (s *signingSnapshot) PublicKey() *rsa.PublicKey {
-	key, _ := s.key.Public().(*rsa.PublicKey)
-	return key
-}
-func (s *signingSnapshot) PrivateKey() *rsa.PrivateKey { key, _ := s.key.(*rsa.PrivateKey); return key }
-func (s *signingSnapshot) KID() string                 { return s.kid }

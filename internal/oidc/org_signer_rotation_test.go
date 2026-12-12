@@ -17,6 +17,8 @@ func TestTenantRotationContinuityAndReplicaRefresh(t *testing.T) {
 	global := newStubSigner(t, "global")
 	first := NewOrgSignerCacheFromKEK(pool, testKEK(), global)
 	second := NewOrgSignerCacheFromKEK(pool, testKEK(), global)
+	_, err := first.GenerateForOrg(ctx, org)
+	require.NoError(t, err)
 	old, err := first.Resolve(ctx, org)
 	require.NoError(t, err)
 	tc := &TokenConfig{Keys: old, Issuer: "https://issuer.invalid/tenant", AccessTokenTTL: time.Hour}
@@ -58,9 +60,13 @@ func TestTenantRotationKeepsPQCAndRollsBackOnInsertFailure(t *testing.T) {
 	ctx := context.Background()
 	org := newTestOrg(t, ctx, pool)
 	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), newStubSigner(t, "global"))
+	_, err := cache.GenerateForOrg(ctx, org)
+	require.NoError(t, err)
 	rsa, err := cache.Resolve(ctx, org)
 	require.NoError(t, err)
 	pqc := NewOrgPQCSignerCacheFromKEK(pool, testKEK(), stubGlobalPQC("global-pqc"))
+	_, err = pqc.GenerateForOrg(ctx, org)
+	require.NoError(t, err)
 	pqcKey, err := pqc.Resolve(ctx, org)
 	require.NoError(t, err)
 	rsaKid, err := cache.RotateForOrg(ctx, org)
@@ -86,7 +92,7 @@ func TestTenantImportedKeyAndLoadFailuresNeverUseGlobal(t *testing.T) {
 	pool := orgSignerPool(t)
 	ctx := context.Background()
 	org := newTestOrg(t, ctx, pool)
-	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), newStubSigner(t, "global"))
+	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), newStubSigner(t, "global")).DisableAutoProvision()
 	kid, err := cache.ImportForOrg(ctx, org, testRSAPKCS8(t))
 	require.NoError(t, err)
 	_, err = cache.RotateForOrg(ctx, org)
@@ -101,15 +107,15 @@ func TestTenantImportedKeyAndLoadFailuresNeverUseGlobal(t *testing.T) {
 	require.NoError(t, cache.RemoveForOrg(ctx, org))
 	generated, err := cache.Resolve(ctx, org)
 	require.NoError(t, err)
-	require.NotEqual(t, kid, generated.KID())
+	require.Equal(t, "global", generated.KID())
 	require.Contains(t, string(generated.JWKS()), kid)
 }
 
-func TestTenantConcurrentFirstUseKeepsOneKey(t *testing.T) {
+func TestTenantConcurrentFirstUseKeepsGlobalInheritance(t *testing.T) {
 	pool := orgSignerPool(t)
 	ctx := context.Background()
 	org := newTestOrg(t, ctx, pool)
-	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), newStubSigner(t, "global"))
+	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), newStubSigner(t, "global")).DisableAutoProvision()
 	var wg sync.WaitGroup
 	kids := make(chan string, 4)
 	errs := make(chan error, 4)
@@ -136,5 +142,5 @@ func TestTenantConcurrentFirstUseKeepsOneKey(t *testing.T) {
 	require.Len(t, unique, 1)
 	var count int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM signing_keys WHERE org_id=$1 AND pqc_algorithm IS NULL AND key_use='sig'`, org).Scan(&count))
-	require.Equal(t, 1, count)
+	require.Equal(t, 0, count)
 }

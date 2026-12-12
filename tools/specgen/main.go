@@ -32,7 +32,7 @@ import (
 )
 
 func main() {
-	specPath := flag.String("spec", "internal/handler/spec/openapi.json", "path to OpenAPI spec JSON")
+	specPath := flag.String("spec", "private/openapi/openapi.json", "path to OpenAPI spec JSON")
 	dry := flag.Bool("dry", false, "report what would change without writing")
 	flag.Parse()
 

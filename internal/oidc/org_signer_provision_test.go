@@ -9,6 +9,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -17,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests exercise per-org signing-key auto-provisioning. They require a
+// These tests exercise explicit per-org signing overrides and global inheritance. They require a
 // migrated Postgres via TEST_DATABASE_URL and are skipped otherwise.
 //
 // They deliberately avoid NewDBSigner: the shared CI database may already hold a
@@ -85,34 +86,39 @@ func newStubSigner(t *testing.T, kid string) *stubSigner {
 	return &stubSigner{priv: priv, kid: kid}
 }
 
-func (s *stubSigner) PrivateKey() *rsa.PrivateKey       { return s.priv }
-func (s *stubSigner) PublicKey() *rsa.PublicKey         { return &s.priv.PublicKey }
-func (s *stubSigner) KID() string                       { return s.kid }
-func (s *stubSigner) JWKS() []byte                      { return []byte(`{"keys":[]}`) }
+func (s *stubSigner) PrivateKey() *rsa.PrivateKey { return s.priv }
+func (s *stubSigner) PublicKey() *rsa.PublicKey   { return &s.priv.PublicKey }
+func (s *stubSigner) KID() string                 { return s.kid }
+func (s *stubSigner) JWKS() []byte {
+	return marshalJWKS([]rsaKeyEntry{{pub: &s.priv.PublicKey, kid: s.kid}})
+}
 func (s *stubSigner) Algorithm() jwa.SignatureAlgorithm { return jwa.PS256 }
 func (s *stubSigner) CryptoSigner() crypto.Signer       { return s.priv }
 func (s *stubSigner) Rotate() error                     { return nil }
 
-// TestOrgSigner_ForAutoProvisions verifies that For() on an org without a key
-// mints a fresh org-specific key instead of falling back to the global signer.
-func TestOrgSigner_ForAutoProvisions(t *testing.T) {
+// Default lifecycle is deliberately distribution-specific.
+func TestOrgSigner_DefaultMatchesDistributionProfile(t *testing.T) {
 	pool := orgSignerPool(t)
 	ctx := context.Background()
-
-	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), newStubSigner(t, "global-stub"))
-	orgID := newTestOrg(t, ctx, pool)
-
-	s := cache.For(ctx, orgID)
-	require.NotEqual(t, "global-stub", s.KID(), "org must sign with its own key, not the global fallback")
-
-	// A real active org key row must now exist, tagged 'generated'.
-	repo := repository.NewSigningKeyRepository(pool)
-	src, err := repo.GetActiveKeySourceForOrg(ctx, orgID)
+	global := newStubSigner(t, "global-stub")
+	cache := NewOrgSignerCacheFromKEK(pool, testKEK(), global)
+	org := newTestOrg(t, ctx, pool)
+	signer, err := cache.Resolve(ctx, org)
 	require.NoError(t, err)
-	require.Equal(t, "generated", src)
-
-	// The org's own kid is published in its JWKS.
-	require.Contains(t, string(s.JWKS()), s.KID())
+	if distribution.AutoTenantKeys {
+		require.NotEqual(t, global.KID(), signer.KID())
+		row, err := repository.NewSigningKeyRepository(pool).GetActiveForOrg(ctx, org)
+		require.NoError(t, err)
+		require.Equal(t, signer.KID(), row.KID)
+		source, err := repository.NewSigningKeyRepository(pool).GetActiveKeySourceForOrg(ctx, org)
+		require.NoError(t, err)
+		require.Equal(t, "generated", source)
+		require.Contains(t, string(signer.JWKS()), signer.KID())
+	} else {
+		require.Same(t, global, signer)
+		_, err = repository.NewSigningKeyRepository(pool).GetActiveForOrg(ctx, org)
+		require.ErrorIs(t, err, pgx.ErrNoRows, "resolving a signer must not create an override")
+	}
 }
 
 // TestOrgSigner_DisableAutoProvisionFallsBackToGlobal verifies the opt-out path.

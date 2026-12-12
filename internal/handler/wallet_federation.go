@@ -120,7 +120,11 @@ func (h *OID4VCIHandler) walletCredentialSigner(ctx context.Context, org *models
 		}
 		return h.credentialSigner, nil
 	}
-	return oidc.SigningSnapshot(h.keys), nil
+	signer, err := h.signerForOrg(ctx, org.ID, h.keys)
+	if err != nil {
+		return nil, err
+	}
+	return oidc.SigningSnapshot(signer), nil
 }
 
 func walletImmediateSDJWT(cfg *models.CredentialConfig) bool {

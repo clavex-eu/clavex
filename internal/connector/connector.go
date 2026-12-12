@@ -46,11 +46,11 @@ const (
 	EventUserUpdated           Event = "user.updated"
 	EventUserDeleted           Event = "user.deleted"
 	EventDeviceEnrolled        Event = "device.enrolled"
-	// EventDeviceCertRevoked notifies external consumers (e.g. an MQTT broker
-	// maintaining a local deny-list) that a Device CA leaf certificate has been
-	// revoked. Payload always carries device_id/tenant_id/serial — deliberately
-	// not repeating the gap at internal/handler/oidc.go's token.revoked event,
-	// which historically shipped without sub/jti.
+	// EventDeviceCertRevoked notifies external consumers (e.g. keel-mqtt-gateway,
+	// which can maintain a local deny-list) that a Device CA leaf certificate
+	// has been revoked. Payload always carries device_id/tenant_id/serial —
+	// deliberately not repeating the gap at internal/handler/oidc.go's
+	// token.revoked event, which historically shipped without sub/jti.
 	EventDeviceCertRevoked Event = "device.cert.revoked"
 )
 

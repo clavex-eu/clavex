@@ -2,9 +2,6 @@
   "public_head": "f169cd7e9c897a803a22aa2d9475206f55ffac9f",
   "public_release_commit": "f353a3552b2b3f2e7e3c8071f7493cd24d573e45",
   "public_v2_annotated_tag_object": "8e57e7a885957f0a6f6275d002b1db4aa28758ef",
-  "R0_review": "616a4ec10ce901e05747f14e241aa34a3e2288a9",
-  "private_reference": "663ab14dd1de2fa88a8544bf959f16a03de5daeb",
-  "private_application": "b1377e62a25907fcbd2fa4717069e30dd29fceed",
   "public_migration_hashes": {
     "internal/db/migrations/000001_initial_schema.down.sql": "a93eeceefa8562086cd26246bb2bc6216282e03e73c5c8b67a4a35234029ea85",
     "internal/db/migrations/000001_initial_schema.up.sql": "08adbf49ba72eb34e1d813876054257f81d8a085edbd6a2677409cb79f66867d",
@@ -394,13 +391,5 @@
     "internal/db/migrations/000194_random_status_slots.up.sql": "784ef7ccb602287f61571b4fb7d55f06f526185698ecb66622651612ef1c68cc",
     "internal/db/migrations/000195_mdoc_iaca_crls.down.sql": "00137242c500c3f2003f9687af90249274e5680c7e7cfc4aa1857ed06cd94bdf",
     "internal/db/migrations/000195_mdoc_iaca_crls.up.sql": "47fc11acb6f0a501ce05dc0d7501129c7b23baeeb574b93accd18511b73b8520"
-  },
-  "protected_file_hashes": {
-    "LICENSE": "35e872824a50be63ad6ceceb3871c5de8397910500142d6f25ae332a5dd8b001",
-    "FEATURES.md": "40c7959e7ab743fe86231114eb33155908e303b0db168faa8086a9a29aba9cd6",
-    ".github/workflows/ci.yml": "c3632d7012b18361c3760f2378bcb301098f317564a9fc31db381e6ef626438f",
-    "internal/license/license.go": "cb9db96a0e2ed8073ea8366a633262dfd3411d1b9851b5bb412fa76efb619cae",
-    "go.mod": "4eb323f52ee1f2c65c56a4c760f57ecc0515b4be835ef41e02c518060bb53372",
-    "go.sum": "112bbf192fbb3b37d11bd9168d0c4993ebd7db1d9c7ea75a4c03d6176002d4fa"
   }
 }

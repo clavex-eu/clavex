@@ -14,11 +14,34 @@ import (
 
 // GroupRepository handles group persistence.
 type GroupRepository struct {
-	pool *pgxpool.Pool
+	pool         *pgxpool.Pool
+	scimDelivery bool
 }
 
 func NewGroupRepository(pool *pgxpool.Pool) *GroupRepository {
 	return &GroupRepository{pool: pool}
+}
+
+// WithSCIMDelivery enables durable delivery on inbound SCIM group mutations.
+func (r *GroupRepository) WithSCIMDelivery() *GroupRepository {
+	return &GroupRepository{pool: r.pool, scimDelivery: true}
+}
+
+// WithinSCIMMutation commits the group, its membership events and any delivery
+// intent together. Group repository writes use savepoints inside this scope.
+func (r *GroupRepository) WithinSCIMMutation(ctx context.Context, mutate func(context.Context) error) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		return mutate(WithQueryTransaction(ctx, r.pool, tx))
+	})
+}
+
+// LockForSCIMMutation serialises concurrent patches, replacements and deletes
+// before reading the membership set to be changed.
+func (r *GroupRepository) LockForSCIMMutation(ctx context.Context, id, orgID uuid.UUID) error {
+	var found uuid.UUID
+	return queryForContext(ctx, r.pool).QueryRow(ctx,
+		`SELECT id FROM groups WHERE id=$1 AND org_id=$2 FOR UPDATE`, id, orgID,
+	).Scan(&found)
 }
 
 // ListByOrg returns all groups for an org, including member count.
@@ -155,7 +178,7 @@ func (r *GroupRepository) GetForOrg(ctx context.Context, id, orgID uuid.UUID) (*
 // cross-tenant user to a group.
 func (r *GroupRepository) UserInOrg(ctx context.Context, userID, orgID uuid.UUID) (bool, error) {
 	var ok bool
-	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND org_id=$2)`, userID, orgID).Scan(&ok)
+	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND org_id=$2)`, userID, orgID).Scan(&ok)
 	return ok, err
 }
 
@@ -170,7 +193,12 @@ func (r *GroupRepository) RoleInOrg(ctx context.Context, roleID, orgID uuid.UUID
 // Create inserts a new group.
 // An entity event (group.created) is written atomically in the same transaction.
 func (r *GroupRepository) Create(ctx context.Context, orgID uuid.UUID, name, description string) (*models.Group, error) {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	return r.CreateWithMembers(ctx, orgID, name, description, nil)
+}
+
+// CreateWithMembers commits initial membership before binding the delivery payload.
+func (r *GroupRepository) CreateWithMembers(ctx context.Context, orgID uuid.UUID, name, description string, members []uuid.UUID) (*models.Group, error) {
+	tx, err := queryForContext(ctx, r.pool).Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -203,13 +231,31 @@ func (r *GroupRepository) Create(ctx context.Context, orgID uuid.UUID, name, des
 		return nil, err
 	}
 
+	for _, member := range members {
+		bound := WithQueryTransaction(ctx, r.pool, tx)
+		allowed, err := r.UserInOrg(bound, member, orgID)
+		if err != nil {
+			return nil, err
+		}
+		if allowed {
+			if err := r.addMember(bound, g.ID, member, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if r.scimDelivery {
+		if err := enqueueSCIM(ctx, tx, orgID, g.ID, "group.created", true); err != nil {
+			return nil, err
+		}
+	}
 	return g, tx.Commit(ctx)
 }
 
 // Delete removes a group (system groups are protected at handler level).
 // An entity event (group.deleted) is written atomically in the same transaction.
 func (r *GroupRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := queryForContext(ctx, r.pool).Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -234,12 +280,17 @@ func (r *GroupRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 
+	if r.scimDelivery {
+		if err := enqueueSCIM(ctx, tx, orgID, id, "group.deleted", true); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
 
 // ListMembers returns users that belong to a group.
 func (r *GroupRepository) ListMembers(ctx context.Context, groupID uuid.UUID) ([]*models.User, error) {
-	rows, err := r.pool.Query(ctx, `
+	rows, err := queryForContext(ctx, r.pool).Query(ctx, `
 		SELECT u.id, u.org_id, u.email, u.first_name, u.last_name, u.is_active, u.created_at
 		FROM users u
 		JOIN group_members gm ON gm.user_id = u.id
@@ -263,14 +314,25 @@ func (r *GroupRepository) ListMembers(ctx context.Context, groupID uuid.UUID) ([
 	return users, rows.Err()
 }
 
-// AddMember adds a user to a group (idempotent).
-// An entity event (group.member_added) is written atomically in the same transaction.
+// AddMember adds a user to a group and appends the membership event atomically.
 func (r *GroupRepository) AddMember(ctx context.Context, groupID, userID uuid.UUID) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	return r.addMember(ctx, groupID, userID, r.scimDelivery)
+}
+
+func (r *GroupRepository) addMember(ctx context.Context, groupID, userID uuid.UUID, deliver bool) error {
+	tx, err := queryForContext(ctx, r.pool).Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
+
+	var orgID uuid.UUID
+	if deliver {
+		// Serialize group membership and deletion before queuing the state change.
+		if err := tx.QueryRow(ctx, `SELECT org_id FROM groups WHERE id=$1 FOR UPDATE`, groupID).Scan(&orgID); err != nil {
+			return err
+		}
+	}
 
 	if _, err = tx.Exec(ctx, `
 		INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)
@@ -279,9 +341,10 @@ func (r *GroupRepository) AddMember(ctx context.Context, groupID, userID uuid.UU
 		return err
 	}
 
-	var orgID uuid.UUID
-	if err = tx.QueryRow(ctx, `SELECT org_id FROM groups WHERE id=$1`, groupID).Scan(&orgID); err != nil {
-		return err
+	if !deliver {
+		if err = tx.QueryRow(ctx, `SELECT org_id FROM groups WHERE id=$1`, groupID).Scan(&orgID); err != nil {
+			return err
+		}
 	}
 
 	evRepo := NewEntityEventsRepository(r.pool)
@@ -296,25 +359,39 @@ func (r *GroupRepository) AddMember(ctx context.Context, groupID, userID uuid.UU
 		return err
 	}
 
+	if deliver {
+		if err := enqueueSCIM(ctx, tx, orgID, groupID, "group.updated", true); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
 
 // RemoveMember removes a user from a group.
 // An entity event (group.member_removed) is written atomically in the same transaction.
 func (r *GroupRepository) RemoveMember(ctx context.Context, groupID, userID uuid.UUID) error {
-	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, err := queryForContext(ctx, r.pool).Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
+	var orgID uuid.UUID
+	if r.scimDelivery {
+		// Serialize group membership and deletion before queuing the state change.
+		if err := tx.QueryRow(ctx, `SELECT org_id FROM groups WHERE id=$1 FOR UPDATE`, groupID).Scan(&orgID); err != nil {
+			return err
+		}
+	}
+
 	if _, err = tx.Exec(ctx, `DELETE FROM group_members WHERE group_id=$1 AND user_id=$2`, groupID, userID); err != nil {
 		return err
 	}
 
-	var orgID uuid.UUID
-	if err = tx.QueryRow(ctx, `SELECT org_id FROM groups WHERE id=$1`, groupID).Scan(&orgID); err != nil {
-		return err
+	if !r.scimDelivery {
+		if err = tx.QueryRow(ctx, `SELECT org_id FROM groups WHERE id=$1`, groupID).Scan(&orgID); err != nil {
+			return err
+		}
 	}
 
 	evRepo := NewEntityEventsRepository(r.pool)
@@ -329,6 +406,11 @@ func (r *GroupRepository) RemoveMember(ctx context.Context, groupID, userID uuid
 		return err
 	}
 
+	if r.scimDelivery {
+		if err := enqueueSCIM(ctx, tx, orgID, groupID, "group.updated", true); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
 

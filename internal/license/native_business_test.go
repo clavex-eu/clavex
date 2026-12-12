@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/testsupport"
 	"net"
 	"net/http"
 	"os"
@@ -69,7 +70,7 @@ func r41NativeLab(t *testing.T) *r41Lab {
 		}
 		h.fixtures[name] = string(b)
 	}
-	root := os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // Established test environment identifier; renaming would break the external harness contract.
+	root := os.Getenv("R3_ARTIFACT_DIR") //nolint:misspell // R3_ARTIFACT_DIR is the established acceptance-harness environment contract.
 	if root == "" {
 		t.Fatal("protected native artefact directory required")
 	}
@@ -148,7 +149,7 @@ func (h *r41Lab) start(t *testing.T, index int) *r41Process {
 	cmd := exec.Command(h.binary, "-config", file)
 	containerName := ""
 	if dns := os.Getenv("R53_DNS_ADDR"); dns != "" {
-		if dns != "127.0.0.2" || !strings.HasPrefix(h.dir, "/root/projects/clavex-private-audits/") {
+		if dns != "127.0.0.2" || !testsupport.ProtectedEvidenceDirectory(h.dir) {
 			t.Fatal("owned DNS/container boundary required")
 		}
 		containerName = fmt.Sprintf("clavex-r5c3-native-%d-%s", index, filepath.Base(h.dir))

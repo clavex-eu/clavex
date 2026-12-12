@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/bundidsaml"
@@ -480,18 +479,15 @@ func (h *BundIDSAMLHandler) resolveOrgID(c echo.Context, mode string) (uuid.UUID
 	return org.ID, nil
 }
 
-// fetchIDPVerificationMaterial binds the signing certificate and exact entity ID
-// from the same trusted metadata response. Missing material always fails closed.
+// Use verification material from the same configured metadata document.
 func (h *BundIDSAMLHandler) fetchIDPVerificationMaterial(ctx context.Context, environment string) (*x509.Certificate, string) {
 	eps := bundidsaml.GetEndpoints(environment)
 	meta, _, err := bundidsaml.ParseIDPMetadataURL(ctx, eps.MetadataURL)
-	if err != nil || meta == nil || strings.TrimSpace(meta.EntityID) == "" {
-		log.Warn().Err(err).Str("env", environment).Msg("bundidsaml: could not fetch IdP cert for signature validation")
+	if err != nil || meta == nil || meta.EntityID == "" {
 		return nil, ""
 	}
 	cert, err := bundidsaml.ExtractIDPSigningCert(meta)
 	if err != nil {
-		log.Warn().Err(err).Msg("bundidsaml: no signing cert in IdP metadata")
 		return nil, ""
 	}
 	return cert, meta.EntityID

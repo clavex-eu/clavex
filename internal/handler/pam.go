@@ -51,6 +51,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/repository"
+	"github.com/clavex-eu/clavex/internal/vaultpki"
 	"github.com/clavex-eu/clavex/internal/vaultssh"
 	"github.com/clavex-eu/clavex/internal/webhook"
 	"github.com/google/uuid"
@@ -866,7 +867,13 @@ func (h *PAMHandler) SignSSHPublicKey(c echo.Context) error {
 // SetVaultHTTPClient overrides the Vault HTTP client (SSRF-relaxed opt-in).
 // It is only wired with the SSRF-relaxed client, so private Vault hosts are
 // permitted in pre-flight validation to match the dialer.
-func SetVaultHTTPClient(hc *http.Client) { vaultssh.SetHTTPClient(hc, true) }
+// SetVaultHTTPClient relaxes the SSRF guard on both Vault-backed CA clients
+// (PAM SSH CA and Device CA) — same opt-in, same private-network posture,
+// since operators who self-host Vault in-cluster need both reachable.
+func SetVaultHTTPClient(hc *http.Client) {
+	vaultssh.SetHTTPClient(hc, true)
+	vaultpki.SetHTTPClient(hc, true)
+}
 
 // fetchVaultCAPublicKey fetches the CA public key from Vault SSH secrets engine.
 func fetchVaultCAPublicKey(ctx context.Context, vaultAddr, mount, token string) (string, error) {

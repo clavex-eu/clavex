@@ -10,9 +10,12 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"sync"
+	"sync/atomic"
 
 	clavexcrypto "github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -190,6 +193,9 @@ func (s *OrgDBSigner) buildJWKSFromDB(ctx context.Context) ([]byte, error) {
 	}
 	entries := make([]rsaKeyEntry, 0, len(rows))
 	for _, row := range rows {
+		if row.OrgID == nil || *row.OrgID != s.orgID {
+			continue
+		}
 		priv, err := s.decryptKey(row.KeyEnc)
 		if err != nil {
 			continue // best effort
@@ -212,35 +218,27 @@ var _ Signer = (*OrgDBSigner)(nil)
 
 // ── OrgSignerCache ────────────────────────────────────────────────────────────
 
-// OrgSignerCache provisions independent tenant keys and resolves their current
-// signing/verification state. Global keys are used only in the explicit legacy
-// mode for a tenant with no key, never after a load/decryption failure.
+// OrgSignerCache resolves explicit tenant overrides or installation-key inheritance.
+// Load/decryption failures never silently switch an existing override to global.
 type OrgSignerCache struct {
+	autoProvision atomic.Bool
 	global        Signer
-	mu            sync.RWMutex
 	repo          *repository.SigningKeyRepository
 	enc           *clavexcrypto.Encryptor
-	autoProvision bool
 }
 
-// NewOrgSignerCache enables tenant-key provisioning and strict resolution.
+// NewOrgSignerCache uses the selected distribution lifecycle: private inherits
+// the installation signer until an explicit override; public provisions tenant keys.
 func NewOrgSignerCache(global Signer, repo *repository.SigningKeyRepository, enc *clavexcrypto.Encryptor) *OrgSignerCache {
-	return &OrgSignerCache{
-		global:        global,
-		repo:          repo,
-		enc:           enc,
-		autoProvision: true,
-	}
+	c := &OrgSignerCache{global: global, repo: repo, enc: enc}
+	c.autoProvision.Store(distribution.AutoTenantKeys)
+	return c
 }
 
-// DisableAutoProvision reverts For() to the legacy behaviour of falling back to
-// the shared global signer for orgs without a key. Intended for tests and
-// staged rollout only; production should keep auto-provisioning on. Returns the
-// receiver for chaining.
+// DisableAutoProvision explicitly selects installation-key inheritance when no
+// tenant override exists. It does not change the distribution-wide default.
 func (c *OrgSignerCache) DisableAutoProvision() *OrgSignerCache {
-	c.mu.Lock()
-	c.autoProvision = false
-	c.mu.Unlock()
+	c.autoProvision.Store(false)
 	return c
 }
 
@@ -276,37 +274,100 @@ func (c *OrgSignerCache) Resolve(ctx context.Context, orgID uuid.UUID) (Signer, 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	c.mu.RLock()
-	auto := c.autoProvision
-	c.mu.RUnlock()
-	if !auto {
-		return c.global, nil
+	if c.autoProvision.Load() {
+		tmp := &OrgDBSigner{repo: c.repo, enc: c.enc, orgID: orgID}
+		_, kid, keyEnc, err := tmp.generateAndEncrypt()
+		if err != nil {
+			return nil, err
+		}
+		if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: "PS256", KeyEnc: keyEnc, ProvisionOnly: true}); err != nil {
+			return nil, err
+		}
+		return newOrgDBSigner(ctx, c.repo, c.enc, orgID)
 	}
-	tmp := &OrgDBSigner{repo: c.repo, enc: c.enc, orgID: orgID}
-	_, kid, keyEnc, err := tmp.generateAndEncrypt()
+	return c.inheritedSigner(ctx, orgID)
+}
+
+// ResolveManaged requires an existing tenant key and performs no provisioning
+// or installation-key inheritance.
+func (c *OrgSignerCache) ResolveManaged(ctx context.Context, orgID uuid.UUID) (Signer, error) {
+	return newOrgDBSigner(ctx, c.repo, c.enc, orgID)
+}
+
+// inheritedOrgSigner preserves the removed override's grace keys while signing
+// with the installation key. Only this org's retired keys are accepted.
+type inheritedOrgSigner struct {
+	Signer
+	jwks []byte
+}
+
+func (s *inheritedOrgSigner) JWKS() []byte             { return s.jwks }
+func (s *inheritedOrgSigner) VerificationJWKS() []byte { return s.jwks }
+
+func (c *OrgSignerCache) inheritedSigner(ctx context.Context, orgID uuid.UUID) (Signer, error) {
+	if c.global == nil {
+		return nil, fmt.Errorf("installation signer unavailable")
+	}
+	if db, ok := c.global.(*DBSigner); ok {
+		if err := db.load(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	rows, err := c.repo.GetJWKSKeysForOrg(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: "PS256", KeyEnc: keyEnc, ProvisionOnly: true}); err != nil {
+	var own []rsaKeyEntry
+	for _, row := range rows {
+		if row.OrgID == nil || *row.OrgID != orgID {
+			continue
+		}
+		tmp := &OrgDBSigner{enc: c.enc}
+		key, err := tmp.decryptKey(row.KeyEnc)
+		if err != nil {
+			return nil, fmt.Errorf("load retired tenant key: %w", err)
+		}
+		own = append(own, rsaKeyEntry{pub: &key.PublicKey, kid: row.KID})
+	}
+	if len(own) == 0 {
+		return c.global, nil
+	}
+	var global, tenant struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if err := json.Unmarshal(c.global.JWKS(), &global); err != nil {
 		return nil, err
 	}
-	return newOrgDBSigner(ctx, c.repo, c.enc, orgID)
+	if err := json.Unmarshal(marshalJWKS(own), &tenant); err != nil {
+		return nil, err
+	}
+	global.Keys = append(global.Keys, tenant.Keys...)
+	combined, err := json.Marshal(global)
+	if err != nil {
+		return nil, err
+	}
+	return &inheritedOrgSigner{Signer: c.global, jwks: combined}, nil
 }
 
 // GenerateForOrg creates a new RSA-2048 signing key for orgID, persists it in
 // the DB in one transaction, retaining the previous key during grace.
 // Returns the new kid.
 func (c *OrgSignerCache) GenerateForOrg(ctx context.Context, orgID uuid.UUID) (string, error) {
-	return c.generateForOrg(ctx, orgID, true)
+	return c.generateForOrg(ctx, orgID, false)
 }
 
-func (c *OrgSignerCache) generateForOrg(ctx context.Context, orgID uuid.UUID, protectImported bool) (string, error) {
+func (c *OrgSignerCache) generateForOrg(ctx context.Context, orgID uuid.UUID, requireExisting bool) (string, error) {
+	return c.replaceForOrg(ctx, orgID, requireExisting, true)
+}
+
+func (c *OrgSignerCache) replaceForOrg(ctx context.Context, orgID uuid.UUID, requireExisting, protectImported bool) (string, error) {
 	tmp := &OrgDBSigner{repo: c.repo, enc: c.enc, orgID: orgID}
 	_, kid, keyEnc, err := tmp.generateAndEncrypt()
 	if err != nil {
 		return "", err
 	}
-	if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: "PS256", KeyEnc: keyEnc, RejectImported: protectImported}); err != nil {
+	if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: "PS256", KeyEnc: keyEnc, RejectImported: protectImported, RequireExisting: requireExisting}); err != nil {
 		return "", err
 	}
 	return kid, nil
@@ -316,7 +377,7 @@ func (c *OrgSignerCache) generateForOrg(ctx context.Context, orgID uuid.UUID, pr
 // retiring the previous one into the JWKS grace window (via GenerateForOrg) so
 // outstanding tokens stay verifiable. Used by the scheduled key-rotation worker.
 func (c *OrgSignerCache) RotateForOrg(ctx context.Context, orgID uuid.UUID) (string, error) {
-	return c.GenerateForOrg(ctx, orgID)
+	return c.generateForOrg(ctx, orgID, !c.autoProvision.Load())
 }
 
 // ImportForOrg stores a caller-supplied RSA private key as the BYOK key for
@@ -348,9 +409,12 @@ func (c *OrgSignerCache) ImportForOrg(ctx context.Context, orgID uuid.UUID, pkcs
 	return kid, nil
 }
 
-// RemoveForOrg restores a generated tenant key without deleting the retired
-// keys needed to validate outstanding tokens. It never selects a global key.
+// RemoveForOrg retains retired tenant keys during grace. In inheritance mode it
+// restores the installation signer; automatic mode generates a tenant replacement.
 func (c *OrgSignerCache) RemoveForOrg(ctx context.Context, orgID uuid.UUID) error {
-	_, err := c.generateForOrg(ctx, orgID, false)
-	return err
+	if c.autoProvision.Load() {
+		_, err := c.replaceForOrg(ctx, orgID, false, false)
+		return err
+	}
+	return c.repo.RetireActiveForOrg(ctx, orgID)
 }

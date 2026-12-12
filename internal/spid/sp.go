@@ -58,8 +58,8 @@ import (
 	"time"
 
 	"github.com/beevik/etree"
-	_ "github.com/clavex-eu/clavex/internal/samloaep" // Fixed init-time XML Encryption profile for this reader.
 	crewsaml "github.com/crewjam/saml"
+	_ "github.com/clavex-eu/clavex/internal/samloaep"
 	"github.com/google/uuid"
 	dsig "github.com/russellhaering/goxmldsig"
 )
@@ -287,8 +287,7 @@ var authnRequestTmpl = template.Must(template.New("authnreq").Parse(`<?xml versi
       Format="urn:oasis:names:tc:SAML:2.0:nameid-format:entity"
       NameQualifier="{{.EntityID}}">{{.EntityID}}</saml:Issuer>
   <samlp:NameIDPolicy
-      Format="urn:oasis:names:tc:SAML:2.0:nameid-format:transient"
-      />
+      Format="urn:oasis:names:tc:SAML:2.0:nameid-format:transient"/>
   <samlp:RequestedAuthnContext Comparison="minimum">
     <saml:AuthnContextClassRef>{{.AuthnContextClassRef}}</saml:AuthnContextClassRef>
   </samlp:RequestedAuthnContext>
@@ -442,9 +441,9 @@ func renderPostForm(idpURL, encodedRequest, relayState, nonce string) ([]byte, e
 
 // ParseResponse validates and extracts a SPIDIdentity from a raw SAMLResponse value
 // (base64-encoded XML as received in the POST parameter).
-func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID string, idpCert *x509.Certificate, expectedIDPIssuer string) (*SPIDIdentity, error) {
-	if idpCert == nil || strings.TrimSpace(expectedIDPIssuer) == "" {
-		return nil, fmt.Errorf("spid: trusted IdP issuer and signing certificate are required")
+func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID string, idpCert *x509.Certificate, expectedIssuer string) (*SPIDIdentity, error) {
+	if idpCert == nil || strings.TrimSpace(expectedIssuer) == "" || expectedRequestID == "" {
+		return nil, fmt.Errorf("spid: missing trusted issuer, certificate or request")
 	}
 
 	raw, err := base64.StdEncoding.DecodeString(samlResponseB64)
@@ -457,8 +456,7 @@ func (sp *ServiceProvider) ParseResponse(samlResponseB64, expectedRequestID stri
 	spURL, _ := url.Parse(sp.cfg.ACSURL)
 	entityURL, _ := url.Parse(sp.cfg.EntityID)
 
-	// Both identity and certificate come from the selected trusted registration or metadata.
-	idpMeta := buildIDPMetadata(expectedIDPIssuer, idpCert)
+	idpMeta := buildIDPMetadata(expectedIssuer, idpCert)
 
 	csamlSP := crewsaml.ServiceProvider{
 		Key:         sp.cfg.PrivateKey,

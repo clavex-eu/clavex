@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/clavex-eu/clavex/internal/middleware"
@@ -40,9 +41,9 @@ type createCrossOrgTrustRequest struct {
 	// TargetOrgSlug is the slug of the organization that users of the source org
 	// should be allowed to exchange tokens into.
 	TargetOrgSlug    string   `json:"target_org_slug"`
-	AllowedScopes    []string `json:"allowed_scopes"`     // nil or empty → any scope
-	AllowedClientIDs []string `json:"allowed_client_ids"` // nil or empty → any client
-	// MaxTokenTTL limits the exchanged access-token lifetime (seconds). 0/nil = no limit.
+	AllowedScopes    []string `json:"allowed_scopes"`     // nil or empty → no additional trust scope cap
+	AllowedClientIDs []string `json:"allowed_client_ids"` // explicit target-owned clients; empty grants nothing
+	// MaxTokenTTL limits the exchanged access-token lifetime (seconds). Nil = no extra cap.
 	MaxTokenTTL *int `json:"max_token_ttl,omitempty"`
 	// RequireMFA, when true, rejects the exchange unless the subject_token carries an MFA amr.
 	RequireMFA bool `json:"require_mfa"`
@@ -112,30 +113,38 @@ func (h *CrossOrgTrustHandler) Create(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "source and target organization must differ")
 	}
 
+	// Trust configuration must not promise permissions the A2b runtime rejects.
+	// This allowlist identifies target clients, not source-to-target delegation.
+	active := req.IsActive == nil || *req.IsActive
+	if !targetOrg.IsActive || (active && len(req.AllowedClientIDs) == 0) {
+		return echo.NewHTTPError(http.StatusBadRequest, "active target and explicit target client allowlist required")
+	}
+	if req.MaxTokenTTL != nil && *req.MaxTokenTTL <= 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "max_token_ttl must be positive when provided")
+	}
+	for _, clientID := range req.AllowedClientIDs {
+		client, lookupErr := h.clients.GetForOrg(ctx, clientID, targetOrg.ID)
+		if errors.Is(lookupErr, pgx.ErrNoRows) {
+			return echo.NewHTTPError(http.StatusBadRequest, "allowed clients must belong to the target organization")
+		}
+		if lookupErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if !client.IsActive {
+			return echo.NewHTTPError(http.StatusBadRequest, "allowed clients must be active")
+		}
+	}
+
 	// Who triggered the creation.
 	createdBy := ""
 	if claims := middleware.GetClaims(c); claims != nil {
 		createdBy = claims.Email
+		if middleware.IsMachineManagement(c) {
+			createdBy = middleware.ManagementActor(c)
+		}
 	}
 
-	active := req.IsActive == nil || *req.IsActive
-	if active && (!targetOrg.IsActive || len(req.AllowedClientIDs) == 0) {
-		return echo.NewHTTPError(http.StatusBadRequest, "active trust needs explicit target clients")
-	}
-	if req.MaxTokenTTL != nil && *req.MaxTokenTTL < 1 {
-		return echo.NewHTTPError(http.StatusBadRequest, "max_token_ttl must be positive")
-	}
-	clients := h.clients
-	for _, id := range req.AllowedClientIDs {
-		client, err := clients.GetForOrg(ctx, id, targetOrg.ID)
-		if errors.Is(err, pgx.ErrNoRows) || err == nil && active && !client.IsActive {
-			return echo.NewHTTPError(http.StatusBadRequest, "client is unavailable in the target organization")
-		}
-		if err != nil {
-			return echo.ErrServiceUnavailable
-		}
-	}
-	trust, err := h.repo.CreateWithStatus(ctx, sourceOrgID, targetOrg.ID,
+	trust, err := h.repo.CreateConfigured(ctx, sourceOrgID, targetOrg.ID,
 		req.AllowedScopes, req.AllowedClientIDs,
 		req.MaxTokenTTL, req.RequireMFA,
 		createdBy, active)
@@ -149,6 +158,7 @@ func (h *CrossOrgTrustHandler) Create(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 	trust.TargetOrgSlug = targetOrg.Slug
+	c.Response().Header().Set("ETag", strconv.Quote(strconv.FormatInt(trust.Revision, 10)))
 	return c.JSON(http.StatusCreated, trust)
 }
 
@@ -162,7 +172,11 @@ func (h *CrossOrgTrustHandler) Revoke(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid trust_id")
 	}
-	err = h.repo.RevokeAs(c.Request().Context(), trustID, sourceOrgID, middleware.ManagementActor(c))
+	actor := middleware.ManagementActor(c)
+	if actor == "" {
+		return echo.ErrForbidden
+	}
+	err = h.repo.RevokeAs(c.Request().Context(), trustID, sourceOrgID, actor)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.NewHTTPError(http.StatusNotFound, "trust not found or already revoked")

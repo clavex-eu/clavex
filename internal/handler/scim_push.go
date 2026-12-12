@@ -1,14 +1,15 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
-	"github.com/clavex-eu/clavex/internal/scimpush"
 	"github.com/clavex-eu/clavex/internal/tracing"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"go.opentelemetry.io/otel/attribute"
@@ -19,7 +20,6 @@ import (
 type ScimPushHandler struct {
 	repo         *repository.ScimPushRepository
 	deliveryRepo *repository.ScimPushDeliveryRepository
-	pusher       *scimpush.Pusher
 }
 
 func NewScimPushHandler(pool *pgxpool.Pool) *ScimPushHandler {
@@ -34,12 +34,6 @@ func NewScimPushHandlerWithEnc(pool *pgxpool.Pool, enc *crypto.Encryptor) *ScimP
 		repo:         repository.NewScimPushRepositoryWithEnc(pool, enc),
 		deliveryRepo: repository.NewScimPushDeliveryRepository(pool),
 	}
-}
-
-// WithPusher attaches the scimpush.Pusher used for delivery retries.
-func (h *ScimPushHandler) WithPusher(p *scimpush.Pusher) *ScimPushHandler {
-	h.pusher = p
-	return h
 }
 
 type createScimPushRequest struct {
@@ -187,12 +181,9 @@ func (h *ScimPushHandler) ListDeliveries(c echo.Context) error {
 	return c.JSON(http.StatusOK, deliveries)
 }
 
-// RetryDelivery replays a failed delivery by re-fetching the subject and calling Push.
+// RetryDelivery schedules a fresh delivery of the current subject state.
 // POST /api/v1/organizations/:org_id/scim-push/:id/deliveries/:did/retry
 func (h *ScimPushHandler) RetryDelivery(c echo.Context) error {
-	if h.pusher == nil {
-		return echo.NewHTTPError(http.StatusServiceUnavailable, "pusher not configured")
-	}
 	orgID, err := uuidParam(c, "org_id")
 	if err != nil {
 		return err
@@ -214,14 +205,14 @@ func (h *ScimPushHandler) RetryDelivery(c echo.Context) error {
 	if delivery.SubjectID == nil {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "subject no longer available")
 	}
-	// Replay — push will record a fresh delivery entry.
-	switch delivery.SubjectType {
-	case "user":
-		go h.pusher.PushByUserID(ctx, orgID, delivery.Event, *delivery.SubjectID)
-	case "group":
-		go h.pusher.PushByGroupID(ctx, orgID, delivery.Event, *delivery.SubjectID)
-	default:
+	if delivery.SubjectType != "user" && delivery.SubjectType != "group" {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, "unknown subject type")
+	}
+	if err := h.repo.QueueRetry(ctx, orgID, configID, *delivery.SubjectID, delivery.Event); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.NewHTTPError(http.StatusUnprocessableEntity, "delivery destination no longer subscribes to this event")
+		}
+		return echo.ErrServiceUnavailable
 	}
 	return c.JSON(http.StatusAccepted, map[string]string{"status": "retry_queued"})
 }

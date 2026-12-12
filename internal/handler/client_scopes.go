@@ -124,6 +124,7 @@ func (h *ClientScopeHandler) ListByClient(c echo.Context) error {
 	if ok, err := h.repo.ClientInOrg(c.Request().Context(), clientID, orgID); err != nil || !ok {
 		return echo.ErrNotFound
 	}
+
 	scopes, err := h.repo.ListByClient(c.Request().Context(), clientID)
 	if err != nil {
 		return err

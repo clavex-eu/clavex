@@ -52,8 +52,11 @@ package repository
 //	admin.role_assigned / admin.role_removed
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,9 +80,9 @@ func NewEntityEventsRepository(pool *pgxpool.Pool) *EntityEventsRepository {
 // AppendParams carries the data for a single entity event.
 type AppendParams struct {
 	OrgID      uuid.UUID
-	EntityType string    // e.g. "user", "client", "org", "policy"
-	EntityID   string    // UUID or other stable identifier of the affected entity
-	EventType  string    // e.g. "user.password_changed"
+	EntityType string // e.g. "user", "client", "org", "policy"
+	EntityID   string // UUID or other stable identifier of the affected entity
+	EventType  string // e.g. "user.password_changed"
 	ActorID    *uuid.UUID
 	ActorEmail *string
 	// Payload is the "after" state delta — only the fields that changed.
@@ -199,31 +202,6 @@ func (r *EntityEventsRepository) ListEntityEvents(
 	return scanEntityEvents(rows)
 }
 
-// ListNewEventsBatch returns up to limit events with id > afterID across all
-// entity types. Used by the projection worker to process events incrementally.
-func (r *EntityEventsRepository) ListNewEventsBatch(
-	ctx context.Context,
-	afterID int64,
-	limit int,
-) ([]*EntityEvent, error) {
-	if limit <= 0 {
-		limit = 500
-	}
-	rows, err := r.pool.Query(ctx, `
-		SELECT id, org_id, entity_type, entity_id, event_type,
-		       actor_id, actor_email, payload, metadata, occurred_at
-		FROM entity_events
-		WHERE id > $1
-		ORDER BY id ASC
-		LIMIT $2
-	`, afterID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanEntityEvents(rows)
-}
-
 // scanEntityEvents is the shared row scanner for all query results.
 func scanEntityEvents(rows pgx.Rows) ([]*EntityEvent, error) {
 	var events []*EntityEvent
@@ -245,72 +223,238 @@ func scanEntityEvents(rows pgx.Rows) ([]*EntityEvent, error) {
 
 // ── Projection read/write ─────────────────────────────────────────────────────
 
-// EntityProjection is the folded current state of one entity.
+// EntityProjection is an eventual read model for retained entity events.
+// LastEventID describes the fold, while revisions track coverage for this key.
 type EntityProjection struct {
-	OrgID        uuid.UUID
-	EntityType   string
-	EntityID     string
-	State        map[string]any
-	LastEventID  int64
-	ProjectedAt  time.Time
+	OrgID             uuid.UUID
+	EntityType        string
+	EntityID          string
+	State             map[string]any
+	LastEventID       int64
+	ProjectedAt       time.Time
+	CheckpointVersion int16
+	SourceRevision    int64
+	CompletedRevision int64
 }
 
-// UpsertProjection persists a folded projection row (upsert on primary key).
-// Called by the projection worker after folding a batch of events.
-func (r *EntityEventsRepository) UpsertProjection(ctx context.Context, p *EntityProjection) error {
-	stateJSON, err := json.Marshal(p.State)
+const (
+	entityCheckpointVersion = 2
+	projectionPageSize      = 256
+)
+
+type projectionClaim struct {
+	orgID             uuid.UUID
+	entityType        string
+	entityID          string
+	sourceRevision    int64
+	processedRevision int64
+	rebuildThrough    int64
+	rebuildGeneration int64
+	pageLimit         int64
+	lastEventID       int64
+	state             []byte
+	fieldEventIDs     []byte
+}
+
+// ProjectNextEntity processes one bounded page under the same row ownership
+// used by admission and rebuild. A failed fold leaves the page pending.
+func (r *EntityEventsRepository) ProjectNextEntity(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		stateJSON = []byte("{}")
+		return false, err
 	}
-	_, err = r.pool.Exec(ctx, `
-		INSERT INTO entity_events_projection
-		    (org_id, entity_type, entity_id, state, last_event_id, projected_at)
-		VALUES ($1,$2,$3,$4,$5,$6)
-		ON CONFLICT (org_id, entity_type, entity_id) DO UPDATE
-		    SET state         = EXCLUDED.state,
-		        last_event_id = EXCLUDED.last_event_id,
-		        projected_at  = EXCLUDED.projected_at
-	`, p.OrgID, p.EntityType, p.EntityID, stateJSON, p.LastEventID, p.ProjectedAt)
-	return err
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer stop()
+		_ = tx.Rollback(cleanup)
+	}()
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '4s'; SET LOCAL idle_in_transaction_session_timeout = '11s'"); err != nil {
+		return false, err
+	}
+
+	var claim projectionClaim
+	err = tx.QueryRow(ctx, `
+		SELECT org_id, entity_type, entity_id, source_revision, processed_revision,
+		       rebuild_through, rebuild_generation, page_limit, last_event_id, state, field_event_ids
+		FROM identity.entity_events_projection_v2
+		WHERE completed_revision < source_revision AND due_at <= statement_timestamp()
+		  AND checkpoint_version=$1
+		ORDER BY due_at, org_id, entity_type, entity_id
+		LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED
+	`, entityCheckpointVersion).Scan(&claim.orgID, &claim.entityType, &claim.entityID,
+		&claim.sourceRevision, &claim.processedRevision, &claim.rebuildThrough,
+		&claim.rebuildGeneration, &claim.pageLimit, &claim.lastEventID, &claim.state, &claim.fieldEventIDs)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	// Admission has to touch the same row before it can commit. A fresh
+	// READ COMMITTED statement sees every journal entry covered by the claim.
+	foldTx, err := tx.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	_, foldErr := foldTx.Exec(ctx, "SET LOCAL statement_timeout = '1s'")
+	if foldErr == nil {
+		foldErr = foldProjectionPage(ctx, foldTx, claim)
+	}
+	if foldErr != nil {
+		if err := foldTx.Rollback(ctx); err != nil {
+			return false, errors.Join(foldErr, err)
+		}
+		var pgError *pgconn.PgError
+		shrink := claim.pageLimit > 1 && errors.As(foldErr, &pgError) && pgError.Code == "57014"
+		// A smaller page can run on a later claim without keeping writers
+		// behind the failed transaction. A singleton failure stays pending.
+		if _, err := tx.Exec(ctx, `
+			UPDATE identity.entity_events_projection_v2
+			SET page_limit = CASE WHEN $5 THEN greatest(page_limit / 2, 1) ELSE page_limit END,
+			    due_at = CASE WHEN $5 THEN clock_timestamp()
+			                  ELSE clock_timestamp() + interval '5 minutes' END
+			WHERE org_id=$1 AND entity_type=$2 AND entity_id=$3 AND rebuild_generation=$4
+		`, claim.orgID, claim.entityType, claim.entityID, claim.rebuildGeneration, shrink); err != nil {
+			return false, errors.Join(foldErr, err)
+		}
+	} else if err := foldTx.Commit(ctx); err != nil {
+		return false, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, foldErr
 }
 
-// GetProjection reads the latest folded state for a single entity.
-// Returns nil, nil if no projection exists yet (entity has no events).
+// The journal ordinal is exact admission coverage. Event IDs still decide
+// precedence per field, including when a lower ID is admitted later.
+func foldProjectionPage(ctx context.Context, tx pgx.Tx, claim projectionClaim) error {
+	through := claim.processedRevision + min(claim.sourceRevision-claim.processedRevision, claim.pageLimit)
+	// Reduce the page to its winning values in SQL. The exact ordinal range
+	// and scoped join guarantee coverage when its row count matches.
+	var count, pageLastID int64
+	var unsupportedVersion *int
+	var invalidPayload bool
+	var pageValues map[string]json.RawMessage
+	var pageIDs map[string]int64
+	err := tx.QueryRow(ctx, `
+		WITH page AS (
+			SELECT entry.revision, event.id, event.event_version, event.payload
+			FROM identity.entity_projection_work entry
+			JOIN identity.entity_events event ON event.id=entry.event_id
+			  AND (event.org_id,event.entity_type,event.entity_id)=(entry.org_id,entry.entity_type,entry.entity_id)
+			WHERE entry.org_id=$1 AND entry.entity_type=$2 AND entry.entity_id=$3
+			  AND entry.revision > $4 AND entry.revision <= $5
+		), latest AS (
+			SELECT DISTINCT ON (field.key COLLATE "C") field.key, field.value, page.id
+			FROM page CROSS JOIN LATERAL jsonb_each(
+				CASE WHEN jsonb_typeof(page.payload)='object' THEN page.payload ELSE '{}' END
+			) field
+			ORDER BY field.key COLLATE "C", page.id DESC
+		)
+		SELECT count(*), coalesce(max(id), 0), max(event_version) FILTER (WHERE event_version<>1),
+		       coalesce(bool_or(jsonb_typeof(payload) NOT IN ('object','null')), false),
+		       (SELECT jsonb_object_agg(key,value) FROM latest),
+		       (SELECT jsonb_object_agg(key,id) FROM latest)
+		FROM page
+	`, claim.orgID, claim.entityType, claim.entityID, claim.processedRevision, through).
+		Scan(&count, &pageLastID, &unsupportedVersion, &invalidPayload, &pageValues, &pageIDs)
+	if err != nil {
+		return err
+	}
+	if count != through-claim.processedRevision || count == 0 {
+		return errors.New("entity projection journal page incomplete")
+	}
+	if unsupportedVersion != nil {
+		return fmt.Errorf("unsupported entity event version %d", *unsupportedVersion)
+	}
+	if invalidPayload {
+		return errors.New("entity projection event payload must be a JSON object or null")
+	}
+
+	// Raw JSON values avoid float64 coercion and preserve top-level nulls.
+	var state map[string]json.RawMessage
+	var fieldEventIDs map[string]int64
+	if err := json.Unmarshal(claim.state, &state); err != nil || state == nil {
+		return errors.New("invalid entity projection state")
+	}
+	if err := json.Unmarshal(claim.fieldEventIDs, &fieldEventIDs); err != nil || fieldEventIDs == nil {
+		return errors.New("invalid entity projection field provenance")
+	}
+	if len(state) != len(fieldEventIDs) {
+		return errors.New("incomplete entity projection field provenance")
+	}
+	for name := range state {
+		if _, ok := fieldEventIDs[name]; !ok {
+			return errors.New("incomplete entity projection field provenance")
+		}
+	}
+	for name, value := range pageValues {
+		eventID := pageIDs[name]
+		if previous, ok := fieldEventIDs[name]; !ok || eventID > previous {
+			fieldEventIDs[name] = eventID
+			state[name] = value
+		}
+	}
+	processed, lastID := through, max(claim.lastEventID, pageLastID)
+
+	// During rebuild, the staged fold becomes readable only after it covers
+	// the finite boundary captured by the rebuild request.
+	published := processed
+	if processed < claim.rebuildThrough {
+		published = 0
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE identity.entity_events_projection_v2
+		SET state=$1, field_event_ids=$2, last_event_id=$3, processed_revision=$4,
+		    completed_revision=$5, projected_at=clock_timestamp(), due_at=clock_timestamp(),
+		    page_limit=CASE WHEN $4=source_revision THEN $13 ELSE page_limit END
+		WHERE org_id=$6 AND entity_type=$7 AND entity_id=$8 AND checkpoint_version=$9
+		  AND source_revision=$10 AND rebuild_generation=$11 AND processed_revision=$12
+		  AND completed_revision <= $5 AND last_event_id <= $3
+	`, state, fieldEventIDs, lastID, processed, published, claim.orgID, claim.entityType, claim.entityID,
+		entityCheckpointVersion, claim.sourceRevision, claim.rebuildGeneration, claim.processedRevision, projectionPageSize)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errors.New("entity projection claim is stale")
+	}
+	return nil
+}
+
+// GetProjection returns the last completed revision along with the source
+// revision. A nil result indicates no revision has completed for this entity.
 func (r *EntityEventsRepository) GetProjection(
 	ctx context.Context,
 	orgID uuid.UUID,
 	entityType, entityID string,
 ) (*EntityProjection, error) {
-	p := &EntityProjection{
-		OrgID:      orgID,
-		EntityType: entityType,
-		EntityID:   entityID,
-	}
-	var stateRaw []byte
+	p := &EntityProjection{OrgID: orgID, EntityType: entityType, EntityID: entityID}
+	var raw []byte
 	err := r.pool.QueryRow(ctx, `
-		SELECT state, last_event_id, projected_at
-		FROM entity_events_projection
+		SELECT state, last_event_id, projected_at, checkpoint_version, source_revision, completed_revision
+		FROM identity.entity_events_projection_v2
 		WHERE org_id=$1 AND entity_type=$2 AND entity_id=$3
-	`, orgID, entityType, entityID).Scan(&stateRaw, &p.LastEventID, &p.ProjectedAt)
+		  AND completed_revision > 0 AND checkpoint_version=$4
+	`, orgID, entityType, entityID, entityCheckpointVersion).
+		Scan(&raw, &p.LastEventID, &p.ProjectedAt, &p.CheckpointVersion, &p.SourceRevision, &p.CompletedRevision)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	if err != nil {
-		if err.Error() == "no rows in result set" {
-			return nil, nil
-		}
 		return nil, err
 	}
-	_ = json.Unmarshal(stateRaw, &p.State)
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&p.State); err != nil {
+		return nil, err
+	}
 	return p, nil
-}
-
-// MaxProjectedEventID returns the global watermark — the highest entity_events.id
-// that has been folded into any projection row. The projection worker starts
-// from this value on each run.
-func (r *EntityEventsRepository) MaxProjectedEventID(ctx context.Context) (int64, error) {
-	var maxID int64
-	err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(MAX(last_event_id), 0) FROM entity_events_projection
-	`).Scan(&maxID)
-	return maxID, err
 }
 
 // ── Time-travel snapshot ──────────────────────────────────────────────────────
@@ -366,12 +510,12 @@ func (r *EntityEventsRepository) SnapshotFromEvents(
 
 		// Add to change log.
 		entry := ChangeEntry{
-			At:        e.OccurredAt,
-			Action:    e.EventType,
-			Status:    "success",
-			ActorID:   e.ActorID,
+			At:         e.OccurredAt,
+			Action:     e.EventType,
+			Status:     "success",
+			ActorID:    e.ActorID,
 			ActorEmail: e.ActorEmail,
-			After:     e.Payload,
+			After:      e.Payload,
 		}
 		snap.ChangeLog = append(snap.ChangeLog, entry)
 	}

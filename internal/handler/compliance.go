@@ -31,6 +31,7 @@ import (
 //	PUT    /api/v1/organizations/:org_id/compliance/processing-records/:record_id
 //	DELETE /api/v1/organizations/:org_id/compliance/processing-records/:record_id
 type ComplianceHandler struct {
+	tenantKeySupport
 	repo      *repository.OID4WRepository
 	auditRepo *repository.AuditRepository
 	keys      oidc.Signer
@@ -428,7 +429,17 @@ func (h *ComplianceHandler) ExportSignedAudit(c echo.Context) error {
 	}
 
 	// ── 3. JWKS (public key only) ─────────────────────────────────────────────
-	jwksJSON := h.keys.JWKS()
+	signer, resolveErr := h.signerForOrg(ctx, orgID, h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	jwksJSON := signer.JWKS()
+	if h.tenantKeys != nil {
+		jwksJSON, resolveErr = h.tenantKeys.AuditJWKS(ctx, orgID)
+		if resolveErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+	}
 
 	// ── 4. verify.sh ─────────────────────────────────────────────────────────
 	verifyScript := buildVerifyScript()
@@ -613,10 +624,10 @@ func (h *ComplianceHandler) SCIMCompliance(c echo.Context) error {
 	now := time.Now().UTC()
 	scanFrom := now.Add(-deprovH)
 	deprovFilter := repository.AuditFilter{
-		OrgID:  orgID,
-		Since:  &scanFrom,
-		Until:  &now,
-		Limit:  500,
+		OrgID: orgID,
+		Since: &scanFrom,
+		Until: &now,
+		Limit: 500,
 	}
 	deprovPage, deprovErr := h.auditRepo.List(ctx, deprovFilter)
 	if deprovErr == nil {
@@ -664,7 +675,7 @@ func (h *ComplianceHandler) SCIMCompliance(c echo.Context) error {
 		"anomalies":       anomalies,
 		"generated_at":    now.Format(time.RFC3339),
 		"compliance_refs": []map[string]string{
-			{"standard": "SOX",  "control": "ITGC — User access provisioning audit trail"},
+			{"standard": "SOX", "control": "ITGC — User access provisioning audit trail"},
 			{"standard": "NIS2", "control": "Art.21(2)(b) — Incident detection, identity chain-of-custody"},
 			{"standard": "ISO27001", "control": "A.9.2 — User access management"},
 		},
@@ -1053,10 +1064,10 @@ func (h *ComplianceHandler) AuditPack(c echo.Context) error {
 				"status":             "implemented",
 			},
 			"supply_chain_security": map[string]any{
-				"article":                  "NIS2 Art.21(2)(d) — Supply chain security",
-				"fido_mds3_certification":  true,
-				"sbom_available":           true,
-				"status":                   "implemented",
+				"article":                 "NIS2 Art.21(2)(d) — Supply chain security",
+				"fido_mds3_certification": true,
+				"sbom_available":          true,
+				"status":                  "implemented",
 			},
 			"cryptography": map[string]any{
 				"article":      "NIS2 Art.21(2)(h) — Cryptography and encryption",
@@ -1096,7 +1107,17 @@ func (h *ComplianceHandler) AuditPack(c echo.Context) error {
 	}
 
 	// ── 5. JWKS (public key only) ─────────────────────────────────────────────
-	jwksJSON := h.keys.JWKS()
+	signer, resolveErr := h.signerForOrg(ctx, orgID, h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	jwksJSON := signer.JWKS()
+	if h.tenantKeys != nil {
+		jwksJSON, resolveErr = h.tenantKeys.AuditJWKS(ctx, orgID)
+		if resolveErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+	}
 
 	// ── 6. Conformance Summary ────────────────────────────────────────────────
 	conformanceJSON, err := json.MarshalIndent(auditPackConformance(orgID.String(), now), "", "  ")
@@ -1128,7 +1149,7 @@ func (h *ComplianceHandler) AuditPack(c echo.Context) error {
 		"generated_at":      now,
 		"org_id":            orgID,
 		"signing_algorithm": "RS256",
-		"signing_kid":       h.keys.KID(),
+		"signing_kid":       signer.KID(),
 		"contents": []string{
 			"README.txt",
 			"manifest.json",
@@ -1284,23 +1305,23 @@ func auditPackConformance(orgID string, at time.Time) map[string]any {
 		"org_id":         orgID,
 		"frameworks": []map[string]any{
 			{
-				"name":          "OpenID Connect Core 1.0",
-				"status":        "certified",
-				"certified_by":  "OpenID Foundation",
-				"profile":       "Basic OP",
-				"certified_at":  "2024-01",
+				"name":         "OpenID Connect Core 1.0",
+				"status":       "certified",
+				"certified_by": "OpenID Foundation",
+				"profile":      "Basic OP",
+				"certified_at": "2024-01",
 			},
 			{
-				"name":          "OpenID Connect Discovery 1.0",
-				"status":        "certified",
-				"certified_by":  "OpenID Foundation",
-				"certified_at":  "2024-01",
+				"name":         "OpenID Connect Discovery 1.0",
+				"status":       "certified",
+				"certified_by": "OpenID Foundation",
+				"certified_at": "2024-01",
 			},
 			{
-				"name":          "OpenID Connect Dynamic Client Registration 1.0",
-				"status":        "certified",
-				"certified_by":  "OpenID Foundation",
-				"certified_at":  "2024-01",
+				"name":         "OpenID Connect Dynamic Client Registration 1.0",
+				"status":       "certified",
+				"certified_by": "OpenID Foundation",
+				"certified_at": "2024-01",
 			},
 			{
 				"name":    "FAPI 2.0 Security Profile (ID2)",
@@ -1362,7 +1383,7 @@ func auditPackSBOM(orgID string, at time.Time) map[string]any {
 				"type":        "application",
 				"bom-ref":     "clavex",
 				"name":        "clavex",
-				"group":       "github.com/clavex-eu",
+				"group":       "github.com/fcraviolatti",
 				"version":     "see manifest.json",
 				"description": "Clavex — European Identity & Access Management Platform",
 				"licenses": []map[string]any{
@@ -1428,10 +1449,10 @@ func auditPackSBOM(orgID string, at time.Time) map[string]any {
 // auditPackSubProcessors returns the GDPR Art.28 sub-processor register.
 func auditPackSubProcessors(at time.Time) map[string]any {
 	return map[string]any{
-		"schema_version":  "1.0",
-		"report_type":     "SUB_PROCESSOR_REGISTER",
-		"article":         "GDPR Art.28 — Processor and Sub-processor Register",
-		"generated_at":    at,
+		"schema_version": "1.0",
+		"report_type":    "SUB_PROCESSOR_REGISTER",
+		"article":        "GDPR Art.28 — Processor and Sub-processor Register",
+		"generated_at":   at,
 		"sub_processors": []map[string]any{
 			{
 				"name":            "PostgreSQL",

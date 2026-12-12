@@ -16,6 +16,11 @@ type Querier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
+
+// A query binding is server-created, scoped to the owning pool and request.
+// It lets existing tenant/client/key lookups participate in an issuance
+// transaction instead of acquiring another pool connection. Other repositories
+// or other pools retain their own failure and isolation behaviour.
 type queryTransactionKey struct{}
 type queryTransaction struct {
 	pool *pgxpool.Pool

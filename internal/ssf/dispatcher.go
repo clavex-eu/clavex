@@ -30,9 +30,10 @@ func SetPushHTTPClient(c *http.Client) {
 // For push streams it delivers immediately (best-effort, background goroutine).
 // For poll streams it enqueues the SET for later retrieval by the receiver.
 type Dispatcher struct {
-	repo   StreamQueuer
-	setcfg SetConfigProvider
-	rdb    redis.UniversalClient // optional — for push delivery logging
+	repo    StreamQueuer
+	setcfg  SetConfigProvider
+	resolve func(context.Context, uuid.UUID, string) (*SETConfig, error)
+	rdb     redis.UniversalClient // optional — for push delivery logging
 }
 
 // DeliveryRecord is stored in Redis per stream to track the last push attempt.
@@ -100,6 +101,13 @@ func NewDynamicDispatcher(repo StreamQueuer, baseKey *SETConfig, issuerFn func(s
 	}
 }
 
+// WithConfigResolver resolves fresh tenant signing material for every event.
+// Errors stop dispatch rather than reusing a stale/global configuration.
+func (d *Dispatcher) WithConfigResolver(resolve func(context.Context, uuid.UUID, string) (*SETConfig, error)) *Dispatcher {
+	d.resolve = resolve
+	return d
+}
+
 // WithRedis attaches a Redis client so the dispatcher records last push delivery
 // status per stream at key ssf:delivery:<stream_id>:last (TTL 30 days).
 // This enables the admin API to surface push endpoint health without a DB query.
@@ -138,6 +146,14 @@ func (d *Dispatcher) Dispatch(orgID uuid.UUID, orgSlug, userSub, eventType strin
 
 func (d *Dispatcher) dispatch(ctx context.Context, orgID uuid.UUID, orgSlug, userSub, eventType string, eventBody map[string]interface{}) {
 	cfg := d.setcfg.ConfigForOrg(orgSlug)
+	if d.resolve != nil {
+		var err error
+		cfg, err = d.resolve(ctx, orgID, orgSlug)
+		if err != nil || cfg == nil {
+			log.Error().Err(err).Msg("ssf: tenant signer unavailable")
+			return
+		}
+	}
 	subject := IssSubject(cfg.Issuer, userSub)
 
 	streams, err := d.repo.ListPushEnabled(ctx, orgID)

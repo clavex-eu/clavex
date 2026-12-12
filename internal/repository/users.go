@@ -16,24 +16,42 @@ import (
 
 // UserRepository handles user and role persistence.
 type UserRepository struct {
-	pool *pgxpool.Pool
+	pool                   *pgxpool.Pool
+	scimDelivery           bool
+	scimOperatorHTTPPolicy bool
 }
 
 func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 	return &UserRepository{pool: pool}
 }
 
+// WithSCIMDelivery enables durable outbound delivery for the admin and inbound
+// SCIM mutation paths. Other user creation sources keep their existing scope.
+func (r *UserRepository) WithSCIMDelivery(operatorHTTPPolicy bool) *UserRepository {
+	return &UserRepository{pool: r.pool, scimDelivery: true, scimOperatorHTTPPolicy: operatorHTTPPolicy}
+}
+
 func (r *UserRepository) Create(ctx context.Context, orgID uuid.UUID, email string, firstName, lastName *string) (*models.User, error) {
-	return createUser(ctx, r.pool, orgID, email, firstName, lastName)
+	return r.CreateWithActive(ctx, orgID, email, firstName, lastName, true)
+}
+
+func (r *UserRepository) CreateWithActive(ctx context.Context, orgID uuid.UUID, email string, firstName, lastName *string, active bool) (*models.User, error) {
+	return r.writeUser(ctx, "user.created", func(q Querier) (*models.User, error) {
+		return createUserWithActive(ctx, q, orgID, email, firstName, lastName, active)
+	})
 }
 
 func createUser(ctx context.Context, q Querier, orgID uuid.UUID, email string, firstName, lastName *string) (*models.User, error) {
+	return createUserWithActive(ctx, q, orgID, email, firstName, lastName, true)
+}
+
+func createUserWithActive(ctx context.Context, q Querier, orgID uuid.UUID, email string, firstName, lastName *string, active bool) (*models.User, error) {
 	u := &models.User{}
 	err := q.QueryRow(ctx, `
-		INSERT INTO users (org_id, email, first_name, last_name)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO users (org_id, email, first_name, last_name, is_active)
+		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified, metadata, created_at, updated_at, last_login_at
-	`, orgID, email, firstName, lastName).Scan(
+	`, orgID, email, firstName, lastName, active).Scan(
 		&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
 		&u.IsActive, &u.IsEmailVerified, &u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
 	)
@@ -307,21 +325,40 @@ func (r *UserRepository) ListByOrgPage(ctx context.Context, orgID uuid.UUID, p m
 }
 
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, firstName, lastName *string, isActive, mfaRequired *bool) (*models.User, error) {
-	u := &models.User{}
-	err := r.pool.QueryRow(ctx, `
+	return r.writeUser(ctx, "user.updated", func(q Querier) (*models.User, error) {
+		u := &models.User{}
+		err := q.QueryRow(ctx, `
 		UPDATE users SET
 			first_name   = COALESCE($2, first_name),
 			last_name    = COALESCE($3, last_name),
 			is_active    = COALESCE($4, is_active),
 			mfa_required = COALESCE($5, mfa_required),
+			scim_revision = CASE WHEN $6 THEN gen_random_uuid() ELSE scim_revision END,
 			updated_at   = NOW()
 		WHERE id = $1
 		RETURNING id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified, mfa_required, required_actions, metadata, created_at, updated_at, last_login_at
-	`, id, firstName, lastName, isActive, mfaRequired).Scan(
-		&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
-		&u.IsActive, &u.IsEmailVerified, &u.MFARequired, &u.RequiredActions, &u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
-	)
-	return u, err
+	`, id, firstName, lastName, isActive, mfaRequired, r.scimDelivery).Scan(
+			&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
+			&u.IsActive, &u.IsEmailVerified, &u.MFARequired, &u.RequiredActions, &u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
+		)
+		return u, err
+	})
+}
+
+func (r *UserRepository) writeUser(ctx context.Context, event string, mutate func(Querier) (*models.User, error)) (*models.User, error) {
+	if !r.scimDelivery {
+		return mutate(r.pool)
+	}
+	var user *models.User
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var err error
+		user, err = mutate(tx)
+		if err != nil {
+			return err
+		}
+		return enqueueSCIM(ctx, tx, user.OrgID, user.ID, event, r.scimOperatorHTTPPolicy)
+	})
+	return user, err
 }
 
 // SetRequiredActions replaces the required_actions array for a user.
@@ -391,8 +428,21 @@ func (r *UserRepository) CheckPassword(hash, plaintext string) bool {
 }
 
 func (r *UserRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
-	return err
+	if !r.scimDelivery {
+		_, err := r.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+		return err
+	}
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var orgID uuid.UUID
+		err := tx.QueryRow(ctx, `DELETE FROM users WHERE id = $1 RETURNING org_id`, id).Scan(&orgID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return enqueueSCIM(ctx, tx, orgID, id, "user.deactivated", r.scimOperatorHTTPPolicy)
+	})
 }
 
 // ── Role management ───────────────────────────────────────────────────────────

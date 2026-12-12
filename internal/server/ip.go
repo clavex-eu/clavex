@@ -7,20 +7,21 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// Only explicitly configured proxy ranges may contribute forwarding headers.
-// Echo otherwise implicitly trusts every private, loopback and link-local peer
-// even when TrustIPRange was supplied for a different network.
+// Forwarded IPs are authoritative only through the configured proxy networks.
 func trustedProxyIPExtractor(cidrs []string) echo.IPExtractor {
 	if len(cidrs) == 0 {
 		return echo.ExtractIPDirect()
 	}
-	opts := []echo.TrustOption{echo.TrustLoopback(false), echo.TrustLinkLocal(false), echo.TrustPrivateNet(false)}
-	for _, cidr := range cidrs {
-		if _, network, err := net.ParseCIDR(cidr); err == nil {
-			opts = append(opts, echo.TrustIPRange(network))
-		} else {
-			log.Warn().Str("cidr", cidr).Msg("http.trusted_proxies: invalid CIDR, skipping")
-		}
+	options := []echo.TrustOption{
+		echo.TrustLoopback(false), echo.TrustLinkLocal(false), echo.TrustPrivateNet(false),
 	}
-	return echo.ExtractIPFromXFFHeader(opts...)
+	for _, cidr := range cidrs {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			log.Warn().Str("cidr", cidr).Msg("http.trusted_proxies: invalid CIDR, skipping")
+			continue
+		}
+		options = append(options, echo.TrustIPRange(network))
+	}
+	return echo.ExtractIPFromXFFHeader(options...)
 }

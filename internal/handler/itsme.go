@@ -27,8 +27,10 @@ import (
 // itsme uses OIDC Authorization Code Flow with PKCE (S256) and nonce.
 // Sandbox:    token endpoint accepts client_secret_post.
 // Production: token endpoint requires private_key_jwt (RFC 7523) signed with RS256.
-//             ItsmeHandler uses the Clavex signing KeySet for the assertion.
+//
+//	ItsmeHandler uses the Clavex signing KeySet for the assertion.
 type ItsmeHandler struct {
+	tenantKeySupport
 	idpRepo *repository.IDPRepository
 	users   *repository.UserRepository
 	orgs    *repository.OrgRepository
@@ -215,7 +217,11 @@ func (h *ItsmeHandler) CallbackSSO(c echo.Context) error {
 	//   production → private_key_jwt     (RFC 7523, RS256)
 	var tokenResp map[string]interface{}
 	if itsme.EnvFromTokenURL(provider.TokenURL) == "production" {
-		tokenResp, err = exchangeItsmeProduction(ctx, provider.TokenURL, provider.ClientID, code, redirectURI, h.keys)
+		signer, resolveErr := h.signerForOrg(ctx, orgID, h.keys)
+		if resolveErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		tokenResp, err = exchangeItsmeProduction(ctx, provider.TokenURL, provider.ClientID, code, redirectURI, oidc.SigningSnapshot(signer))
 	} else {
 		tokenResp, err = exchangeUpstreamCode(ctx, provider.TokenURL, provider.ClientID, clientSecret, code, redirectURI)
 	}
@@ -308,8 +314,9 @@ func fetchItsmeUserInfo(ctx context.Context, userinfoURL, accessToken string) (m
 // token endpoint using a private_key_jwt client assertion (RFC 7523 §2.2).
 //
 // itsme production requires:
-//   client_assertion_type = urn:ietf:params:oauth:client-assertion-type:jwt-bearer
-//   client_assertion      = RS256-signed JWT with iss=sub=client_id, aud=token_endpoint
+//
+//	client_assertion_type = urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+//	client_assertion      = RS256-signed JWT with iss=sub=client_id, aud=token_endpoint
 //
 // The JWT is signed with Clavex's own RS256 private key (same key used for ID tokens).
 // The public key must be registered with itsme during onboarding.

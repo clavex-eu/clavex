@@ -3,10 +3,9 @@ package oidc
 // org_pqc_signer.go — per-organisation Post-Quantum (ML-DSA-65) signing keys.
 //
 // This is the PQC mirror of OrgDBSigner / OrgSignerCache (org_signer.go): the
-// same fresh resolution and auto-provision-by-default behaviour, the same
+// same fresh resolution and explicit-override behaviour, the same
 // shared signing_keys table (pqc_algorithm IS NOT NULL, org_id scoping). Every
-// organisation gets its own PQC key for free; there is no shared global PQC key
-// for new orgs.
+// organisation inherits the global PQC key unless an override is configured.
 //
 // Like the global PQCSigner it stays "passive": JWKObject publishes the org's
 // single active PQC public key for discovery. It does not sign real tokens yet
@@ -17,7 +16,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/distribution"
 	"sync"
+	"sync/atomic"
 
 	"crypto/mldsa"
 	clavexcrypto "github.com/clavex-eu/clavex/internal/crypto"
@@ -130,27 +131,20 @@ var (
 
 // OrgPQCSignerCache lazily loads and caches per-org OrgPQCSigners.
 //
-// Per-org PQC isolation is the DEFAULT: the first time an org's PQC key is
-// requested it is lazily provisioned (see For). The global *PQCSigner is only
-// used as a fallback for transient errors, or when auto-provisioning has been
-// explicitly disabled (tests / staged rollout).
+// An absent override inherits the global PQC signer; loading errors fail closed.
 type OrgPQCSignerCache struct {
+	autoProvision atomic.Bool
 	global        *PQCSigner
-	mu            sync.RWMutex
 	repo          *repository.SigningKeyRepository
 	enc           *clavexcrypto.Encryptor
-	autoProvision bool
 }
 
 // NewOrgPQCSignerCache creates a cache backed by the given repository and
-// encryptor. Auto-provisioning is on by default.
+// encryptor. Overrides must be created explicitly.
 func NewOrgPQCSignerCache(global *PQCSigner, repo *repository.SigningKeyRepository, enc *clavexcrypto.Encryptor) *OrgPQCSignerCache {
-	return &OrgPQCSignerCache{
-		global:        global,
-		repo:          repo,
-		enc:           enc,
-		autoProvision: true,
-	}
+	c := &OrgPQCSignerCache{global: global, repo: repo, enc: enc}
+	c.autoProvision.Store(distribution.AutoTenantKeys)
+	return c
 }
 
 // NewOrgPQCSignerCacheFromKEK builds the cache from a raw KEK.
@@ -162,12 +156,9 @@ func NewOrgPQCSignerCacheFromKEK(pool *pgxpool.Pool, kek [32]byte, global *PQCSi
 	)
 }
 
-// DisableAutoProvision reverts For() to falling back to the shared global PQC
-// signer for orgs without a key. Intended for tests / staged rollout only.
+// DisableAutoProvision is retained for source compatibility; resolution never provisions keys.
 func (c *OrgPQCSignerCache) DisableAutoProvision() *OrgPQCSignerCache {
-	c.mu.Lock()
-	c.autoProvision = false
-	c.mu.Unlock()
+	c.autoProvision.Store(false)
 	return c
 }
 
@@ -191,21 +182,26 @@ func (c *OrgPQCSignerCache) Resolve(ctx context.Context, orgID uuid.UUID) (PQCKe
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	c.mu.RLock()
-	auto := c.autoProvision
-	c.mu.RUnlock()
-	if !auto {
-		return c.global, nil
+	if c.autoProvision.Load() {
+		tmp := &OrgPQCSigner{repo: c.repo, enc: c.enc, orgID: orgID}
+		pub, _, kid, keyEnc, err := tmp.generateAndEncrypt()
+		if err != nil {
+			return nil, err
+		}
+		if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: PQCJWAAlgorithm, PQCAlgorithm: PQCAlgorithmMLDSA65, KeyEnc: keyEnc, PQCPublicKey: pub.Bytes(), ProvisionOnly: true}); err != nil {
+			return nil, err
+		}
+		return newOrgPQCSigner(ctx, c.repo, c.enc, orgID)
 	}
-	tmp := &OrgPQCSigner{repo: c.repo, enc: c.enc, orgID: orgID}
-	pub, _, kid, keyEnc, err := tmp.generateAndEncrypt()
-	if err != nil {
-		return nil, err
+	if c.global == nil {
+		return nil, fmt.Errorf("global PQC key unavailable")
 	}
-	if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: PQCJWAAlgorithm, PQCAlgorithm: PQCAlgorithmMLDSA65, KeyEnc: keyEnc, PQCPublicKey: pub.Bytes(), ProvisionOnly: true}); err != nil {
-		return nil, err
+	if c.global.repo != nil {
+		if err := c.global.load(ctx); err != nil {
+			return nil, err
+		}
 	}
-	return newOrgPQCSigner(ctx, c.repo, c.enc, orgID)
+	return c.global, nil
 }
 
 // GenerateForOrg mints a fresh ML-DSA-65 key for orgID, retiring any existing
@@ -213,13 +209,16 @@ func (c *OrgPQCSignerCache) Resolve(ctx context.Context, orgID uuid.UUID) (PQCKe
 //
 // Private-JWK import/export and PQC token issuance remain out of scope.
 func (c *OrgPQCSignerCache) GenerateForOrg(ctx context.Context, orgID uuid.UUID) (string, error) {
+	return c.generateForOrg(ctx, orgID, false)
+}
+func (c *OrgPQCSignerCache) generateForOrg(ctx context.Context, orgID uuid.UUID, requireExisting bool) (string, error) {
 	tmp := &OrgPQCSigner{repo: c.repo, enc: c.enc, orgID: orgID}
 	pub, _, kid, keyEnc, err := tmp.generateAndEncrypt()
 	if err != nil {
 		return "", err
 	}
 
-	if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: PQCJWAAlgorithm, PQCAlgorithm: PQCAlgorithmMLDSA65, KeyEnc: keyEnc, PQCPublicKey: pub.Bytes(), RejectImported: true}); err != nil {
+	if _, err = c.repo.ReplaceForOrg(ctx, orgID, repository.OrgKeyReplacement{KID: kid, Algorithm: PQCJWAAlgorithm, PQCAlgorithm: PQCAlgorithmMLDSA65, KeyEnc: keyEnc, PQCPublicKey: pub.Bytes(), RejectImported: true, RequireExisting: requireExisting}); err != nil {
 		return "", err
 	}
 
@@ -229,5 +228,5 @@ func (c *OrgPQCSignerCache) GenerateForOrg(ctx context.Context, orgID uuid.UUID)
 // RotateForOrg rotates an org's PQC key (generate + retire old). Used by the
 // scheduled key-rotation worker.
 func (c *OrgPQCSignerCache) RotateForOrg(ctx context.Context, orgID uuid.UUID) (string, error) {
-	return c.GenerateForOrg(ctx, orgID)
+	return c.generateForOrg(ctx, orgID, !c.autoProvision.Load())
 }

@@ -9,11 +9,11 @@ package worker
 //
 // Dispatch is driven by the policy row's scope (KeyRotationPolicy.OrgID):
 //   - OIDC + OrgID set  → rotate THAT org's key via OrgSignerCache.RotateForOrg.
-//     Every org now signs with its own OIDC key, so OIDC rotation is per-org.
-//   - OIDC + OrgID nil  → rotate the legacy GLOBAL RSA signer (DBSigner).
+//     Only explicit generated overrides are rotated; inheritance creates no key.
+//   - OIDC + OrgID nil  → rotate the installation GLOBAL RSA signer (DBSigner).
 //   - PQC  + OrgID set  → rotate THAT org's ML-DSA-65 key via
-//     OrgPQCSignerCache.RotateForOrg. PQC keys are now per-org too.
-//   - PQC  + OrgID nil  → rotate the GLOBAL ML-DSA-65 signer (legacy / fallback).
+//     OrgPQCSignerCache.RotateForOrg, requiring an explicit override.
+//   - PQC  + OrgID nil  → rotate the installation GLOBAL ML-DSA-65 signer.
 //
 // Imported (BYOK / external-custody) org keys are never scheduled for rotation:
 // the SetPolicy handler refuses to enable scheduled rotation for them, so no

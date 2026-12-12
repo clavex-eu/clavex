@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,10 +85,10 @@ func TestMountedSCIMAndGovernanceContracts(t *testing.T) {
 	require.NoError(t, json.Unmarshal(pushResponse, &outbound))
 	state := repository.NewScimPushDeliveryRepository(pool)
 	status := http.StatusCreated
-	state.Record(ctx, repository.ScimDeliveryParams{
+	require.NoError(t, state.RecordAttempt(ctx, pool, repository.ScimDeliveryParams{
 		ConfigID: outbound.ID, Event: "user.created", SubjectID: &user.ID,
 		SubjectType: "user", HTTPStatus: &status,
-	})
+	}))
 	logResponse := call("GET", pushRoot+"/"+outbound.ID.String()+"/deliveries", "Bearer "+admin, "", 200)
 	var deliveries []models.ScimPushDelivery
 	require.NoError(t, json.Unmarshal(logResponse, &deliveries))
@@ -98,6 +99,14 @@ func TestMountedSCIMAndGovernanceContracts(t *testing.T) {
 	savedDelivery, err := state.GetDelivery(ctx, org.ID, outbound.ID, deliveries[0].ID)
 	require.NoError(t, err)
 	require.Equal(t, deliveries[0].ID, savedDelivery.ID)
+	retryPath := pushRoot + "/" + outbound.ID.String() + "/deliveries/" + strconv.FormatInt(savedDelivery.ID, 10) + "/retry"
+	call("POST", retryPath, "Bearer "+admin, "", http.StatusAccepted)
+	var pending bool
+	require.NoError(t, pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM identity.scim_push_pending WHERE config_id=$1 AND subject_id=$2)
+	`, outbound.ID, user.ID).Scan(&pending))
+	require.True(t, pending)
+
 	call("DELETE", pushRoot+"/"+outbound.ID.String(), "Bearer "+admin, "", 204)
 
 	// Exercise verification and revocation as the owner of the browser session.

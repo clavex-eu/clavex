@@ -2,9 +2,7 @@
   {
     "path": "/api/v1/superadmin/organizations/{value}/mdoc/vault-signers",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
           "id": {
             "type": "string"
@@ -15,20 +13,20 @@
           "version": {
             "type": "number"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/superadmin/WalletIssuerCertificates.tsx"
   },
   {
     "path": "/api/v1/superadmin/organizations/{value}/mdoc/issuers",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
+          "certificate_error": {
+            "type": "boolean"
           },
           "display_name": {
             "type": "string"
@@ -36,10 +34,13 @@
           "doc_type": {
             "type": "string"
           },
-          "key_backend": {
+          "id": {
             "type": "string"
           },
-          "vault_signer_ref": {
+          "is_active": {
+            "type": "boolean"
+          },
+          "key_backend": {
             "type": "string"
           },
           "not_after": {
@@ -48,23 +49,20 @@
           "sha256_fingerprint": {
             "type": "string"
           },
-          "certificate_error": {
-            "type": "boolean"
-          },
-          "is_active": {
-            "type": "boolean"
+          "vault_signer_ref": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/superadmin/WalletIssuerCertificates.tsx"
   },
   {
     "path": "/api/v1/organizations",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
           "id": {
             "type": "string"
@@ -75,79 +73,77 @@
           "slug": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/superadmin/SigningKeys.tsx"
   },
   {
     "path": "/api/v1/superadmin/signing-keys",
     "schema": {
-      "type": "object",
       "properties": {
         "keys": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
               "key_kind": {
                 "type": "string"
               },
-              "rotation_policy": {
+              "last_rotated_at": {
                 "type": "string"
               },
               "rotation_interval_days": {
                 "type": "number"
               },
-              "last_rotated_at": {
+              "rotation_policy": {
                 "type": "string"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/superadmin/SigningKeys.tsx"
   },
   {
     "path": "/api/v1/organizations",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "created_at": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
           },
           "slug": {
             "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/superadmin/Orgs.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}",
     "schema": {
-      "type": "object",
       "properties": {
+        "created_at": {
+          "type": "string"
+        },
         "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "slug": {
           "type": "string"
         },
         "is_active": {
@@ -156,21 +152,23 @@
         "mfa_required": {
           "type": "boolean"
         },
-        "created_at": {
+        "name": {
+          "type": "string"
+        },
+        "slug": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/superadmin/OrgDetail.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/users",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "created_at": {
             "type": "string"
           },
           "email": {
@@ -179,7 +177,7 @@
           "first_name": {
             "type": "string"
           },
-          "last_name": {
+          "id": {
             "type": "string"
           },
           "is_active": {
@@ -188,30 +186,30 @@
           "is_email_verified": {
             "type": "boolean"
           },
-          "required_actions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "last_name": {
+            "type": "string"
           },
           "metadata": {
-            "type": "object",
-            "properties": {}
+            "properties": {},
+            "type": "object"
           },
-          "created_at": {
-            "type": "string"
+          "required_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/UsersPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/roles",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
           "id": {
             "type": "string"
@@ -219,40 +217,44 @@
           "name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/UsersPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/users/{value}/trusted-devices",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "created_at": {
             "type": "string"
           },
           "display_name": {
             "type": "string"
           },
-          "last_seen_at": {
+          "id": {
             "type": "string"
           },
-          "created_at": {
+          "last_seen_at": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/UsersPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/clients/{value}/branding",
     "schema": {
-      "type": "object",
       "properties": {
+        "background_color": {
+          "type": "string"
+        },
         "client_id": {
           "type": "string"
         },
@@ -264,45 +266,17 @@
         },
         "primary_color": {
           "type": "string"
-        },
-        "background_color": {
-          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/components/ClientsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/clients/{value}/mappers",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "client_id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "mapper_type": {
-            "type": "string",
-            "enum": [
-              "user_property"
-            ]
-          },
-          "claim_name": {
-            "type": "string"
-          },
-          "claim_value": {
-            "type": "string"
-          },
-          "attribute_name": {
-            "type": "string"
-          },
           "add_to_access_token": {
             "type": "boolean"
           },
@@ -311,137 +285,161 @@
           },
           "add_to_userinfo": {
             "type": "boolean"
+          },
+          "attribute_name": {
+            "type": "string"
+          },
+          "claim_name": {
+            "type": "string"
+          },
+          "claim_value": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mapper_type": {
+            "enum": [
+              "user_property"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/ClientsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/clients",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
           "client_id": {
             "type": "string"
           },
-          "name": {
+          "created_at": {
             "type": "string"
           },
-          "token_endpoint_auth_method": {
-            "type": "string"
+          "enabled_login_providers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "grant_types": {
-            "type": "array",
             "items": {
               "type": "string"
-            }
-          },
-          "redirect_uris": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "post_logout_redirect_uris": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+            },
+            "type": "array"
           },
           "is_active": {
             "type": "boolean"
           },
-          "mfa_required": {
-            "type": "boolean"
-          },
           "keycloak_compat": {
             "type": "boolean"
-          },
-          "enabled_login_providers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "created_at": {
-            "type": "string"
           },
           "managed_by": {
             "type": "string"
           },
           "managed_ref": {
             "type": "string"
+          },
+          "mfa_required": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "post_logout_redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "token_endpoint_auth_method": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/ClientsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/branding",
     "schema": {
-      "type": "object",
       "properties": {
-        "org_id": {
+        "bg_color": {
           "type": "string"
         },
         "company_name": {
           "type": "string"
         },
-        "logo_url": {
+        "custom_css": {
           "type": "string"
         },
         "favicon_url": {
           "type": "string"
         },
-        "primary_color": {
+        "logo_url": {
           "type": "string"
         },
-        "bg_color": {
+        "org_id": {
+          "type": "string"
+        },
+        "primary_color": {
           "type": "string"
         },
         "text_color": {
           "type": "string"
         },
-        "welcome_title": {
-          "type": "string"
-        },
         "welcome_subtitle": {
           "type": "string"
         },
-        "custom_css": {
+        "welcome_title": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/components/BrandingPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/audit",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "number"
+          "action": {
+            "type": "string"
           },
           "actor_email": {
             "type": "string"
           },
-          "action": {
-            "type": "string"
+          "id": {
+            "type": "number"
           },
-          "resource_type": {
+          "ip_address": {
             "type": "string"
           },
           "resource_id": {
             "type": "string"
           },
-          "ip_address": {
+          "resource_type": {
             "type": "string"
           },
           "status": {
@@ -450,83 +448,87 @@
           "time": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/AuditLogPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/roles/{value}/children",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "is_system": {
             "type": "boolean"
-          },
-          "created_at": {
-            "type": "string"
           },
           "managed_by": {
             "type": "string"
           },
           "managed_ref": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/RolesPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/roles",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "is_system": {
             "type": "boolean"
-          },
-          "created_at": {
-            "type": "string"
           },
           "managed_by": {
             "type": "string"
           },
           "managed_ref": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/RolesPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/captcha",
     "schema": {
-      "type": "object",
       "properties": {
         "configured": {
+          "type": "boolean"
+        },
+        "is_active": {
           "type": "boolean"
         },
         "provider": {
@@ -534,112 +536,22 @@
         },
         "site_key": {
           "type": "string"
-        },
-        "is_active": {
-          "type": "boolean"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/admin/CaptchaPage.tsx"
   },
   {
     "path": "/api/v1/superadmin/health",
     "schema": {
-      "type": "object",
       "properties": {
-        "db_version": {
-          "type": "string"
-        },
-        "orgs": {
-          "type": "array",
+        "alerts": {
           "items": {
-            "type": "object",
             "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "is_active": {
-                "type": "boolean"
-              },
-              "user_count": {
-                "type": "number"
-              },
-              "mau": {
-                "type": "number"
-              },
-              "dau": {
-                "type": "number"
-              },
-              "logins_today": {
-                "type": "number"
-              },
-              "failed_logins_today": {
-                "type": "number"
-              },
-              "anomaly_score": {
-                "type": "number"
-              }
-            }
-          }
-        },
-        "workers": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "last_run_at": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "ok"
-                ]
-              },
               "detail": {
                 "type": "string"
               },
-              "extra": {
-                "type": "object",
-                "properties": {}
-              }
-            }
-          }
-        },
-        "totals": {
-          "type": "object",
-          "properties": {
-            "org_count": {
-              "type": "number"
-            },
-            "active_org_count": {
-              "type": "number"
-            },
-            "dau_total": {
-              "type": "number"
-            },
-            "logins_today": {
-              "type": "number"
-            },
-            "failed_logins_today": {
-              "type": "number"
-            }
-          }
-        },
-        "alerts": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
               "org_id": {
                 "type": "string"
               },
@@ -651,33 +563,114 @@
               },
               "type": {
                 "type": "string"
-              },
-              "detail": {
-                "type": "string"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
         },
         "computed_at": {
           "type": "string"
+        },
+        "db_version": {
+          "type": "string"
+        },
+        "orgs": {
+          "items": {
+            "properties": {
+              "anomaly_score": {
+                "type": "number"
+              },
+              "dau": {
+                "type": "number"
+              },
+              "failed_logins_today": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "is_active": {
+                "type": "boolean"
+              },
+              "logins_today": {
+                "type": "number"
+              },
+              "mau": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "user_count": {
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "totals": {
+          "properties": {
+            "active_org_count": {
+              "type": "number"
+            },
+            "dau_total": {
+              "type": "number"
+            },
+            "failed_logins_today": {
+              "type": "number"
+            },
+            "logins_today": {
+              "type": "number"
+            },
+            "org_count": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "workers": {
+          "items": {
+            "properties": {
+              "detail": {
+                "type": "string"
+              },
+              "extra": {
+                "properties": {},
+                "type": "object"
+              },
+              "last_run_at": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "ok"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/superadmin/HealthDashboard.tsx"
   },
   {
     "path": "/api/v1/superadmin/license",
     "schema": {
-      "type": "object",
       "properties": {
-        "valid": {
+        "auth_blocked": {
           "type": "boolean"
-        },
-        "tier": {
-          "type": "string"
-        },
-        "org_limit": {
-          "type": "number"
         },
         "current_org_count": {
           "type": "number"
@@ -691,28 +684,40 @@
         "grace_period_expired": {
           "type": "boolean"
         },
-        "warning_message": {
-          "type": "string"
-        },
-        "auth_blocked": {
-          "type": "boolean"
-        },
         "license_expires_at": {
           "type": "string"
         },
         "license_expiring_soon": {
           "type": "boolean"
+        },
+        "org_limit": {
+          "type": "number"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "warning_message": {
+          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/superadmin/HealthDashboard.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/security-posture",
     "schema": {
-      "type": "object",
       "properties": {
-        "score": {
+        "active_policy_rules": {
+          "type": "number"
+        },
+        "anomaly_score": {
+          "type": "number"
+        },
+        "failed_logins_24h": {
           "type": "number"
         },
         "mfa_coverage": {
@@ -724,7 +729,7 @@
         "policy_engine": {
           "type": "number"
         },
-        "anomaly_score": {
+        "score": {
           "type": "number"
         },
         "total_users": {
@@ -735,211 +740,195 @@
         },
         "users_with_passkey": {
           "type": "number"
-        },
-        "active_policy_rules": {
-          "type": "number"
-        },
-        "failed_logins_24h": {
-          "type": "number"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/Dashboard.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/groups",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "is_system": {
             "type": "boolean"
-          },
-          "member_count": {
-            "type": "number"
-          },
-          "created_at": {
-            "type": "string"
           },
           "managed_by": {
             "type": "string"
           },
           "managed_ref": {
             "type": "string"
+          },
+          "member_count": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/Groups.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/groups/{value}/members",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "email": {
             "type": "string"
           },
           "first_name": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "last_name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/Groups.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/groups/{value}/roles",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
           "description": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "is_system": {
             "type": "boolean"
+          },
+          "name": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/Groups.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/users",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "email": {
             "type": "string"
           },
           "first_name": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "last_name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/Groups.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/roles",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
           "description": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "is_system": {
             "type": "boolean"
+          },
+          "name": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/Groups.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/client-scopes",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "org_id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
-          "protocol": {
+          "id": {
             "type": "string"
           },
           "is_default": {
             "type": "boolean"
           },
-          "created_at": {
+          "name": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "protocol": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/ClientScopesPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/ldap",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "base_dn": {
             "type": "string"
           },
-          "name": {
+          "bind_dn": {
+            "type": "string"
+          },
+          "created_at": {
             "type": "string"
           },
           "host": {
             "type": "string"
           },
-          "port": {
-            "type": "number"
-          },
-          "use_tls": {
-            "type": "boolean"
-          },
-          "bind_dn": {
-            "type": "string"
-          },
-          "base_dn": {
-            "type": "string"
-          },
-          "user_filter": {
+          "id": {
             "type": "string"
           },
           "is_active": {
@@ -948,230 +937,219 @@
           "last_sync_at": {
             "type": "string"
           },
-          "created_at": {
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "type": "number"
+          },
+          "use_tls": {
+            "type": "boolean"
+          },
+          "user_filter": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/Ldap.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/sessions",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "family_id": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "org_id": {
             "type": "string"
           },
-          "client_id": {
+          "scope": {
             "type": "string"
           },
           "user_id": {
             "type": "string"
-          },
-          "family_id": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/SessionsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/users/{value}/sessions",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "family_id": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "org_id": {
             "type": "string"
           },
-          "client_id": {
+          "scope": {
             "type": "string"
           },
           "user_id": {
             "type": "string"
-          },
-          "family_id": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/SessionsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/webhooks/{value}/deliveries",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
+          "attempt": {
+            "type": "number"
           },
-          "webhook_id": {
+          "attempted_at": {
             "type": "string"
           },
           "delivery_id": {
             "type": "string"
           },
-          "event": {
-            "type": "string"
-          },
-          "payload": {
-            "type": "object",
-            "properties": {}
-          },
-          "attempt": {
-            "type": "number"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending"
-            ]
-          },
-          "http_status": {
+          "duration_ms": {
             "type": "number"
           },
           "error": {
             "type": "string"
           },
-          "duration_ms": {
+          "event": {
+            "type": "string"
+          },
+          "http_status": {
             "type": "number"
           },
-          "attempted_at": {
+          "id": {
+            "type": "string"
+          },
+          "payload": {
+            "properties": {},
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "pending"
+            ],
+            "type": "string"
+          },
+          "webhook_id": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/WebhooksPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/webhooks",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "url": {
+          "created_at": {
             "type": "string"
           },
           "events": {
-            "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
           },
           "is_active": {
             "type": "boolean"
-          },
-          "created_at": {
-            "type": "string"
           },
           "managed_by": {
             "type": "string"
           },
           "managed_ref": {
             "type": "string"
+          },
+          "url": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/WebhooksPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/scim-push",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "created_at": {
             "type": "string"
           },
-          "name": {
-            "type": "string"
+          "enabled_events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "endpoint_url": {
             "type": "string"
           },
-          "enabled_events": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "id": {
+            "type": "string"
           },
           "is_active": {
             "type": "boolean"
           },
-          "created_at": {
+          "name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/ScimPushPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/password-policy",
     "schema": {
-      "type": "object",
       "properties": {
-        "org_id": {
-          "type": "string"
-        },
-        "min_length": {
-          "type": "number"
-        },
-        "require_uppercase": {
-          "type": "boolean"
-        },
-        "require_number": {
-          "type": "boolean"
-        },
-        "require_symbol": {
-          "type": "boolean"
-        },
-        "max_age_days": {
-          "type": "number"
-        },
-        "prevent_reuse_count": {
-          "type": "number"
-        },
         "breached_password_action": {
           "type": "string"
         },
@@ -1180,94 +1158,100 @@
         },
         "managed_ref": {
           "type": "string"
+        },
+        "max_age_days": {
+          "type": "number"
+        },
+        "min_length": {
+          "type": "number"
+        },
+        "org_id": {
+          "type": "string"
+        },
+        "prevent_reuse_count": {
+          "type": "number"
+        },
+        "require_number": {
+          "type": "boolean"
+        },
+        "require_symbol": {
+          "type": "boolean"
+        },
+        "require_uppercase": {
+          "type": "boolean"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/components/SettingsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/smtp",
     "schema": {
-      "type": "object",
       "properties": {
-        "org_id": {
-          "type": "string"
-        },
-        "host": {
-          "type": "string"
-        },
-        "port": {
-          "type": "number"
-        },
-        "username": {
-          "type": "string"
-        },
         "from_address": {
           "type": "string"
         },
         "from_name": {
           "type": "string"
         },
-        "use_tls": {
-          "type": "boolean"
+        "host": {
+          "type": "string"
         },
         "is_active": {
           "type": "boolean"
+        },
+        "org_id": {
+          "type": "string"
+        },
+        "port": {
+          "type": "number"
+        },
+        "use_tls": {
+          "type": "boolean"
+        },
+        "username": {
+          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/components/SettingsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/' + orgId + '/federation-credentials",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "org_id": {
-            "type": "string"
-          },
-          "purpose": {
-            "type": "string",
-            "enum": [
-              "saml-request-signing"
-            ]
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "generated"
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "ready"
-            ]
-          },
           "certificate_der": {
             "type": "string"
           },
           "certificate_sha256": {
             "type": "string"
           },
-          "not_before": {
+          "changed_at": {
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "not_after": {
             "type": "string"
           },
-          "changed_at": {
+          "not_before": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "saml-request-signing"
+            ],
             "type": "string"
           },
           "references": {
-            "type": "array",
             "items": {
-              "type": "object",
               "properties": {
                 "provider_id": {
                   "type": "string"
@@ -1275,39 +1259,173 @@
                 "slot": {
                   "type": "string"
                 }
-              }
-            }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "generated"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready"
+            ],
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/EnterpriseSAMLProvider.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/identity-providers/sweden-connect/config",
     "schema": {
-      "type": "object",
       "properties": {
-        "id": {
-          "type": "string"
-        },
         "client_id": {
           "type": "string"
         },
-        "sql_authority": {
-          "type": "boolean"
+        "configuration": {
+          "properties": {
+            "acs": {
+              "type": "string"
+            },
+            "authn_context": {
+              "type": "string"
+            },
+            "encryption_ref": {
+              "type": "string"
+            },
+            "encryption_sha256": {
+              "type": "string"
+            },
+            "entity_id": {
+              "type": "string"
+            },
+            "identity_policy": {
+              "enum": [
+                "binding-only"
+              ],
+              "type": "string"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "metadata_source": {
+              "type": "string"
+            },
+            "next_encryption_ref": {
+              "type": "string"
+            },
+            "next_signing_ref": {
+              "type": "string"
+            },
+            "previous_encryption_retire_at": {
+              "type": "string"
+            },
+            "previous_signing_retire_at": {
+              "type": "string"
+            },
+            "sector": {
+              "type": "string"
+            },
+            "self_service_linking": {
+              "type": "boolean"
+            },
+            "signing_ref": {
+              "type": "string"
+            },
+            "signing_sha256": {
+              "type": "string"
+            },
+            "trust_pin": {
+              "type": "string"
+            },
+            "ui": {
+              "properties": {},
+              "type": "object"
+            },
+            "want_assertions_signed": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "custody": {
+          "properties": {},
+          "type": "object"
         },
         "enabled": {
           "type": "boolean"
         },
-        "tombstoned": {
-          "type": "boolean"
+        "id": {
+          "type": "string"
         },
-        "revision": {
-          "type": "number"
-        },
-        "security_epoch": {
-          "type": "number"
+        "managed_credentials": {
+          "items": {
+            "properties": {
+              "certificate_der": {
+                "type": "string"
+              },
+              "certificate_sha256": {
+                "type": "string"
+              },
+              "changed_at": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "not_after": {
+                "type": "string"
+              },
+              "not_before": {
+                "type": "string"
+              },
+              "org_id": {
+                "type": "string"
+              },
+              "purpose": {
+                "enum": [
+                  "saml-request-signing"
+                ],
+                "type": "string"
+              },
+              "references": {
+                "items": {
+                  "properties": {
+                    "provider_id": {
+                      "type": "string"
+                    },
+                    "slot": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "source": {
+                "enum": [
+                  "generated"
+                ],
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "ready"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
         },
         "metadata_revision": {
           "type": "number"
@@ -1318,339 +1436,221 @@
         "refreshed_at": {
           "type": "string"
         },
-        "configuration": {
-          "type": "object",
-          "properties": {
-            "entity_id": {
-              "type": "string"
-            },
-            "acs": {
-              "type": "string"
-            },
-            "issuer": {
-              "type": "string"
-            },
-            "metadata_source": {
-              "type": "string"
-            },
-            "trust_pin": {
-              "type": "string"
-            },
-            "identity_policy": {
-              "type": "string",
-              "enum": [
-                "binding-only"
-              ]
-            },
-            "self_service_linking": {
-              "type": "boolean"
-            },
-            "authn_context": {
-              "type": "string"
-            },
-            "sector": {
-              "type": "string"
-            },
-            "signing_ref": {
-              "type": "string"
-            },
-            "next_signing_ref": {
-              "type": "string"
-            },
-            "next_encryption_ref": {
-              "type": "string"
-            },
-            "previous_signing_retire_at": {
-              "type": "string"
-            },
-            "previous_encryption_retire_at": {
-              "type": "string"
-            },
-            "signing_sha256": {
-              "type": "string"
-            },
-            "encryption_ref": {
-              "type": "string"
-            },
-            "encryption_sha256": {
-              "type": "string"
-            },
-            "want_assertions_signed": {
-              "type": "boolean"
-            },
-            "ui": {
-              "type": "object",
-              "properties": {}
-            }
-          }
+        "revision": {
+          "type": "number"
+        },
+        "security_epoch": {
+          "type": "number"
+        },
+        "sql_authority": {
+          "type": "boolean"
+        },
+        "tombstoned": {
+          "type": "boolean"
         },
         "trust_pins": {
-          "type": "array",
           "items": {
             "type": "string"
-          }
-        },
-        "managed_credentials": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "org_id": {
-                "type": "string"
-              },
-              "purpose": {
-                "type": "string",
-                "enum": [
-                  "saml-request-signing"
-                ]
-              },
-              "source": {
-                "type": "string",
-                "enum": [
-                  "generated"
-                ]
-              },
-              "state": {
-                "type": "string",
-                "enum": [
-                  "ready"
-                ]
-              },
-              "certificate_der": {
-                "type": "string"
-              },
-              "certificate_sha256": {
-                "type": "string"
-              },
-              "not_before": {
-                "type": "string"
-              },
-              "not_after": {
-                "type": "string"
-              },
-              "changed_at": {
-                "type": "string"
-              },
-              "references": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "provider_id": {
-                      "type": "string"
-                    },
-                    "slot": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "custody": {
-          "type": "object",
-          "properties": {}
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/components/SwedenConnectProvider.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/shield-dashboard",
     "schema": {
-      "type": "object",
       "properties": {
         "blocked_last_hour": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "ip_address": {
-                "type": "string"
-              },
               "confidence": {
                 "type": "number"
+              },
+              "ip_address": {
+                "type": "string"
               },
               "is_tor_exit": {
                 "type": "boolean"
               },
-              "login_count": {
-                "type": "number"
-              },
               "last_seen": {
                 "type": "string"
-              }
-            }
-          }
-        },
-        "tor_hourly_trend": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "hour": {
-                "type": "string"
               },
-              "count": {
+              "login_count": {
                 "type": "number"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "type": "boolean"
         },
         "top_ips_this_week": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
               "ip_address": {
                 "type": "string"
+              },
+              "is_tor_exit": {
+                "type": "boolean"
               },
               "login_count": {
                 "type": "number"
               },
               "max_confidence": {
                 "type": "number"
-              },
-              "is_tor_exit": {
-                "type": "boolean"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "tor_hourly_trend": {
+          "items": {
+            "properties": {
+              "count": {
+                "type": "number"
+              },
+              "hour": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
         },
         "week_over_week": {
-          "type": "object",
           "properties": {
-            "this_week": {
+            "delta": {
               "type": "number"
             },
             "last_week": {
               "type": "number"
             },
-            "delta": {
+            "this_week": {
               "type": "number"
             }
-          }
-        },
-        "enabled": {
-          "type": "boolean"
+          },
+          "type": "object"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/ShieldDashboard.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/oid4vci/catalog",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "vct": {
-            "type": "string"
-          },
-          "display_name": {
+          "category": {
+            "enum": [
+              "training"
+            ],
             "type": "string"
           },
           "description": {
             "type": "string"
           },
-          "category": {
-            "type": "string",
-            "enum": [
-              "training"
-            ]
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pre_issuance_webhook_url": {
+            "type": "string"
           },
           "schema_fields": {
-            "type": "array",
             "items": {
-              "type": "object",
               "properties": {
-                "name": {
-                  "type": "string"
-                },
                 "label": {
                   "type": "string"
                 },
-                "type": {
-                  "type": "string",
-                  "enum": [
-                    "string"
-                  ]
-                },
                 "mandatory": {
                   "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "enum": [
+                    "string"
+                  ],
+                  "type": "string"
                 }
-              }
-            }
+              },
+              "type": "object"
+            },
+            "type": "array"
           },
           "ttl_seconds": {
             "type": "number"
           },
-          "pre_issuance_webhook_url": {
+          "vct": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/VerifiedCredentials.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/oid4vci/issued",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "vct": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending"
-            ]
-          },
-          "expires_at": {
-            "type": "string"
-          },
           "created_at": {
             "type": "string"
           },
           "credential_offer_uri": {
             "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending"
+            ],
+            "type": "string"
+          },
+          "vct": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/VerifiedCredentials.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/oid4vci/analytics/summary",
     "schema": {
-      "type": "object",
       "properties": {
         "from": {
           "type": "string"
         },
-        "to": {
+        "privacy_notice": {
           "type": "string"
         },
         "rows": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "vct": {
+              "count": {
+                "type": "number"
+              },
+              "country_hint": {
                 "type": "string"
               },
               "day": {
@@ -1659,365 +1659,369 @@
               "purpose_hint": {
                 "type": "string"
               },
-              "country_hint": {
+              "vct": {
                 "type": "string"
-              },
-              "count": {
-                "type": "number"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "to": {
+          "type": "string"
         },
         "totals": {
-          "type": "object",
-          "properties": {}
-        },
-        "privacy_notice": {
-          "type": "string"
+          "properties": {},
+          "type": "object"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/CredentialAnalytics.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/custom-domains",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "cert_expiry": {
+            "type": "string"
+          },
+          "cert_source": {
+            "enum": [
+              "acme"
+            ],
+            "type": "string"
+          },
+          "created_at": {
             "type": "string"
           },
           "domain": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "status": {
-            "type": "string",
             "enum": [
               "pending"
-            ]
-          },
-          "cert_source": {
-            "type": "string",
-            "enum": [
-              "acme"
-            ]
-          },
-          "cert_expiry": {
-            "type": "string"
-          },
-          "created_at": {
+            ],
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/CustomDomains.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/grants",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "authorization_details": {
+            "items": {
+              "properties": {
+                "type": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "granted_at": {
+            "type": "string"
+          },
           "id": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "last_used_at": {
             "type": "string"
           },
           "org_id": {
             "type": "string"
           },
-          "user_id": {
-            "type": "string"
-          },
-          "client_id": {
+          "revoked_at": {
             "type": "string"
           },
           "scope": {
             "type": "string"
           },
-          "authorization_details": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "granted_at": {
+          "user_id": {
             "type": "string"
-          },
-          "last_used_at": {
-            "type": "string"
-          },
-          "revoked_at": {
-            "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/ConsentGrantsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/lockout",
     "schema": {
-      "type": "object",
       "properties": {
+        "alert_admin": {
+          "type": "boolean"
+        },
         "bands": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "score_min": {
-                "type": "number"
-              },
-              "score_max": {
+              "lockout_seconds": {
                 "type": "number"
               },
               "max_attempts": {
                 "type": "number"
               },
-              "lockout_seconds": {
+              "score_max": {
+                "type": "number"
+              },
+              "score_min": {
                 "type": "number"
               }
-            }
-          }
-        },
-        "alert_admin": {
-          "type": "boolean"
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/LockoutAdmin.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/ssf/streams",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "stream_id": {
-            "type": "string"
-          },
           "client_id": {
-            "type": "string"
-          },
-          "delivery_method": {
-            "type": "string",
-            "enum": [
-              "push"
-            ]
-          },
-          "push_endpoint": {
-            "type": "string"
-          },
-          "events_requested": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "enabled"
-            ]
-          },
-          "description": {
             "type": "string"
           },
           "created_at": {
             "type": "string"
           },
+          "delivery_method": {
+            "enum": [
+              "push"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "events_requested": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "last_delivery": {
-            "type": "object",
             "properties": {
-              "ts": {
+              "error": {
+                "type": "string"
+              },
+              "event_type": {
                 "type": "string"
               },
               "ok": {
                 "type": "boolean"
               },
-              "event_type": {
-                "type": "string"
-              },
-              "error": {
+              "ts": {
                 "type": "string"
               }
-            }
+            },
+            "type": "object"
+          },
+          "push_endpoint": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "enabled"
+            ],
+            "type": "string"
+          },
+          "stream_id": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/CAEMonitor.tsx"
   },
   {
     "path": "/api/v1/me/passkeys",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "aaguid": {
             "type": "string"
           },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "credential_id": {
             "type": "string"
           },
-          "aaguid": {
+          "id": {
             "type": "string"
-          },
-          "transports": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "sign_count": {
-            "type": "number"
           },
           "is_imported": {
             "type": "boolean"
           },
-          "created_at": {
-            "type": "string"
-          },
           "last_used_at": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sign_count": {
+            "type": "number"
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/PasskeyExchange.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/mdoc/iaca-roots",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "is_active": {
+          "certificate_error": {
             "type": "boolean"
           },
           "certificate_warning": {
             "type": "boolean"
           },
-          "certificate_error": {
-            "type": "boolean"
+          "doc_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "type": "string"
           },
+          "is_active": {
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
           },
-          "subject_dn": {
+          "not_after": {
             "type": "string"
           },
-          "sha256_fingerprint": {
+          "not_before": {
             "type": "string"
           },
           "pem": {
             "type": "string"
           },
-          "doc_types": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "not_before": {
+          "sha256_fingerprint": {
             "type": "string"
           },
-          "not_after": {
+          "subject_dn": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/WalletTrust.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/mdoc/iaca-catalog",
     "schema": {
-      "type": "object",
       "properties": {
-        "name": {
-          "type": "string"
-        },
-        "environment": {
-          "type": "string",
-          "enum": [
-            "test"
-          ]
-        },
-        "reference_commit": {
-          "type": "string"
-        },
         "entries": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
+              "country": {
+                "type": "string"
+              },
+              "doc_types": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "id": {
                 "type": "string"
               },
               "label": {
                 "type": "string"
               },
-              "subject_dn": {
+              "not_after": {
                 "type": "string"
               },
-              "sha256_fingerprint": {
+              "not_before": {
                 "type": "string"
               },
               "pem": {
                 "type": "string"
               },
-              "doc_types": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "not_before": {
-                "type": "string"
-              },
-              "not_after": {
-                "type": "string"
-              },
-              "country": {
+              "sha256_fingerprint": {
                 "type": "string"
               },
               "source_url": {
                 "type": "string"
+              },
+              "subject_dn": {
+                "type": "string"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "enum": [
+            "test"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reference_commit": {
+          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/WalletTrust.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/oid4vp/sessions",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -2028,31 +2032,32 @@
             "type": "string"
           },
           "status": {
-            "type": "string",
             "enum": [
               "pending"
-            ]
+            ],
+            "type": "string"
           },
           "vp_claims": {
-            "type": "object",
-            "properties": {}
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "expires_at": {
-            "type": "string"
+            "properties": {},
+            "type": "object"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/WalletVerifier.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/oid4vp/sessions/{value}",
     "schema": {
-      "type": "object",
       "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -2063,46 +2068,92 @@
           "type": "string"
         },
         "status": {
-          "type": "string",
           "enum": [
             "pending"
-          ]
+          ],
+          "type": "string"
         },
         "vp_claims": {
-          "type": "object",
-          "properties": {}
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "expires_at": {
-          "type": "string"
+          "properties": {},
+          "type": "object"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/WalletVerifier.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/compliance/scim/audit",
     "schema": {
-      "type": "object",
       "properties": {
-        "events": {
-          "type": "array",
+        "action_counts": {
+          "properties": {},
+          "type": "object"
+        },
+        "anomalies": {
           "items": {
-            "type": "object",
             "properties": {
-              "id": {
+              "count": {
                 "type": "number"
+              },
+              "detected_at": {
+                "type": "string"
+              },
+              "regulation": {
+                "type": "string"
+              },
+              "rule": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "warning"
+                ],
+                "type": "string"
+              },
+              "window_end": {
+                "type": "string"
+              },
+              "window_start": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "compliance_refs": {
+          "items": {
+            "properties": {
+              "control": {
+                "type": "string"
+              },
+              "standard": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "properties": {
+              "action": {
+                "type": "string"
               },
               "event_id": {
                 "type": "string"
               },
-              "time": {
+              "id": {
+                "type": "number"
+              },
+              "ip_address": {
                 "type": "string"
               },
-              "action": {
-                "type": "string"
+              "metadata": {
+                "properties": {},
+                "type": "object"
               },
               "provider": {
                 "type": "string"
@@ -2110,118 +2161,65 @@
               "resource_id": {
                 "type": "string"
               },
-              "ip_address": {
+              "status": {
+                "type": "string"
+              },
+              "time": {
                 "type": "string"
               },
               "user_agent": {
                 "type": "string"
-              },
-              "status": {
-                "type": "string"
-              },
-              "metadata": {
-                "type": "object",
-                "properties": {}
               }
-            }
-          }
-        },
-        "next_cursor": {
-          "type": "number"
-        },
-        "total": {
-          "type": "number"
-        },
-        "provider_counts": {
-          "type": "object",
-          "properties": {}
-        },
-        "action_counts": {
-          "type": "object",
-          "properties": {}
-        },
-        "anomalies": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "detected_at": {
-                "type": "string"
-              },
-              "window_start": {
-                "type": "string"
-              },
-              "window_end": {
-                "type": "string"
-              },
-              "count": {
-                "type": "number"
-              },
-              "severity": {
-                "type": "string",
-                "enum": [
-                  "warning"
-                ]
-              },
-              "rule": {
-                "type": "string"
-              },
-              "regulation": {
-                "type": "string"
-              }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
         },
         "generated_at": {
           "type": "string"
         },
-        "compliance_refs": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "standard": {
-                "type": "string"
-              },
-              "control": {
-                "type": "string"
-              }
-            }
-          }
+        "next_cursor": {
+          "type": "number"
+        },
+        "provider_counts": {
+          "properties": {},
+          "type": "object"
+        },
+        "total": {
+          "type": "number"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/SCIMCompliance.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/lifecycle-rules",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "trigger": {
-            "type": "string",
-            "enum": [
-              "joiner"
-            ]
-          },
-          "priority": {
-            "type": "number"
+          "actions": {
+            "items": {
+              "properties": {
+                "group_name": {
+                  "type": "string"
+                },
+                "notification_type": {
+                  "type": "string"
+                },
+                "role_name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
           },
           "conditions": {
-            "type": "array",
             "items": {
-              "type": "object",
               "properties": {
                 "field": {
                   "type": "string"
@@ -2232,238 +2230,225 @@
                 "value": {
                   "type": "string"
                 }
-              }
-            }
+              },
+              "type": "object"
+            },
+            "type": "array"
           },
-          "actions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "type": {
-                  "type": "string"
-                },
-                "role_name": {
-                  "type": "string"
-                },
-                "group_name": {
-                  "type": "string"
-                },
-                "notification_type": {
-                  "type": "string"
-                }
-              }
-            }
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
           },
           "is_active": {
             "type": "boolean"
           },
-          "created_at": {
+          "name": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "number"
+          },
+          "trigger": {
+            "enum": [
+              "joiner"
+            ],
             "type": "string"
           },
           "updated_at": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/LifecycleRulesPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/access-reviews/{value}/items",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "campaign_id": {
-            "type": "string"
-          },
-          "user_id": {
-            "type": "string"
-          },
-          "role_id": {
-            "type": "string"
-          },
-          "reviewer_id": {
-            "type": "string"
-          },
-          "decision": {
-            "type": "string",
-            "enum": [
-              "pending"
-            ]
-          },
-          "decided_at": {
             "type": "string"
           },
           "comment": {
             "type": "string"
           },
-          "user_email": {
+          "created_at": {
             "type": "string"
           },
-          "user_name": {
+          "decided_at": {
             "type": "string"
           },
-          "role_name": {
+          "decision": {
+            "enum": [
+              "pending"
+            ],
+            "type": "string"
+          },
+          "id": {
             "type": "string"
           },
           "reviewer_email": {
             "type": "string"
           },
+          "reviewer_id": {
+            "type": "string"
+          },
           "reviewer_name": {
             "type": "string"
           },
-          "created_at": {
+          "role_id": {
+            "type": "string"
+          },
+          "role_name": {
+            "type": "string"
+          },
+          "user_email": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "user_name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/AccessReviewsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/access-reviews",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "approved_items": {
+            "type": "number"
+          },
+          "auto_revoke": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "ends_at": {
+            "type": "string"
+          },
+          "frequency": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "name": {
             "type": "string"
           },
-          "description": {
-            "type": "string"
+          "pending_items": {
+            "type": "number"
           },
-          "frequency": {
-            "type": "string"
+          "reminder_days": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending"
-            ]
+          "revoked_items": {
+            "type": "number"
           },
           "starts_at": {
             "type": "string"
           },
-          "ends_at": {
-            "type": "string"
-          },
-          "reminder_days": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            }
-          },
-          "auto_revoke": {
-            "type": "boolean"
-          },
-          "created_by": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
+          "status": {
+            "enum": [
+              "pending"
+            ],
             "type": "string"
           },
           "total_items": {
             "type": "number"
           },
-          "pending_items": {
-            "type": "number"
-          },
-          "approved_items": {
-            "type": "number"
-          },
-          "revoked_items": {
-            "type": "number"
+          "updated_at": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/components/AccessReviewsPage.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/ai/config",
     "schema": {
-      "type": "object",
       "properties": {
         "configured": {
           "type": "boolean"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/AIAssistant.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/ip-rules",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "cidr": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
           "id": {
+            "type": "string"
+          },
+          "notes": {
             "type": "string"
           },
           "org_id": {
             "type": "string"
           },
           "type": {
-            "type": "string",
             "enum": [
               "allow"
-            ]
-          },
-          "cidr": {
-            "type": "string"
-          },
-          "notes": {
-            "type": "string"
-          },
-          "created_by": {
-            "type": "string"
-          },
-          "created_at": {
+            ],
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/IPRules.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/security/breached-passwords",
     "schema": {
-      "type": "object",
       "properties": {
-        "users_action_required": {
-          "type": "number"
-        },
         "blocked_30d": {
           "type": "number"
         },
-        "warned_30d": {
-          "type": "number"
-        },
-        "force_reset_30d": {
-          "type": "number"
-        },
-        "total_detected": {
-          "type": "number"
-        },
         "category_breakdown": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
               "category": {
                 "type": "string"
@@ -2471,15 +2456,33 @@
               "count": {
                 "type": "number"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "force_reset_30d": {
+          "type": "number"
+        },
+        "page": {
+          "type": "number"
+        },
+        "per_page": {
+          "type": "number"
+        },
+        "total_detected": {
+          "type": "number"
+        },
+        "total_users": {
+          "type": "number"
+        },
+        "users_action_required": {
+          "type": "number"
         },
         "users_at_risk": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "user_id": {
+              "breach_category": {
                 "type": "string"
               },
               "email": {
@@ -2488,164 +2491,144 @@
               "first_name": {
                 "type": "string"
               },
-              "last_name": {
-                "type": "string"
+              "hibp_count": {
+                "type": "number"
               },
               "is_active": {
                 "type": "boolean"
               },
-              "last_login_at": {
-                "type": "string"
-              },
               "last_breach_detected_at": {
                 "type": "string"
               },
-              "breach_category": {
+              "last_login_at": {
                 "type": "string"
               },
-              "hibp_count": {
-                "type": "number"
+              "last_name": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
         },
-        "page": {
-          "type": "number"
-        },
-        "per_page": {
-          "type": "number"
-        },
-        "total_users": {
+        "warned_30d": {
           "type": "number"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/BreachedPasswords.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/service-accounts",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "client_id": {
             "type": "string"
           },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
-          "client_id": {
+          "id": {
             "type": "string"
-          },
-          "scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "is_active": {
             "type": "boolean"
           },
-          "created_at": {
-            "type": "string"
-          },
           "last_used_at": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/ServiceAccounts.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/agent-tokens",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "agent_id": {
             "type": "string"
           },
           "agent_name": {
             "type": "string"
           },
-          "scope": {
+          "created_at": {
             "type": "string"
           },
           "expires_at": {
             "type": "string"
           },
-          "created_at": {
+          "id": {
             "type": "string"
           },
-          "revoked_at": {
+          "mcp_resource_url": {
             "type": "string"
           },
           "mcp_server_id": {
             "type": "string"
           },
-          "mcp_resource_url": {
+          "revoked_at": {
+            "type": "string"
+          },
+          "scope": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AgentTokens.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/agent-tokens/mcp-scopes",
     "schema": {
-      "type": "object",
       "properties": {
         "scopes": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "scope": {
-                "type": "string"
-              },
               "description": {
                 "type": "string"
+              },
+              "scope": {
+                "type": "string"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/AgentTokens.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/api-keys",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "key_prefix": {
+          "created_at": {
             "type": "string"
           },
           "created_by": {
@@ -2654,206 +2637,224 @@
           "expires_at": {
             "type": "string"
           },
-          "created_at": {
+          "id": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "key_prefix": {
             "type": "string"
           },
           "last_used_at": {
             "type": "string"
           },
-          "is_active": {
-            "type": "boolean"
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/APIKeys.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/my-admin-permissions",
     "schema": {
-      "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/APIKeys.tsx"
   },
   {
     "path": "/api/v1/admin-roles/permissions",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "token": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
           "action": {
             "type": "string"
           },
           "description": {
             "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/APIKeys.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/key-rotation",
     "schema": {
-      "type": "object",
       "properties": {
-        "keys": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "key_kind": {
-                "type": "string"
-              },
-              "rotation_policy": {
-                "type": "string"
-              },
-              "rotation_interval_days": {
-                "type": "number"
-              },
-              "last_rotated_at": {
-                "type": "string"
-              },
-              "schedulable": {
-                "type": "boolean"
-              },
-              "rotatable": {
-                "type": "boolean"
-              },
-              "kid": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              }
-            }
-          }
-        },
         "byok_active": {
           "type": "boolean"
         },
         "can_manage": {
           "type": "boolean"
+        },
+        "keys": {
+          "items": {
+            "properties": {
+              "key_kind": {
+                "type": "string"
+              },
+              "kid": {
+                "type": "string"
+              },
+              "last_rotated_at": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "rotatable": {
+                "type": "boolean"
+              },
+              "rotation_interval_days": {
+                "type": "number"
+              },
+              "rotation_policy": {
+                "type": "string"
+              },
+              "schedulable": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/KeyRotation.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/pam/ssh-ca/rotation",
     "schema": {
-      "type": "object",
       "properties": {
+        "cutover_ready_at": {
+          "type": "string"
+        },
         "id": {
-          "type": "string"
-        },
-        "state": {
-          "type": "string"
-        },
-        "old_ca_fingerprint": {
           "type": "string"
         },
         "new_ca_fingerprint": {
           "type": "string"
         },
+        "old_ca_fingerprint": {
+          "type": "string"
+        },
         "started_at": {
           "type": "string"
         },
-        "cutover_ready_at": {
+        "state": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/KeyRotation.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/devices/ca/rotation",
     "schema": {
-      "type": "object",
       "properties": {
+        "cutover_ready_at": {
+          "type": "string"
+        },
         "id": {
-          "type": "string"
-        },
-        "state": {
-          "type": "string"
-        },
-        "old_ca_fingerprint": {
           "type": "string"
         },
         "new_ca_fingerprint": {
           "type": "string"
         },
+        "old_ca_fingerprint": {
+          "type": "string"
+        },
         "started_at": {
           "type": "string"
         },
-        "cutover_ready_at": {
+        "state": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/KeyRotation.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/actions/targets",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "created_at": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
-          "name": {
-            "type": "string"
+          "is_active": {
+            "type": "boolean"
           },
-          "url": {
+          "name": {
             "type": "string"
           },
           "timeout_ms": {
             "type": "number"
           },
-          "is_active": {
-            "type": "boolean"
-          },
-          "created_at": {
+          "url": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/ActionsV2.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/actions/executions",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "event_type": {
             "type": "string"
           },
-          "mode": {
+          "id": {
             "type": "string"
           },
           "is_active": {
             "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           },
           "target_id": {
             "type": "string"
@@ -2863,24 +2864,27 @@
           },
           "target_url": {
             "type": "string"
-          },
-          "created_at": {
-            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/ActionsV2.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/wsfed/relying-parties",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "created_at": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -2888,72 +2892,122 @@
           "realm": {
             "type": "string"
           },
-          "wreply_uris": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "token_lifetime_seconds": {
             "type": "number"
           },
-          "is_active": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string"
+          "wreply_uris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/WsFedRPs.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/app-families",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "members": {
-            "type": "array",
             "items": {
-              "type": "object",
               "properties": {
+                "added_at": {
+                  "type": "string"
+                },
                 "client_id": {
                   "type": "string"
                 },
                 "client_name": {
                   "type": "string"
-                },
-                "added_at": {
-                  "type": "string"
                 }
-              }
-            }
+              },
+              "type": "object"
+            },
+            "type": "array"
           },
-          "created_at": {
+          "name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AppFamilies.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/qtsp-assessment",
     "schema": {
-      "type": "object",
       "properties": {
+        "assessed_at": {
+          "type": "string"
+        },
+        "categories": {
+          "items": {
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "items": {
+                "items": {
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "eidas_ref": {
+                      "type": "string"
+                    },
+                    "hint": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pass"
+                      ],
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "max_score": {
+                "type": "number"
+              },
+              "score": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
         "overall_score": {
           "type": "number"
         },
@@ -2962,72 +3016,32 @@
         },
         "summary": {
           "type": "string"
-        },
-        "categories": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "score": {
-                "type": "number"
-              },
-              "max_score": {
-                "type": "number"
-              },
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": "string"
-                    },
-                    "hint": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "pass"
-                      ]
-                    },
-                    "eidas_ref": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "assessed_at": {
-          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/QTSPAssessment.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/pam/ssh-ca",
     "schema": {
-      "type": "object",
       "properties": {
+        "ca_public_key": {
+          "type": "string"
+        },
+        "cert_ttl_seconds": {
+          "type": "number"
+        },
+        "created_at": {
+          "type": "string"
+        },
         "org_id": {
+          "type": "string"
+        },
+        "require_access_request": {
+          "type": "boolean"
+        },
+        "updated_at": {
           "type": "string"
         },
         "vault_addr": {
@@ -3038,35 +3052,19 @@
         },
         "vault_role": {
           "type": "string"
-        },
-        "cert_ttl_seconds": {
-          "type": "number"
-        },
-        "require_access_request": {
-          "type": "boolean"
-        },
-        "ca_public_key": {
-          "type": "string"
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "updated_at": {
-          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/PAM.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/pam/break-glass/config",
     "schema": {
-      "type": "object",
       "properties": {
         "config": {
-          "type": "object",
           "properties": {
-            "org_id": {
+            "created_at": {
               "type": "string"
             },
             "enabled": {
@@ -3075,50 +3073,61 @@
             "max_uses_per_week": {
               "type": "number"
             },
-            "require_justification": {
-              "type": "boolean"
-            },
             "notify_on_use": {
               "type": "boolean"
             },
-            "created_at": {
+            "org_id": {
               "type": "string"
+            },
+            "require_justification": {
+              "type": "boolean"
             },
             "updated_at": {
               "type": "string"
             }
-          }
+          },
+          "type": "object"
         },
         "uses_this_week": {
           "type": "number"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/PAM.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/pam/access-requests",
     "schema": {
-      "type": "object",
       "properties": {
         "data": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
+              "approved_duration": {
+                "type": "number"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string"
+              },
               "id": {
+                "type": "string"
+              },
+              "is_break_glass": {
+                "type": "boolean"
+              },
+              "justification": {
                 "type": "string"
               },
               "org_id": {
                 "type": "string"
               },
+              "requested_duration": {
+                "type": "number"
+              },
               "requester_id": {
-                "type": "string"
-              },
-              "reviewer_id": {
-                "type": "string"
-              },
-              "resource_type": {
                 "type": "string"
               },
               "resource_id": {
@@ -3127,49 +3136,63 @@
               "resource_name": {
                 "type": "string"
               },
-              "justification": {
+              "resource_type": {
                 "type": "string"
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "pending"
-                ]
-              },
-              "requested_duration": {
-                "type": "number"
-              },
-              "approved_duration": {
-                "type": "number"
               },
               "review_note": {
                 "type": "string"
               },
-              "expires_at": {
+              "reviewer_id": {
                 "type": "string"
               },
-              "created_at": {
+              "status": {
+                "enum": [
+                  "pending"
+                ],
                 "type": "string"
               },
               "updated_at": {
                 "type": "string"
-              },
-              "is_break_glass": {
-                "type": "boolean"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/PAM.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/devices/ca",
     "schema": {
-      "type": "object",
       "properties": {
+        "bootstrap_secret_ttl_seconds": {
+          "type": "number"
+        },
+        "ca_certificate_pem": {
+          "type": "string"
+        },
+        "cert_ttl_seconds": {
+          "type": "number"
+        },
+        "created_at": {
+          "type": "string"
+        },
         "org_id": {
+          "type": "string"
+        },
+        "renewal_window_seconds": {
+          "type": "number"
+        },
+        "rotation_interval_days": {
+          "type": "number"
+        },
+        "rotation_policy": {
+          "type": "string"
+        },
+        "updated_at": {
           "type": "string"
         },
         "vault_addr": {
@@ -3180,53 +3203,30 @@
         },
         "vault_role": {
           "type": "string"
-        },
-        "ca_certificate_pem": {
-          "type": "string"
-        },
-        "cert_ttl_seconds": {
-          "type": "number"
-        },
-        "renewal_window_seconds": {
-          "type": "number"
-        },
-        "bootstrap_secret_ttl_seconds": {
-          "type": "number"
-        },
-        "rotation_policy": {
-          "type": "string"
-        },
-        "rotation_interval_days": {
-          "type": "number"
-        },
-        "created_at": {
-          "type": "string"
-        },
-        "updated_at": {
-          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/DeviceCA.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/fga/stores",
     "schema": {
-      "type": "object",
       "properties": {
-        "store_id": {
+        "created_at": {
           "type": "string"
         },
         "model_id": {
           "type": "string"
         },
-        "created_at": {
+        "store_id": {
           "type": "string"
         },
         "updated_at": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/FGA.tsx"
   },
@@ -3238,192 +3238,166 @@
   {
     "path": "/api/v1/organizations/{value}/fga/templates",
     "schema": {
-      "type": "object",
       "properties": {
         "templates": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
               "description": {
                 "type": "string"
               },
+              "id": {
+                "type": "string"
+              },
+              "model": {},
+              "name": {
+                "type": "string"
+              },
               "use_cases": {
-                "type": "array",
                 "items": {
                   "type": "string"
-                }
-              },
-              "model": {}
-            }
-          }
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/FGA.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/fga/read",
     "schema": {
-      "type": "object",
       "properties": {
+        "continuation_token": {
+          "type": "string"
+        },
         "tuples": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
-              "user": {
+              "object": {
                 "type": "string"
               },
               "relation": {
                 "type": "string"
               },
-              "object": {
+              "user": {
                 "type": "string"
               }
-            }
-          }
-        },
-        "continuation_token": {
-          "type": "string"
+            },
+            "type": "object"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/FGA.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/users",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
+          "display_name": {
             "type": "string"
           },
           "email": {
             "type": "string"
           },
-          "display_name": {
+          "id": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AdminDelegation.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/admin-roles",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "org_id": {
-            "type": "string"
-          },
-          "name": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "id": {
+            "type": "string"
           },
           "is_system": {
             "type": "boolean"
           },
-          "created_at": {
+          "name": {
             "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "updated_at": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AdminDelegation.tsx"
   },
   {
     "path": "/api/v1/admin-roles/permissions",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "token": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
           "action": {
             "type": "string"
           },
           "description": {
             "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AdminDelegation.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/my-admin-permissions",
     "schema": {
-      "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AdminDelegation.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/entity-review-campaigns/{value}/items",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "campaign_id": {
             "type": "string"
-          },
-          "entity_type": {
-            "type": "string",
-            "enum": [
-              "client"
-            ]
-          },
-          "entity_id": {
-            "type": "string"
-          },
-          "entity_name": {
-            "type": "string"
-          },
-          "reviewer_id": {
-            "type": "string"
-          },
-          "decision": {
-            "type": "string",
-            "enum": [
-              ""
-            ]
           },
           "comment": {
             "type": "string"
@@ -3431,238 +3405,263 @@
           "decided_at": {
             "type": "string"
           },
+          "decision": {
+            "enum": [
+              ""
+            ],
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "string"
+          },
+          "entity_name": {
+            "type": "string"
+          },
+          "entity_type": {
+            "enum": [
+              "client"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
           "review_token": {
             "type": "string"
+          },
+          "reviewer_id": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/EntityReview.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/entity-review-campaigns",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
+          "auto_disable": {
+            "type": "boolean"
           },
-          "org_id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "entity_type": {
-            "type": "string",
-            "enum": [
-              "client"
-            ]
-          },
-          "frequency_days": {
+          "confirmed_items": {
             "type": "number"
           },
-          "starts_at": {
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "deprecated_items": {
+            "type": "number"
+          },
+          "description": {
             "type": "string"
           },
           "ends_at": {
             "type": "string"
           },
-          "reminder_days": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            }
-          },
-          "auto_disable": {
-            "type": "boolean"
-          },
-          "status": {
-            "type": "string",
+          "entity_type": {
             "enum": [
-              "pending"
-            ]
-          },
-          "created_by": {
+              "client"
+            ],
             "type": "string"
           },
-          "created_at": {
-            "type": "string"
-          },
-          "total_items": {
+          "frequency_days": {
             "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
           },
           "pending_items": {
             "type": "number"
           },
-          "confirmed_items": {
-            "type": "number"
+          "reminder_days": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
           },
-          "deprecated_items": {
+          "starts_at": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending"
+            ],
+            "type": "string"
+          },
+          "total_items": {
             "type": "number"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/EntityReview.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/email-policy",
     "schema": {
-      "type": "object",
       "properties": {
-        "email_blocklist": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "email_allowlist": {
-          "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
+        },
+        "email_blocklist": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/SecurityCenter.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/feature-flags/{value}/overrides",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "flag_id": {
             "type": "string"
           },
-          "target_type": {
-            "type": "string",
-            "enum": [
-              "role"
-            ]
+          "id": {
+            "type": "string"
           },
           "target_id": {
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "role"
+            ],
             "type": "string"
           },
           "value": {
             "type": "boolean"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/SecurityCenter.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/feature-flags",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "org_id": {
-            "type": "string"
-          },
-          "key": {
+          "created_at": {
             "type": "string"
           },
           "description": {
             "type": "string"
           },
-          "value": {
-            "type": "boolean"
+          "id": {
+            "type": "string"
           },
-          "created_at": {
+          "key": {
+            "type": "string"
+          },
+          "org_id": {
             "type": "string"
           },
           "updated_at": {
             "type": "string"
+          },
+          "value": {
+            "type": "boolean"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/SecurityCenter.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/enrichment-hook",
     "schema": {
-      "type": "object",
       "properties": {
-        "url": {
-          "type": "string"
-        },
         "has_secret": {
           "type": "boolean"
+        },
+        "url": {
+          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/EnrichmentHook.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/rate-limits",
     "schema": {
-      "type": "object",
       "properties": {
-        "login_per_ip_per_min": {
-          "type": "number"
-        },
-        "token_per_client_per_min": {
-          "type": "number"
+        "endpoint_limits": {
+          "properties": {},
+          "type": "object"
         },
         "global_per_ip_per_min": {
           "type": "number"
         },
-        "endpoint_limits": {
-          "type": "object",
-          "properties": {}
+        "login_per_ip_per_min": {
+          "type": "number"
         },
         "managed_by": {
           "type": "string"
         },
         "managed_ref": {
           "type": "string"
+        },
+        "token_per_client_per_min": {
+          "type": "number"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/RateLimits.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/email-policy",
     "schema": {
-      "type": "object",
       "properties": {
-        "email_blocklist": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "email_allowlist": {
-          "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
+        },
+        "email_blocklist": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/EmailPolicy.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/login-template",
     "schema": {
-      "type": "object",
       "properties": {
         "has_custom_template": {
           "type": "boolean"
@@ -3670,34 +3669,33 @@
         "preview": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/LoginTemplate.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/auto-enroll",
     "schema": {
-      "type": "object",
       "properties": {
         "domains": {
-          "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
         },
         "role_id": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/AutoEnroll.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/roles",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
           "id": {
             "type": "string"
@@ -3705,136 +3703,130 @@
           "name": {
             "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AutoEnroll.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/lifecycle-report",
     "schema": {
-      "type": "object",
       "properties": {
-        "org_id": {
-          "type": "string"
-        },
-        "generated_at": {
-          "type": "string"
-        },
         "clients": {
-          "type": "array",
           "items": {
-            "type": "object",
             "properties": {
               "client_id": {
                 "type": "string"
               },
-              "name": {
-                "type": "string"
-              },
-              "is_active": {
-                "type": "boolean"
-              },
-              "grant_types": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "last_used_at": {
+              "created_at": {
                 "type": "string"
               },
               "days_since_use": {
                 "type": "number"
               },
-              "staleness_signal": {
-                "type": "string",
-                "enum": [
-                  "active"
-                ]
+              "grant_types": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
-              "created_at": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "groups": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
+              "is_active": {
+                "type": "boolean"
+              },
+              "last_used_at": {
                 "type": "string"
               },
               "name": {
+                "type": "string"
+              },
+              "staleness_signal": {
+                "enum": [
+                  "active"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "generated_at": {
+          "type": "string"
+        },
+        "groups": {
+          "items": {
+            "properties": {
+              "created_at": {
+                "type": "string"
+              },
+              "days_since_use": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "last_activity_at": {
                 "type": "string"
               },
               "member_count": {
                 "type": "number"
               },
-              "last_activity_at": {
+              "name": {
                 "type": "string"
-              },
-              "days_since_use": {
-                "type": "number"
               },
               "staleness_signal": {
-                "type": "string",
                 "enum": [
                   "active"
-                ]
-              },
-              "created_at": {
+                ],
                 "type": "string"
               }
-            }
-          }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "org_id": {
+          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/tenant/LifecycleReport.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/audit/sinks",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "config": {
+            "properties": {},
+            "type": "object"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "failure_count": {
+            "type": "number"
+          },
+          "filter_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "filter_statuses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "id": {
-            "type": "string"
-          },
-          "org_id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "sink_type": {
             "type": "string"
           },
           "is_active": {
             "type": "boolean"
-          },
-          "config": {
-            "type": "object",
-            "properties": {}
-          },
-          "filter_actions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "filter_statuses": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "last_success_at": {
-            "type": "string"
           },
           "last_error_at": {
             "type": "string"
@@ -3842,49 +3834,49 @@
           "last_error_msg": {
             "type": "string"
           },
-          "success_count": {
-            "type": "number"
-          },
-          "failure_count": {
-            "type": "number"
-          },
-          "created_at": {
+          "last_success_at": {
             "type": "string"
           },
-          "updated_at": {
+          "name": {
             "type": "string"
           },
           "native_delivery_mode": {
-            "type": "string",
             "enum": [
               "disabled"
-            ]
+            ],
+            "type": "string"
           },
           "native_entitled": {
             "type": "boolean"
           },
           "native_entitlement_expired": {
             "type": "boolean"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "sink_type": {
+            "type": "string"
+          },
+          "success_count": {
+            "type": "number"
+          },
+          "updated_at": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/AuditSinks.tsx"
   },
   {
     "path": "/api/v1/superadmin/api-keys",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "scope": {
+          "created_at": {
             "type": "string"
           },
           "created_by": {
@@ -3893,33 +3885,34 @@
           "expires_at": {
             "type": "string"
           },
-          "created_at": {
+          "id": {
             "type": "string"
           },
           "last_used_at": {
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "prefix": {
             "type": "string"
+          },
+          "scope": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/superadmin/APIKeys.tsx"
   },
   {
     "path": "/api/v1/superadmin/license",
     "schema": {
-      "type": "object",
       "properties": {
-        "valid": {
+        "auth_blocked": {
           "type": "boolean"
-        },
-        "tier": {
-          "type": "string"
-        },
-        "org_limit": {
-          "type": "number"
         },
         "current_org_count": {
           "type": "number"
@@ -3930,10 +3923,7 @@
         "grace_period_expired": {
           "type": "boolean"
         },
-        "warning_message": {
-          "type": "string"
-        },
-        "auth_blocked": {
+        "installation_mismatch": {
           "type": "boolean"
         },
         "license_expires_at": {
@@ -3942,37 +3932,64 @@
         "license_expiring_soon": {
           "type": "boolean"
         },
-        "installation_mismatch": {
+        "org_limit": {
+          "type": "number"
+        },
+        "tier": {
+          "type": "string"
+        },
+        "valid": {
           "type": "boolean"
+        },
+        "warning_message": {
+          "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/superadmin/License.tsx"
   },
   {
     "path": "/api/v1/superadmin/license/installation-id",
     "schema": {
-      "type": "object",
       "properties": {
         "installation_id": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/superadmin/License.tsx"
   },
   {
     "path": "/api/v1/spid/instance-config",
     "schema": {
-      "type": "object",
       "properties": {
-        "id": {
+        "contact_email": {
+          "type": "string"
+        },
+        "contact_phone": {
+          "type": "string"
+        },
+        "created_at": {
           "type": "string"
         },
         "entity_id": {
           "type": "string"
         },
-        "org_name": {
+        "entity_type": {
+          "enum": [
+            "private"
+          ],
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "ipa_code": {
+          "type": "string"
+        },
+        "managed_credential_id": {
           "type": "string"
         },
         "org_display_name": {
@@ -3981,124 +3998,99 @@
         "org_locality": {
           "type": "string"
         },
+        "org_name": {
+          "type": "string"
+        },
         "org_url": {
-          "type": "string"
-        },
-        "contact_email": {
-          "type": "string"
-        },
-        "contact_phone": {
-          "type": "string"
-        },
-        "vat_number": {
-          "type": "string"
-        },
-        "ipa_code": {
-          "type": "string"
-        },
-        "entity_type": {
-          "type": "string",
-          "enum": [
-            "private"
-          ]
-        },
-        "created_at": {
           "type": "string"
         },
         "updated_at": {
           "type": "string"
         },
-        "managed_credential_id": {
+        "vat_number": {
           "type": "string"
         }
-      }
+      },
+      "type": "object"
     },
     "source": "src/pages/admin/SPIDInstanceConfig.tsx"
   },
   {
     "path": "/api/v1/organizations/{value}/marketplace/listings",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "issuer_name": {
-            "type": "string"
-          },
-          "vct": {
+          "created_at": {
             "type": "string"
           },
           "credential_format": {
             "type": "string"
           },
-          "lang": {
+          "description": {
             "type": "string"
           },
-          "issuer_endpoint": {
+          "display_name": {
             "type": "string"
           },
-          "schema_json": {
-            "type": "object",
-            "properties": {}
-          },
-          "offer_template": {
+          "id": {
             "type": "string"
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending"
-            ]
           },
           "is_public": {
             "type": "boolean"
           },
+          "issuer_endpoint": {
+            "type": "string"
+          },
+          "issuer_name": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
           "moderation_note": {
             "type": "string"
           },
-          "created_at": {
+          "offer_template": {
             "type": "string"
+          },
+          "schema_json": {
+            "properties": {},
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "pending"
+            ],
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "updated_at": {
             "type": "string"
+          },
+          "vct": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/tenant/MarketplaceListings.tsx"
   },
   {
     "path": "/api/v1/me/agent-tokens",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "agent_id": {
             "type": "string"
           },
           "agent_name": {
-            "type": "string"
-          },
-          "scope": {
             "type": "string"
           },
           "created_at": {
@@ -4107,41 +4099,49 @@
           "expires_at": {
             "type": "string"
           },
+          "id": {
+            "type": "string"
+          },
           "last_used_at": {
             "type": "string"
           },
           "revoked_at": {
             "type": "string"
+          },
+          "scope": {
+            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/portal/MyAgentGrants.tsx"
   },
   {
     "path": "/api/v1/organizations",
     "schema": {
-      "type": "array",
       "items": {
-        "type": "object",
         "properties": {
+          "created_at": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"
           },
           "slug": {
             "type": "string"
-          },
-          "is_active": {
-            "type": "boolean"
-          },
-          "created_at": {
-            "type": "string"
           }
-        }
-      }
+        },
+        "type": "object"
+      },
+      "type": "array"
     },
     "source": "src/pages/admin/Orgs.tsx"
   }

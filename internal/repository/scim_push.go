@@ -98,31 +98,6 @@ func (r *ScimPushRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([]
 	return out, rows.Err()
 }
 
-// ListActiveByOrgAndEvent returns configs that are active and subscribed to the given event.
-func (r *ScimPushRepository) ListActiveByOrgAndEvent(
-	ctx context.Context, orgID uuid.UUID, event string,
-) ([]*models.ScimPushConfig, error) {
-	rows, err := r.pool.Query(ctx, `
-		SELECT `+scimPushCols+`
-		FROM scim_push_configs
-		WHERE org_id = $1 AND is_active = TRUE AND $2 = ANY(enabled_events)
-	`, orgID, event)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var out []*models.ScimPushConfig
-	for rows.Next() {
-		c, err := r.scanAndDecrypt(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
-}
-
 type UpdateScimPushParams struct {
 	Name          *string
 	EndpointURL   *string
@@ -196,18 +171,15 @@ type ScimDeliveryParams struct {
 	DurationMS  *int
 }
 
-// Record writes a single delivery attempt. Errors are absorbed — the delivery
-// log is observability-only and must never break the sync path.
-func (r *ScimPushDeliveryRepository) Record(ctx context.Context, p ScimDeliveryParams) {
-	_, err := r.pool.Exec(ctx, `
+// RecordAttempt writes the receipt in the same transaction that finishes the
+// pending delivery. Failure leaves the work eligible for replay.
+func (r *ScimPushDeliveryRepository) RecordAttempt(ctx context.Context, q Querier, p ScimDeliveryParams) error {
+	_, err := q.Exec(ctx, `
 		INSERT INTO scim_push_deliveries
 		    (config_id, event, subject_id, subject_type, http_status, error_msg, duration_ms)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)
 	`, p.ConfigID, p.Event, p.SubjectID, p.SubjectType, p.HTTPStatus, p.ErrorMsg, p.DurationMS)
-	if err != nil {
-		// Non-fatal: delivery log is best-effort.
-		_ = err
-	}
+	return err
 }
 
 // ListDeliveries returns the most-recent deliveries for a SCIM push config.
@@ -221,7 +193,7 @@ func (r *ScimPushDeliveryRepository) ListDeliveries(ctx context.Context, orgID, 
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT d.id, d.config_id, d.event, d.subject_id, d.subject_type,
-		       d.http_status, d.error_msg, d.duration_ms, d.success, d.created_at
+		       d.http_status, d.error_msg, d.duration_ms, d.success AND d.error_msg IS NULL, d.created_at
 		FROM scim_push_deliveries d
 		JOIN scim_push_configs c ON c.id = d.config_id AND c.org_id = $1
 		WHERE d.config_id = $2
@@ -252,7 +224,7 @@ func (r *ScimPushDeliveryRepository) GetDelivery(ctx context.Context, orgID, con
 	d := &models.ScimPushDelivery{}
 	err := r.pool.QueryRow(ctx, `
 		SELECT d.id, d.config_id, d.event, d.subject_id, d.subject_type,
-		       d.http_status, d.error_msg, d.duration_ms, d.success, d.created_at
+		       d.http_status, d.error_msg, d.duration_ms, d.success AND d.error_msg IS NULL, d.created_at
 		FROM scim_push_deliveries d
 		JOIN scim_push_configs c ON c.id = d.config_id AND c.org_id = $1
 		WHERE d.config_id = $2 AND d.id = $3

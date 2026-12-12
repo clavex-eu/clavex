@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"context"
 	"crypto"
+	"github.com/clavex-eu/clavex/internal/oidc"
+	"github.com/google/uuid"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/oid4w"
@@ -21,7 +24,10 @@ func (h *OID4VPHandler) WithCredentialSigningPublicKey(key crypto.PublicKey, val
 // Select only between server-configured keys and only for the expected tenant
 // issuer. Embedded JWKs, x5c and unverified kid values never establish trust.
 func (h *OID4VPHandler) localCredentialVerificationKey(presentation, issuer string) crypto.PublicKey {
-	legacy := h.keys.PublicKey()
+	return h.localCredentialKeyWithLegacy(presentation, issuer, h.keys.PublicKey())
+}
+
+func (h *OID4VPHandler) localCredentialKeyWithLegacy(presentation, issuer string, legacy crypto.PublicKey) crypto.PublicKey {
 	if h.credentialSigningPublicKey == nil {
 		return legacy
 	}
@@ -44,4 +50,26 @@ func (h *OID4VPHandler) localCredentialVerificationKey(presentation, issuer stri
 		return h.credentialSigningPublicKey
 	}
 	return legacy
+}
+
+// Tenant context is supplied by the route/session, never inferred from a token.
+func (h *OID4VPHandler) tenantLocalCredentialKey(ctx context.Context, org uuid.UUID, presentation, issuer string) (crypto.PublicKey, error) {
+	signer, err := h.signerForOrg(ctx, org, h.keys)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := oidc.VerificationPublicKeys(signer)
+	if err != nil {
+		return nil, err
+	}
+	raw, disclosures, _, parseErr := oid4w.ParseSDJWT(presentation)
+	if parseErr == nil {
+		for _, key := range keys {
+			claims, e := oid4w.VerifyAndExtractClaims(raw, disclosures, key)
+			if e == nil && claims["iss"] == issuer {
+				return h.localCredentialKeyWithLegacy(presentation, issuer, key), nil
+			}
+		}
+	}
+	return h.localCredentialKeyWithLegacy(presentation, issuer, signer.PublicKey()), nil
 }

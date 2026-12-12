@@ -56,7 +56,7 @@ func (h *BundIDSAMLHandler) ImportCredential(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.identities.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}

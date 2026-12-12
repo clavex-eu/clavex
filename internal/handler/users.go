@@ -17,9 +17,8 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/risk"
-	"github.com/clavex-eu/clavex/internal/shield"
-	"github.com/clavex-eu/clavex/internal/scimpush"
 	"github.com/clavex-eu/clavex/internal/session"
+	"github.com/clavex-eu/clavex/internal/shield"
 	"github.com/clavex-eu/clavex/internal/ssf"
 	"github.com/clavex-eu/clavex/internal/webhook"
 	"github.com/go-playground/validator/v10"
@@ -71,7 +70,6 @@ type UserHandler struct {
 	store        *session.Store
 	dispatcher   *webhook.Dispatcher
 	ssfDisp      *ssf.Dispatcher
-	scimPusher   *scimpush.Pusher
 	breach       *breach.Checker
 	breachRepo   *repository.BreachRepository
 	loginHistory *repository.LoginHistoryRepository
@@ -90,13 +88,12 @@ type AsyncActionRunner interface {
 
 func NewUserHandler(pool *pgxpool.Pool, rdb redis.UniversalClient, dispatcher *webhook.Dispatcher) *UserHandler {
 	return &UserHandler{
-		repo:       repository.NewUserRepository(pool),
-		orgs:       repository.NewOrgRepository(pool),
-		smtp:       repository.NewSMTPRepository(pool),
-		pwPolicy:   repository.NewPasswordPolicyRepository(pool),
-		store:      session.NewStore(rdb),
-		dispatcher: dispatcher,
-		scimPusher:   scimpush.New(repository.NewScimPushRepository(pool)),
+		repo:         repository.NewUserRepository(pool).WithSCIMDelivery(false),
+		orgs:         repository.NewOrgRepository(pool),
+		smtp:         repository.NewSMTPRepository(pool),
+		pwPolicy:     repository.NewPasswordPolicyRepository(pool),
+		store:        session.NewStore(rdb),
+		dispatcher:   dispatcher,
 		breach:       breach.New(),
 		breachRepo:   repository.NewBreachRepository(pool),
 		loginHistory: repository.NewLoginHistoryRepository(pool),
@@ -185,7 +182,6 @@ func (h *UserHandler) Create(c echo.Context) error {
 		applyAutoEnrollRole(c.Request().Context(), h.orgs, h.repo, orgID, user)
 	}
 	h.dispatcher.Dispatch(orgID, webhook.EventUserCreated, user)
-	go h.scimPusher.Push(c.Request().Context(), orgID, scimpush.EventUserCreated, user)
 	if h.asyncActions != nil {
 		h.asyncActions.RunAsync(orgID, "user.created", map[string]any{
 			"user_id": user.ID.String(), "email": user.Email, "org_id": orgID.String(),
@@ -294,7 +290,6 @@ func (h *UserHandler) Update(c echo.Context) error {
 		user.IsEmailVerified = true
 	}
 	h.dispatcher.Dispatch(user.OrgID, webhook.EventUserUpdated, user)
-	go h.scimPusher.Push(c.Request().Context(), user.OrgID, scimpush.EventUserUpdated, user)
 	if h.asyncActions != nil {
 		h.asyncActions.RunAsync(user.OrgID, "user.updated", map[string]any{
 			"user_id": user.ID.String(), "email": user.Email, "org_id": user.OrgID.String(),
@@ -344,7 +339,6 @@ func (h *UserHandler) Delete(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 	h.dispatcher.Dispatch(user.OrgID, webhook.EventUserDeleted, map[string]string{"id": id.String(), "org_id": user.OrgID.String()})
-	go h.scimPusher.Push(c.Request().Context(), user.OrgID, scimpush.EventUserDeactivated, user)
 	if h.asyncActions != nil {
 		h.asyncActions.RunAsync(user.OrgID, "user.deleted", map[string]any{
 			"user_id": user.ID.String(), "email": user.Email, "org_id": user.OrgID.String(),

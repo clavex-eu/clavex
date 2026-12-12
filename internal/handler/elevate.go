@@ -34,7 +34,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/lestrrat-go/jwx/v2/jwa"
-	"github.com/lestrrat-go/jwx/v2/jws"
 	"github.com/lestrrat-go/jwx/v2/jwt"
 	"github.com/pquerna/otp/totp"
 	"github.com/redis/go-redis/v9"
@@ -64,6 +63,7 @@ type ElevateChallenge struct {
 
 // ElevateHandler handles step-up MFA challenges.
 type ElevateHandler struct {
+	tenantKeySupport
 	pool     *pgxpool.Pool
 	rdb      redis.UniversalClient
 	mfaRepo  *repository.MFARepository
@@ -144,6 +144,9 @@ func (h *ElevateHandler) gcExpired(ctx context.Context) {
 // ── Token helper ──────────────────────────────────────────────────────────────
 
 func (h *ElevateHandler) buildIssuer(c echo.Context, orgSlug string) string {
+	if h.cfg.Auth.IssuerBase != "" {
+		return h.cfg.HTTP.IssuerURLFromBase(h.cfg.Auth.IssuerBase, orgSlug)
+	}
 	scheme := "http"
 	if h.cfg.HTTP.TLSCertFile != "" {
 		scheme = "https"
@@ -158,7 +161,7 @@ func (h *ElevateHandler) buildIssuer(c echo.Context, orgSlug string) string {
 	return fmt.Sprintf("%s://%s/%s", scheme, host, orgSlug)
 }
 
-func (h *ElevateHandler) issueElevatedToken(issuer string, userID, orgID uuid.UUID, email, reason string) (string, error) {
+func (h *ElevateHandler) issueElevatedToken(ctx context.Context, issuer string, userID, orgID uuid.UUID, email, reason string) (string, error) {
 	tok, err := jwt.NewBuilder().
 		Issuer(issuer).
 		Subject(userID.String()).
@@ -175,13 +178,11 @@ func (h *ElevateHandler) issueElevatedToken(issuer string, userID, orgID uuid.UU
 	if err != nil {
 		return "", err
 	}
-	hdrs := jws.NewHeaders()
-	_ = hdrs.Set(jws.KeyIDKey, h.keys.KID())
-	signed, err := jwt.Sign(tok, jwt.WithKey(jwa.PS256, h.keys.CryptoSigner(), jws.WithProtectedHeaders(hdrs)))
+	signer, err := h.signerForOrg(ctx, orgID, h.keys)
 	if err != nil {
 		return "", err
 	}
-	return string(signed), nil
+	return oidc.SignJWT(tok, signer, jwa.PS256)
 }
 
 // ── Request/response types ────────────────────────────────────────────────────
@@ -227,7 +228,11 @@ func (h *ElevateHandler) Create(c echo.Context) error {
 	}
 
 	issuer := h.buildIssuer(c, org.Slug)
-	tc := &oidc.TokenConfig{Keys: h.keys, Issuer: issuer}
+	signer, err := h.signerForOrg(ctx, orgID, h.keys)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	tc := &oidc.TokenConfig{Keys: signer, Issuer: issuer}
 	tok, _, _, err := tc.VerifyAccessToken(req.BearerToken)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
@@ -374,7 +379,7 @@ func (h *ElevateHandler) Verify(c echo.Context) error {
 	}
 
 	issuer := h.buildIssuer(c, org.Slug)
-	elevatedToken, err := h.issueElevatedToken(issuer, ch.UserID, orgID, user.Email, ch.Reason)
+	elevatedToken, err := h.issueElevatedToken(ctx, issuer, ch.UserID, orgID, user.Email, ch.Reason)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}

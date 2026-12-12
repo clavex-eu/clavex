@@ -51,7 +51,11 @@ func TestDCRNoneClientAuthentication(t *testing.T) {
 				if basic {
 					req.SetBasicAuth(id, secret)
 				}
-				_, _, _, err := f.h.authenticateClient(echo.New().NewContext(req, httptest.NewRecorder()))
+				c := echo.New().NewContext(req, httptest.NewRecorder())
+				c.SetPath("/:org_slug/token")
+				c.SetParamNames("org_slug")
+				c.SetParamValues(f.org.Slug)
+				_, _, _, err := f.h.authenticateClient(c)
 				return err
 			}
 			if method == "none" {

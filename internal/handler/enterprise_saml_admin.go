@@ -96,7 +96,7 @@ func (h *OIDCHandler) enterpriseSAMLConfigResponse(c echo.Context, p *repository
 }
 
 func (h *OIDCHandler) EnterpriseSAMLChange(c echo.Context) error {
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func (h *OIDCHandler) EnterpriseSAMLDisable(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	actor, err := h.swedenActor(c)
+	actor, err := swedenActor(c)
 	if err != nil {
 		return err
 	}

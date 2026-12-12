@@ -12,7 +12,8 @@
     "ui:check": "node scripts/design-system-check.mjs",
     "ui:inventory": "node scripts/ui-inventory.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "ui:contracts": "node scripts/ui-contract-check.mjs"
+    "ui:contracts": "node scripts/ui-contract-check.mjs",
+    "build:public-pilot": "tsc -p tsconfig.public.json && vite build --mode public-pilot"
   },
   "dependencies": {
     "@headlessui/react": "^2.2.10",
@@ -42,5 +43,8 @@
     "typescript": "^6.0.3",
     "vite": "^8.3.5",
     "eslint-plugin-react-hooks": "7.1.1"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
   }
 }

@@ -1,8 +1,56 @@
-/** Presentation work must not change mounted routes, API payloads or guards. */
-import ts from 'typescript';import fs from 'node:fs';import path from 'node:path';import cp from 'node:child_process';import crypto from 'node:crypto';
-const baseline=process.env.UI_BASELINE??'ba0c6853f374a18156a538124dfe940b39b3febb';
-function files(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(d=>d.isDirectory()?files(path.join(dir,d.name)):d.name.endsWith('.tsx')?[path.join(dir,d.name)]:[])}
-function contracts(file,source){const sf=ts.createSourceFile(file,source,99,true,ts.ScriptKind.TSX),calls=[],routes=[];function walk(n){if(ts.isCallExpression(n)&&/^api\.(?:get|post|put|patch|delete|request)$/.test(n.expression.getText(sf)))calls.push(n.expression.getText(sf)+'('+n.arguments.map(a=>a.getText(sf)).join(',')+')');if((ts.isJsxOpeningElement(n)||ts.isJsxSelfClosingElement(n))&&['Route','RequireAuth','RequireSuperAdmin'].includes(n.tagName.getText(sf)))routes.push(n.getText(sf));ts.forEachChild(n,walk)}walk(sf);return {calls,routes}}
-const results=[];for(const file of files('src')){let old;try{old=cp.execFileSync('git',['show',baseline+':frontend/'+file],{encoding:'utf8',stdio:['ignore','pipe','ignore']})}catch{continue}const before=contracts(file,old),after=contracts(file,fs.readFileSync(file,'utf8'));if(JSON.stringify(before)!==JSON.stringify(after))throw new Error('API/route/guard delta requires review: '+file);results.push({file,calls:after.calls.length,routes:after.routes.length})}
-for(const file of ['src/lib/api.ts','src/lib/logout.ts','src/lib/runtimeConfig.ts','src/stores/auth.ts']){const old=cp.execFileSync('git',['show',baseline+':frontend/'+file]);if(!old.equals(fs.readFileSync(file)))throw new Error('Authentication/runtime configuration changed: '+file)}
-console.log(JSON.stringify({baseline,files:results.length,api_calls:results.reduce((a,x)=>a+x.calls,0),routes_guards:results.reduce((a,x)=>a+x.routes,0),status:'PASS',source_only:true},null,2))
+/** Portable API/route/authentication preservation gate for both compositions. */
+import ts from 'typescript'
+import fs from 'node:fs'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+
+export function contracts(file, source) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const calls = [], routes = []
+  function visit(node) {
+    if (ts.isCallExpression(node) && /^api\.(?:get|post|put|patch|delete|request)$/.test(node.expression.getText(tree))) {
+      calls.push(node.expression.getText(tree) + '(' + node.arguments.map(arg => arg.getText(tree)).join(',') + ')')
+    }
+    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+        ['Route', 'RequireAuth', 'RequireSuperAdmin'].includes(node.tagName.getText(tree))) routes.push(node.getText(tree))
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return { calls, routes }
+}
+
+export const authenticationFiles = ['src/lib/api.ts', 'src/lib/logout.ts', 'src/lib/runtimeConfig.ts', 'src/stores/auth.ts']
+export const sha256 = value => crypto.createHash('sha256').update(value).digest('hex')
+
+export function check(root = '.') {
+  const publicBuild = /publicDistribution\s*=\s*true/.test(fs.readFileSync(path.join(root, 'src/distribution/profile.ts'), 'utf8'))
+  const baselinePath = publicBuild ? 'tests/ui-contract-public.json' : 'private/ui-contract-baseline.json'
+  const baseline = JSON.parse(fs.readFileSync(path.join(root, baselinePath), 'utf8'))
+  if (baseline.profile !== (publicBuild ? 'public' : 'private')) throw new Error('contract baseline composition mismatch')
+  if (process.env.UI_BASELINE && process.env.UI_BASELINE !== baseline.revision) throw new Error('UI_BASELINE does not match the reviewed portable snapshot')
+  const actual = {}
+  function walk(directory) {
+    for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
+      const file = path.posix.join(directory, entry.name)
+      if (entry.isDirectory()) walk(file)
+      else if (/\.tsx?$/.test(entry.name)) actual[file] = contracts(file, fs.readFileSync(path.join(root, file), 'utf8'))
+    }
+  }
+  walk('src')
+  if (!publicBuild) walk('private')
+  for (const file of new Set([...Object.keys(baseline.files), ...Object.keys(actual)])) {
+    const expected = baseline.files[file] ?? { calls: [], routes: [] }
+    const current = actual[file] ?? { calls: [], routes: [] }
+    if (JSON.stringify(expected) !== JSON.stringify(current)) throw new Error('API/route/guard delta requires review: ' + file)
+  }
+  for (const file of authenticationFiles) {
+    if (sha256(fs.readFileSync(path.join(root, file))) !== baseline.authentication[file]) throw new Error('Authentication/runtime configuration changed: ' + file)
+  }
+  return { profile: baseline.profile, baseline: baseline.revision, files: Object.keys(actual).length,
+    api_calls: Object.values(actual).reduce((n, value) => n + value.calls.length, 0),
+    routes_guards: Object.values(actual).reduce((n, value) => n + value.routes.length, 0), status: 'PASS', source_only: true }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) console.log(JSON.stringify(check(), null, 2))

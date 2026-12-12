@@ -24,7 +24,10 @@ func TestUserInfoUsesTenantSigner(t *testing.T) {
 	f := vciFixture(t)
 	h, clientID, _ := confidentialWallet(t, f)
 	ctx := context.Background()
-	h.WithOrgSigners(oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{42}, f.h.keys))
+	cache := oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{42}, f.h.keys)
+	_, err := cache.GenerateForOrg(ctx, f.org.ID)
+	require.NoError(t, err)
+	h.WithOrgSigners(cache)
 	user, err := h.users.Create(ctx, f.org.ID, "userinfo-"+uuid.NewString()+"@example.test", nil, nil)
 	require.NoError(t, err)
 	issuer := h.issuerFromRequest(echo.New().NewContext(httptest.NewRequest(http.MethodGet, "https://issuer.example/", nil), httptest.NewRecorder()), f.org.Slug)
@@ -143,7 +146,10 @@ func TestTenantHybridAndJARMUseAdvertisedSigner(t *testing.T) {
 	f := vciFixture(t)
 	h, client, _ := confidentialWallet(t, f)
 	ctx := context.Background()
-	h.WithOrgSigners(oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{45}, f.h.keys))
+	cache := oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{45}, f.h.keys)
+	_, err := cache.GenerateForOrg(ctx, f.org.ID)
+	require.NoError(t, err)
+	h.WithOrgSigners(cache)
 	e := echo.New()
 	makeContext := func() (echo.Context, *httptest.ResponseRecorder) {
 		rec := httptest.NewRecorder()
@@ -182,10 +188,11 @@ func TestTenantHybridAndJARMUseAdvertisedSigner(t *testing.T) {
 
 func TestVCICredentialAcceptsTenantTokensAcrossRotation(t *testing.T) {
 	f := vciFixture(t)
-	const secretHash = "$2b$12$zpUDpk5RzzfhQ1MSVAtILe5BdmiIZnHF.DpADs5Tna8/803uqmUb2"
-	h, client := seedConfidentialWallet(t, f, secretHash)
+	h, client, _ := confidentialWallet(t, f)
 	ctx := context.Background()
 	cache := oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{46}, f.h.keys)
+	_, err := cache.GenerateForOrg(ctx, f.org.ID)
+	require.NoError(t, err)
 	h.WithOrgSigners(cache)
 	tc := h.newTC("https://issuer.example/" + f.org.Slug)
 	require.NoError(t, h.applyOrgOverrides(ctx, tc, f.org, nil))

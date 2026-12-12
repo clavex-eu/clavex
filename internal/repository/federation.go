@@ -299,17 +299,19 @@ ORDER  BY trust_mark_id`
 
 // ── Trust Mark Issuance ───────────────────────────────────────────────────────
 
-// WithTrustMarkIssuance serialises issuance against tenant disablement,
-// subordinate status changes and trust-mark type edits.
-func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uuid.UUID, version, markType, subject string, issue func(context.Context, *FederationTrustMarkType) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		if err := LockOpenIDAuthority(ctx, tx, org, version); err != nil {
+// IssueTrustMark persists a newly signed trust mark. Uses INSERT … ON CONFLICT
+// to replace an existing non-revoked mark for the same (org, trust_mark_id, subject).
+// WithTrustMarkIssuance retains the canonical authority/audit transaction while
+// preserving the public distribution's row locks on tenant, subordinate and mark
+// type. Signing uses the locked type, not a stale pre-transaction configuration.
+func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uuid.UUID, version, actor, markType, subject string, issue func(context.Context, *FederationTrustMarkType) error) error {
+	return r.MutateOpenIDFederation(ctx, org, actor, "federation.trust_mark.issue", subject, false, func(ctx context.Context) error {
+		q := queryForContext(ctx, r.pool)
+		if err := LockOpenIDAuthority(ctx, q, org, version); err != nil {
 			return err
 		}
 		var active bool
-		err := tx.QueryRow(ctx, `SELECT o.is_active AND s.status='active'
+		err := q.QueryRow(ctx, `SELECT o.is_active AND s.status='active'
 			FROM federation_subordinates s JOIN organizations o ON o.id=s.org_id
 			WHERE s.org_id=$1 AND s.entity_id=$2 FOR SHARE OF o,s`, org, subject).Scan(&active)
 		if err != nil {
@@ -318,18 +320,16 @@ func (r *FederationRepository) WithTrustMarkIssuance(ctx context.Context, org uu
 		if !active {
 			return pgx.ErrNoRows
 		}
-		t, err := scanTrustMarkType(tx.QueryRow(ctx, `SELECT id, org_id, trust_mark_id, name, description,
+		kind, err := scanTrustMarkType(q.QueryRow(ctx, `SELECT id, org_id, trust_mark_id, name, description,
 			logo_uri, ref_uri, lifetime_secs, created_at FROM federation_trust_mark_types
 			WHERE org_id=$1 AND trust_mark_id=$2 FOR SHARE`, org, markType))
 		if err != nil {
 			return err
 		}
-		return issue(WithQueryTransaction(ctx, r.pool, tx), t)
+		return issue(ctx, kind)
 	})
 }
 
-// IssueTrustMark persists a newly signed trust mark. Uses INSERT … ON CONFLICT
-// to replace an existing non-revoked mark for the same (org, trust_mark_id, subject).
 func (r *FederationRepository) IssueTrustMark(ctx context.Context, p IssueTrustMarkParams) (*FederationTrustMark, error) {
 	const q = `
 INSERT INTO federation_trust_marks

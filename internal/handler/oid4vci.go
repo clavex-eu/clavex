@@ -60,9 +60,10 @@ import (
 //	  POST   /api/v1/organizations/:org_id/oid4vci/offers/:offer_id/send
 //	  GET    /api/v1/organizations/:org_id/oid4vci/issued
 type OID4VCIHandler struct {
-	walletIssuerKey      string
-	walletIssuerExpiry   time.Time
-	walletFederation     *walletFederationRuntime
+	walletIssuerKey    string
+	walletIssuerExpiry time.Time
+	walletFederation   *walletFederationRuntime
+	tenantKeySupport
 	oidcHandler          *OIDCHandler
 	repo                 *repository.OID4WRepository
 	orgs                 *repository.OrgRepository
@@ -197,6 +198,11 @@ func (h *OID4VCIHandler) IssuerMetadata(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
+	effectiveKeys, resolveErr := h.signerForOrg(c.Request().Context(), org.ID, h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	effectiveKeys = oidc.SigningSnapshot(effectiveKeys)
 	conformanceMode := org.ConformanceMode || c.QueryParam("conformance") == "1"
 	meta := oid4w.BuildIssuerMetadata(h.cfg.BaseURL(), org.Slug, configs, conformanceMode)
 	if h.credentialSigningErr != nil {
@@ -229,15 +235,15 @@ func (h *OID4VCIHandler) IssuerMetadata(c echo.Context) error {
 	}
 	// Request decryption currently needs an available RSA private key. Never
 	// advertise an empty JWKS or a remote signer that cannot decrypt requests.
-	if h.keys == nil || h.keys.PrivateKey() == nil {
+	if effectiveKeys == nil || effectiveKeys.PrivateKey() == nil {
 		meta.CredentialRequestEncryption = nil
 		// Optional response encryption needs request-encryption support to protect
 		// the wallet response key (OID4VCI Final section 8.2).
 		meta.CredentialResponseEncryption = nil
 	}
-	if h.keys != nil {
-		if rawJWK, jwkErr := jwk.FromRaw(h.keys.CryptoSigner().Public()); jwkErr == nil {
-			_ = rawJWK.Set(jwk.KeyIDKey, h.keys.KID())
+	if effectiveKeys != nil {
+		if rawJWK, jwkErr := jwk.FromRaw(effectiveKeys.CryptoSigner().Public()); jwkErr == nil {
+			_ = rawJWK.Set(jwk.KeyIDKey, effectiveKeys.KID())
 			// Populate credential_request_encryption.jwks with the issuer's public key.
 			// VCICheckCredentialRequestEncryptionSupported requires the key to have an
 			// explicit alg field naming an asymmetric JWE key-encryption algorithm
@@ -245,13 +251,13 @@ func (h *OID4VCIHandler) IssuerMetadata(c echo.Context) error {
 			// We use a separate JWK copy so setting alg here doesn't bleed into the
 			// key_attestation_jwks entry where alg is irrelevant.
 			if meta.CredentialRequestEncryption != nil && meta.CredentialRequestEncryption.JWKS != nil {
-				if encJWK, encErr := jwk.FromRaw(h.keys.CryptoSigner().Public()); encErr == nil {
-					_ = encJWK.Set(jwk.KeyIDKey, h.keys.KID())
+				if encJWK, encErr := jwk.FromRaw(effectiveKeys.CryptoSigner().Public()); encErr == nil {
+					_ = encJWK.Set(jwk.KeyIDKey, effectiveKeys.KID())
 					// Final metadata keys must explicitly identify encryption use; the
 					// reference wallet rejects a missing use even if alg is correct.
 					_ = encJWK.Set(jwk.KeyUsageKey, "enc")
 					// Pick a JWE key-encryption alg compatible with the key type.
-					switch h.keys.Algorithm() {
+					switch effectiveKeys.Algorithm() {
 					case jwa.RS256, jwa.RS384, jwa.RS512, jwa.PS256, jwa.PS384, jwa.PS512:
 						_ = encJWK.Set(jwk.AlgorithmKey, jwa.RSA_OAEP_256)
 					default:
@@ -270,7 +276,7 @@ func (h *OID4VCIHandler) IssuerMetadata(c echo.Context) error {
 		!strings.Contains(accept, "application/jwt")
 	signer := h.metadataSigner
 	if signer == nil {
-		signer = h.keys
+		signer = effectiveKeys
 	}
 	// Validate the configured certificate even when returning the JSON view.
 	if certified, ok := signer.(*oid4w.CertificateMetadataSigner); ok {
@@ -308,10 +314,14 @@ func (h *OID4VCIHandler) CredentialIssuerCA(c echo.Context) error {
 		}
 		return c.Blob(http.StatusOK, "application/x-pem-file", h.credentialSigner.RootCertificatePEM())
 	}
-	if h.keys == nil {
+	effectiveKeys, resolveErr := h.signerForSlug(c.Request().Context(), c.Param("org_slug"), h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if effectiveKeys == nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no signing key configured")
 	}
-	priv := h.keys.PrivateKey()
+	priv := effectiveKeys.PrivateKey()
 	if priv == nil {
 		return echo.NewHTTPError(http.StatusNotFound, "key backend does not expose private key material")
 	}
@@ -699,7 +709,11 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 		pd := unmarshalPresentationDef(session.PresentationDefinition)
 		// KB-JWT aud = the credential endpoint (response_uri) the wallet targeted.
 		vprAud := fmt.Sprintf("%s/%s/oid4vci/credential", h.cfg.BaseURL(), org.Slug)
-		vpResult, vpErr := oid4w.VerifyPresentation(*req.VPToken, pd, session.Nonce, vprAud, nil, h.keys.PublicKey())
+		localKeys, resolveErr := h.signerForOrg(ctx, org.ID, h.keys)
+		if resolveErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		vpResult, vpErr := oid4w.VerifyPresentation(*req.VPToken, pd, session.Nonce, vprAud, nil, localKeys.PublicKey())
 		if vpErr != nil {
 			_ = h.repo.FailPresentationSession(ctx, session.RequestID)
 			return c.JSON(http.StatusBadRequest, map[string]string{
@@ -1150,7 +1164,11 @@ func (h *OID4VCIHandler) credentialFromAuthCode(c echo.Context, ctx context.Cont
 	issuer := fmt.Sprintf("%s/%s", h.cfg.BaseURL(), orgSlug)
 
 	// Resolve the same trusted tenant signer used by the OIDC token endpoint.
-	tc := &oidc.TokenConfig{Keys: h.keys, Issuer: issuer}
+	selectedKeys, resolveErr := h.signerForSlug(ctx, orgSlug, h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	tc := &oidc.TokenConfig{Keys: selectedKeys, Issuer: issuer}
 	if h.oidcHandler != nil {
 		issuer = h.oidcHandler.issuerFromRequest(c, orgSlug)
 		var resolveErr error
@@ -1463,14 +1481,18 @@ func (h *OID4VCIHandler) bindCredentialRequest(c echo.Context, req any) error {
 	if err != nil {
 		return fmt.Errorf("read encrypted request body: %w", err)
 	}
-	if h.keys == nil {
+	effectiveKeys, resolveErr := h.signerForSlug(c.Request().Context(), c.Param("org_slug"), h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if effectiveKeys == nil {
 		return fmt.Errorf("no issuer key configured for request decryption")
 	}
 	// Use PrivateKey() directly — *rsa.PrivateKey satisfies crypto.Decrypter,
 	// which is what jwe.Decrypt requires for RSA-OAEP-256.  CryptoSigner()
 	// returns crypto.Signer which may or may not be accepted by the library
 	// depending on how the jwx type-switch is ordered.
-	privKey := h.keys.PrivateKey()
+	privKey := effectiveKeys.PrivateKey()
 	if privKey == nil {
 		return fmt.Errorf("issuer private key is not available for request decryption (KMS/Vault backend?)")
 	}
@@ -1778,7 +1800,11 @@ func (h *OID4VCIHandler) IssueDelegationGrant(c echo.Context) error {
 	delegatingIssuer := fmt.Sprintf("%s/%s", h.cfg.BaseURL(), org.Slug)
 	ttl := time.Duration(req.TTLDays) * 24 * time.Hour
 
-	grantJWT, err := oid4w.BuildDelegationJWT(delegatingIssuer, req.SubIssuerURL, cfg.VCT, ttl, h.keys)
+	delegationKeys, resolveErr := h.signerForOrg(ctx, orgID, h.keys)
+	if resolveErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	grantJWT, err := oid4w.BuildDelegationJWT(delegatingIssuer, req.SubIssuerURL, cfg.VCT, ttl, oidc.SigningSnapshot(delegationKeys))
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -2351,11 +2377,15 @@ func (h *OID4VCIHandler) signCredential(
 		userSub = user.ID.String()
 	}
 	var sdJWT string
-	credentialKeys := h.keys
+	credentialKeys := oidc.Signer(h.credentialSigner)
 	if admittedSigner != nil {
 		credentialKeys = admittedSigner
-	} else if h.credentialSigner != nil {
-		credentialKeys = h.credentialSigner
+	} else if h.credentialSigner == nil {
+		credentialKeys, err = h.signerForOrg(ctx, org.ID, h.keys)
+		if err != nil {
+			return "", err
+		}
+		credentialKeys = oidc.SigningSnapshot(credentialKeys)
 	}
 	if len(payload) > 0 {
 		sdJWT, _, err = oid4w.IssueVerifiedCredential(payload, userSub, org, cfg, credentialKeys, h.cfg.BaseURL(), holderKey, status)
@@ -2661,9 +2691,13 @@ func (h *OID4VCIHandler) StatusList(c echo.Context) error {
 	if h.credentialSigningErr != nil {
 		return echo.ErrServiceUnavailable
 	}
-	signer := h.keys
-	if h.credentialSigner != nil {
-		signer = h.credentialSigner
+	signer := oidc.Signer(h.credentialSigner)
+	if h.credentialSigner == nil {
+		signer, err = h.signerForOrg(c.Request().Context(), org.ID, h.keys)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		signer = oidc.SigningSnapshot(signer)
 	}
 	if signer == nil {
 		return echo.ErrServiceUnavailable

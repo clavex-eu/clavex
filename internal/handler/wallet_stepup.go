@@ -44,13 +44,15 @@ const walletStepUpIssuedAfterWindow = 24 * time.Hour
 //	POST /api/v1/organizations/:org_id/users/:user_id/wallet-stepup → create challenge
 //	GET  /api/v1/organizations/:org_id/wallet-stepup/:challenge_id  → poll status
 type WalletStepUpHandler struct {
-	pool     *pgxpool.Pool
-	store    *session.Store
-	keys     oidc.Signer
-	cfg      baseURLProvider
-	ssfDisp  *ssf.Dispatcher
-	credRepo *repository.OID4WRepository
-	orgRepo  *repository.OrgRepository
+	tenantKeySupport
+	localVerifier *OID4VPHandler
+	pool          *pgxpool.Pool
+	store         *session.Store
+	keys          oidc.Signer
+	cfg           baseURLProvider
+	ssfDisp       *ssf.Dispatcher
+	credRepo      *repository.OID4WRepository
+	orgRepo       *repository.OrgRepository
 }
 
 // NewWalletStepUpHandler constructs the handler with all required dependencies.
@@ -251,14 +253,30 @@ func (h *WalletStepUpHandler) SubmitResponse(c echo.Context) error {
 	// Credentials in wallet step-up are always issued by this Clavex instance.
 	// Use the local public key as the sole trusted issuer.
 	issuerID := baseURL + "/" + orgSlug
+	signer, keyErr := h.signerForSlug(ctx, orgSlug, h.keys)
+	if keyErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+	localKey := crypto.PublicKey(signer.PublicKey())
 	trustedIssuers := map[string]crypto.PublicKey{
-		issuerID: h.keys.PublicKey(),
+		issuerID: localKey,
 	}
 
 	query := buildStepUpDCQL(challenge.VCTs)
 	sdJWT, extractErr := oid4w.ExtractDCQLSDJWT(vpToken, query)
 	if extractErr != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "vp_token_invalid"})
+	}
+	if h.localVerifier != nil {
+		orgID, parseErr := uuid.Parse(challenge.OrgID)
+		if parseErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		localKey, keyErr = h.localVerifier.tenantLocalCredentialKey(ctx, orgID, sdJWT, issuerID)
+		if keyErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		trustedIssuers[issuerID] = localKey
 	}
 	result, err := oid4w.VerifyDCQLPresentation(
 		ctx,
@@ -268,7 +286,7 @@ func (h *WalletStepUpHandler) SubmitResponse(c echo.Context) error {
 		"redirect_uri:"+responseURI,
 		trustedIssuers,
 		true, // step-up credentials are always Clavex-issued (issuer always trusted)
-		h.keys.PublicKey(),
+		localKey,
 	)
 	if err != nil {
 		_ = h.store.FailWalletStepUpChallenge(ctx, challengeID)
@@ -497,4 +515,9 @@ func (h *WalletStepUpHandler) stepUpFields(orgSlug, challengeID string) map[stri
 		"wallet_stepup_challenge_id": challengeID,
 		"wallet_stepup_url":          h.cfg.BaseURL() + "/" + orgSlug + "/wallet/stepup/" + challengeID,
 	}
+}
+
+func (h *WalletStepUpHandler) WithLocalCredentialVerifier(verifier *OID4VPHandler) *WalletStepUpHandler {
+	h.localVerifier = verifier
+	return h
 }

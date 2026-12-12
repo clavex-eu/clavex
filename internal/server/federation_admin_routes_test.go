@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -20,6 +21,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lestrrat-go/jwx/v2/jwa"
 	"github.com/lestrrat-go/jwx/v2/jws"
@@ -142,5 +144,28 @@ func TestPublicFederationAdminMountedOrgContract(t *testing.T) {
 	call(http.MethodDelete, "/trust-marks", request, bearer, http.StatusNoContent)
 	retrieve(http.StatusNotFound)
 	call(http.MethodPost, "/trust-marks", request, bearer, http.StatusConflict)
+	// Exercise the actual issuance transaction, including row fences, without
+	// changing the already-issued/revoked credential or an external authority.
+	fed := repository.NewFederationRepository(pool)
+	authority, err := fed.ReadOpenIDAuthority(t.Context(), org.ID)
+	require.NoError(t, err)
+	err = fed.WithTrustMarkIssuance(t.Context(), org.ID, authority.Version(), "fixture", mark, entityID, func(ctx context.Context, kind *repository.FederationTrustMarkType) error {
+		require.Equal(t, mark, kind.TrustMarkID)
+		// A second connection cannot change the active subordinate while the
+		// decision callback holds the issuance row locks.
+		blocked, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		_, updateErr := pool.Exec(blocked, "UPDATE identity.federation_subordinates SET status='suspended' WHERE org_id=$1 AND entity_id=$2", org.ID, entityID)
+		require.ErrorIs(t, updateErr, context.DeadlineExceeded)
+		return nil
+	})
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "UPDATE identity.federation_subordinates SET status='suspended' WHERE org_id=$1 AND entity_id=$2", org.ID, entityID)
+	require.NoError(t, err)
+	err = fed.WithTrustMarkIssuance(t.Context(), org.ID, authority.Version(), "fixture", mark, entityID, func(context.Context, *repository.FederationTrustMarkType) error {
+		t.Error("inactive subordinate must not reach issuance")
+		return nil
+	})
+	require.ErrorIs(t, err, pgx.ErrNoRows)
 	call(http.MethodDelete, "/subordinates"+selector, "", bearer, http.StatusNoContent)
 }

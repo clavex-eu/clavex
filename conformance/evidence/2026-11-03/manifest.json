@@ -14,9 +14,10 @@
   "backend": {
     "repository_visibility": "private",
     "source_commit": "cd9f16cbf42052f794e5f0f7c58135c18df610c3",
-    "image": "ghcr.io/fcraviolatti/clavex_private:conformance-cd9f16cb",
+    "image": null,
     "image_digest": "sha256:7cf71a12b2c3e81428fe287cd8fe4a5476cc418ad386a5d3f35a5c70cfee2bd9",
-    "anonymous_registry_access": "not available in the read-only check"
+    "anonymous_registry_access": "not available in the read-only check",
+    "image_reference_note": "Historical private artifact; registry reference intentionally not distributed. Public reproducibility was not established by this historical evaluation."
   },
   "public_checkout_reviewed": "a641dda",
   "public_baseline_alignment": "pending; current public checkout lacks matching backend/tooling",

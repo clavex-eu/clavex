@@ -280,7 +280,7 @@ func (h *AccountHandler) Logout(c echo.Context) error {
 		_ = h.store.DeleteSSOSession(ctx, cookie.Value)
 		c.SetCookie(&http.Cookie{
 			Name: ssoCookie, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 		})
 	}
 	return c.Redirect(http.StatusFound, "/"+orgSlug+"/account/login")
@@ -466,7 +466,9 @@ func (h *AccountHandler) RevokeAllSessions(c echo.Context) error {
 		return err
 	}
 	orgID, _ := uuid.Parse(sess.OrgID)
-	_ = h.tokens.RevokeAllByUser(ctx, orgID, user.ID)
+	if err := h.tokens.RevokeAllByUser(ctx, orgID, user.ID); err != nil {
+		return echo.ErrServiceUnavailable
+	}
 	return c.Redirect(http.StatusFound, "/"+sess.OrgSlug+"/account/sessions?flash=All+sessions+revoked")
 }
 

@@ -49,7 +49,7 @@ type adminLoginResponse struct {
 	Permissions []string `json:"permissions"`
 }
 
-// Login authenticates an admin user and returns a short-lived JWT for the admin console.
+// Login authenticates an admin user, sets an HttpOnly session cookie and returns metadata only.
 // POST /api/v1/auth/login
 func (h *AuthHandler) Login(c echo.Context) error {
 	var req adminLoginRequest
@@ -130,10 +130,9 @@ func (h *AuthHandler) Login(c echo.Context) error {
 		return echo.ErrInternalServerError
 	}
 
-	// Dual-transport: also deliver the JWT as an HttpOnly cookie so the browser
-	// console never has to store it in JS-readable storage (XSS exfiltration
-	// defence). Programmatic clients keep using the JSON token + Bearer header.
-	// SameSite=Lax suits an SPA+API on the same registrable domain.
+	// The JWT is delivered exclusively in an HttpOnly cookie, never in JSON.
+	// Browser mutations use the existing double-submit CSRF contract.
+	// SameSite=Lax suits the supported same-site console/API deployment.
 	c.SetCookie(&http.Cookie{
 		Name:     mw.AdminCookieName,
 		Value:    signed,

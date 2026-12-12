@@ -125,6 +125,15 @@ func EnablePKIMount(ctx context.Context, vaultAddr, mount, token string) error {
 		"type":   "pki",
 		"config": map[string]any{"max_lease_ttl": "87600h"}, // 10y ceiling for the root
 	}, http.StatusOK, http.StatusNoContent)
+	if err != nil && strings.Contains(err.Error(), "already in use") {
+		// The mount survived a previous provisioning attempt that failed after
+		// enabling it but before EnsureMountProvisioned recorded a CA
+		// certificate (e.g. root generation or role config failed) — Clavex's
+		// own "is this provisioned?" check only looks at its own DB, so a
+		// retry re-enters this function. Treat an existing mount as success so
+		// the retry can proceed to (re)generate the root CA / role.
+		return nil
+	}
 	return err
 }
 

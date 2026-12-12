@@ -14,24 +14,24 @@ import (
 
 // CIBARequest is a row from the ciba_requests table.
 type CIBARequest struct {
-	AuthReqID      string
-	OrgID          uuid.UUID
-	ClientID       string
-	UserID         *uuid.UUID // nil until resolved from login_hint
-	Scope          string
-	BindingMessage *string
-	LoginHint      *string
-	Status         string // "pending" | "approved" | "denied"
-	Interval       int    // minimum polling interval in seconds
-	ExpiresAt      time.Time
-	CreatedAt      time.Time
+	AuthReqID      string     `json:"auth_req_id"`
+	OrgID          uuid.UUID  `json:"org_id"`
+	ClientID       string     `json:"client_id"`
+	UserID         *uuid.UUID `json:"user_id"` // nil until resolved from login_hint
+	Scope          string     `json:"scope"`
+	BindingMessage *string    `json:"binding_message"`
+	LoginHint      *string    `json:"login_hint"`
+	Status         string     `json:"status"`   // "pending" | "approved" | "denied"
+	Interval       int        `json:"interval"` // minimum polling interval in seconds
+	ExpiresAt      time.Time  `json:"expires_at"`
+	CreatedAt      time.Time  `json:"created_at"`
 	// VPClaims holds the verified credential claims from the OID4VP presentation
 	// submitted as part of a CIBA+OID4VP SCA flow. Nil for classic CIBA.
-	VPClaims map[string]interface{}
+	VPClaims map[string]interface{} `json:"vp_claims,omitempty"`
 	// ACR is the Authentication Context Class Reference value achieved when
 	// VP-based SCA was used (e.g. "urn:clavex:acr:oid4vp-credential").
 	// Empty for classic CIBA.
-	ACR string
+	ACR string `json:"acr,omitempty"`
 }
 
 // CIBARepository manages persistence for ciba_requests.

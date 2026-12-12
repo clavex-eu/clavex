@@ -36,6 +36,7 @@ import (
 //	GET    /:org_slug/ssf/stream/status   — get stream status
 //	POST   /:org_slug/ssf/stream/verify   — trigger verification SET
 type SSFHandler struct {
+	tenantKeySupport
 	orgs          *repository.OrgRepository
 	repo          *repository.SSFStreamRepository
 	keys          oidc.Signer
@@ -309,13 +310,17 @@ func (h *SSFHandler) Verify(c echo.Context) error {
 	var req verifyRequest
 	_ = c.Bind(&req)
 
-	orgSlug := c.Param("org_slug")
-	issuer := h.issuer(c, orgSlug)
-	cfg := &ssf.SETConfig{
-		Issuer:     issuer,
-		PrivateKey: h.keys.PrivateKey(),
-		KID:        h.keys.KID(),
+	org, err := h.orgs.GetByID(ctx, orgID)
+	if err != nil || !org.IsActive {
+		return echo.ErrServiceUnavailable
 	}
+	issuer := h.issuer(c, org.Slug)
+	signer, err := h.signerForOrg(ctx, orgID, h.keys)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	signer = oidc.SigningSnapshot(signer)
+	cfg := &ssf.SETConfig{Issuer: issuer, PrivateKey: signer.CryptoSigner(), KID: signer.KID()}
 
 	compact, jti, err := ssf.BuildVerificationSET(cfg, stream.ClientID, req.State)
 	if err != nil {

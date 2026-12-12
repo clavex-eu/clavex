@@ -81,6 +81,12 @@ func TestOpenIDFederationAuthorityTwoReplicas(t *testing.T) {
 	super := actor(true)
 	platform := "/api/v1/superadmin/federation/openid-authority"
 	tenant := "/api/v1/organizations/" + org.ID.String() + "/federation"
+	other, err := repository.NewOrgRepository(pool).Create(ctx, "Federation isolation fixture", "fed-other-"+strings.ToLower(rand.Text()[:8]), nil)
+	require.NoError(t, err)
+	foreign := "/api/v1/organizations/" + other.ID.String()
+	send(a, http.MethodGet, tenant+"/openid-authority", actor(false), "", 200)
+	send(a, http.MethodGet, foreign+"/federation/openid-authority", actor(false), "", 403)
+	send(a, http.MethodGet, foreign+"/federation-credentials", actor(false), "", 403)
 	entity := "/" + org.Slug + "/.well-known/openid-federation"
 	importBody := `{"platform_revision":0,"tenant_revision":0,"import_bootstrap":true}`
 	send(a, http.MethodPut, platform, actor(false), importBody, 403)
@@ -123,6 +129,11 @@ func TestOpenIDFederationAuthorityTwoReplicas(t *testing.T) {
 	require.NoError(t, err)
 	signingKeys := repository.NewSigningKeyRepository(pool)
 	require.NoError(t, signingKeys.InsertFederationCredential(ctx, managed))
+	foreignKey, err := federation.GenerateCredential(enc, &other.ID, repository.OpenIDFederationSigning)
+	require.NoError(t, err)
+	require.NoError(t, signingKeys.InsertFederationCredential(ctx, foreignKey))
+	send(a, http.MethodPut, tenant+"/openid-authority", super, `{"platform_revision":2,"tenant_revision":0,"settings":{
+		"enabled":true,"signing_credential_id":"`+foreignKey.ID.String()+`"}}`, 422)
 	send(a, http.MethodPut, tenant+"/openid-authority", super, `{"platform_revision":2,"tenant_revision":0,"settings":{
 		"enabled":true,"trust_anchor_mode":true,"signing_credential_id":"`+managed.ID.String()+`",
         "required_rp_trust_marks":["https://mark.example/tenant"]}}`, 200)
