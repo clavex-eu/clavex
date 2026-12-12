@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.0.3 — Security maintenance candidate
+
+- Update the server to Go 1.27.5 and x/net v0.64.0 for CVE-2026-97044,
+  CVE-2026-97047, CVE-2026-97048, CVE-2026-97049, CVE-2026-97050 and
+  CVE-2026-97053. The x/net update requires x/crypto v0.60.0.
+- Update Gorilla WebSocket to the upstream fix for GO-2026-6278
+  (GHSA-w67g-5rqw-f597), which applies to MQTT audit sinks using WebSockets.
+
+For an upgrade from 3.0.2, preserve the normal configuration, signing keys and
+recovery snapshot, stop older migration writers, and replace the backend with the
+published 3.0.3 artifact when available. Schema 217 and historical migrations are
+unchanged. Helm 0.2.1 installations may select the 3.0.3 backend explicitly. Keep
+the currently installed frontend when replacing only the backend.
+
+The 3.0.3 migration driver and split-ledger reconciliation now share the
+PostgreSQL advisory lock for the pinned ledger. Before upgrading, stop all
+older server replicas, migration jobs and seed jobs that can write the
+migration ledger. Keep those writers stopped until the patched migration
+finishes. Older reconciliation code used a different lock and cannot safely
+run alongside this upgrade.
+
 ## 3.0.2 — 2026-12-07
 
 ### Maintenance and upgrade precautions

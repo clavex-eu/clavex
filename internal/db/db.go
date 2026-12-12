@@ -5,7 +5,6 @@ import (
 	"embed"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,10 +13,11 @@ import (
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database"
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
+	pgxdriver "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/rs/zerolog/log"
 )
 
@@ -168,7 +168,7 @@ func reconcileMigrationsBookkeeping(ctx context.Context, pool *pgxpool.Pool) err
 	if err := tx.QueryRow(ctx, "SELECT current_database()").Scan(&name); err != nil {
 		return err
 	}
-	lockID, err := database.GenerateAdvisoryLockId(name, "public", "schema_migrations")
+	lockID, err := migrationLedgerLockID(name)
 	if err != nil {
 		return err
 	}
@@ -332,36 +332,60 @@ func newMigrator(pool *pgxpool.Pool) (*migrate.Migrate, error) {
 		return nil, fmt.Errorf("create migration source: %w", err)
 	}
 
-	// Build a pgx5:// URL for golang-migrate from the pool's connection config.
-	// Include the same search_path used by the application pool so that
-	// migrations after 000017 (which moves tables into identity/sessions/audit
-	// schemas) can reference tables without schema-qualifying every name.
-	cc := pool.Config().ConnConfig
-	q := url.Values{}
-	q.Set("search_path", "identity,sessions,audit,public")
-	// Pin the bookkeeping table to public.schema_migrations explicitly. Without
-	// this, the pgx driver resolves the migrations-table schema via
-	// CURRENT_SCHEMA(), which is `public` on a fresh DB (identity does not exist
-	// yet) but flips to `identity` on later runs (identity is first in
-	// search_path once migration 000017 creates it). That shift makes the driver
-	// look for identity.schema_migrations, not find it, and mis-read the version
-	// as 0 — breaking `migrate down` / `migrate to`. Quoting pins the schema.
-	q.Set("x-migrations-table", `"public"."schema_migrations"`)
-	q.Set("x-migrations-table-quoted", "true")
-	u := &url.URL{
-		Scheme:   "pgx5",
-		User:     url.UserPassword(cc.User, cc.Password),
-		Host:     fmt.Sprintf("%s:%d", cc.Host, cc.Port),
-		Path:     "/" + cc.Database,
-		RawQuery: q.Encode(),
-	}
-
-	m, err := migrate.NewWithSourceInstance("iofs", src, u.String())
+	driver, err := openMigrationDriver(pool)
 	if err != nil {
+		return nil, err
+	}
+	m, err := migrate.NewWithInstance("iofs", src, "pgx5", driver)
+	if err != nil {
+		_ = driver.Close()
 		return nil, fmt.Errorf("create migrator: %w", err)
 	}
 	m.Log = &migrateLogger{}
 	return m, nil
+}
+
+const (
+	migrationLedgerSchema = "public"
+	migrationLedgerTable  = "schema_migrations"
+)
+
+// Keep the stable pgx URL driver's DatabaseName convention for existing writers.
+// Its Open method uses the decoded URL path, including the leading slash.
+func migrationDriverDatabaseName(databaseName string) string {
+	return "/" + databaseName
+}
+
+func migrationLedgerLockID(databaseName string) (string, error) {
+	return database.GenerateAdvisoryLockId(migrationDriverDatabaseName(databaseName), migrationLedgerSchema, migrationLedgerTable)
+}
+
+func openMigrationDriver(pool *pgxpool.Pool) (database.Driver, error) {
+	// Use a dedicated migration connection with the pool's actual transport
+	// settings. Resolve the name at the server, including implicit database
+	// defaults, so textual DSN differences cannot split the ledger lock.
+	cc := pool.Config().ConnConfig.Copy()
+	if cc.RuntimeParams == nil {
+		cc.RuntimeParams = make(map[string]string)
+	}
+	cc.RuntimeParams["search_path"] = "identity,sessions,audit,public"
+	conn := stdlib.OpenDB(*cc)
+	var name string
+	if err := conn.QueryRow("SELECT current_database()").Scan(&name); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("resolve migration database: %w", err)
+	}
+	driver, err := pgxdriver.WithInstance(conn, &pgxdriver.Config{
+		DatabaseName:          migrationDriverDatabaseName(name),
+		SchemaName:            migrationLedgerSchema,
+		MigrationsTable:       pgx.Identifier{migrationLedgerSchema, migrationLedgerTable}.Sanitize(),
+		MigrationsTableQuoted: true,
+	})
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("open migration driver: %w", err)
+	}
+	return driver, nil
 }
 
 // migrateLogger bridges golang-migrate log output to zerolog.

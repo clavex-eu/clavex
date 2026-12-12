@@ -30,12 +30,15 @@ var version = "dev"
 // commit identifies the application source; schema remains the public history.
 var commit = "unknown"
 
+// supportedSchema identifies the latest migration in the stable public release.
+const supportedSchema = 217
+
 func main() {
 	cfgPath := flag.String("config", "", "path to config file (default: config.yaml)")
 	showVersion := flag.Bool("version", false, "print build identity and exit")
 	flag.Parse()
 	if *showVersion {
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"version": version, "commit": commit, "schema": 195})
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"version": version, "commit": commit, "schema": supportedSchema})
 		return
 	}
 	if v := os.Getenv("CLAVEX_CONFIG"); v != "" {

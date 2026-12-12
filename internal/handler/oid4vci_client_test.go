@@ -42,12 +42,35 @@ func confidentialWallet(t *testing.T, f vciIssuanceFixture) (*OIDCHandler, strin
 	require.NoError(t, err)
 	return h, client.ClientID, secret
 }
+
+// seedConfidentialWallet creates a tenant-scoped client for tests that exercise
+// token verification, not registration. Its input is a synthetic cost-12 hash.
+func seedConfidentialWallet(t *testing.T, f vciIssuanceFixture, secretHash string) (*OIDCHandler, string) {
+	t.Helper()
+	cfg := &config.Config{}
+	cfg.Auth.IssuerBase = "https://issuer.example"
+	cfg.Auth.AccessTokenTTL = 300
+	cfg.Auth.RefreshTokenTTL = 3600
+	h := NewOIDCHandler(cfg, f.pool, f.h.rdb, f.h.keys).WithOID4VCIHandler(f.h)
+	id := "wallet-" + uuid.NewString()
+	_, err := f.pool.Exec(t.Context(), `
+		INSERT INTO oidc_clients
+			(client_id, org_id, name, redirect_uris, client_secret_hash, token_endpoint_auth_method, grant_types)
+		VALUES ($1, $2, 'wallet', ARRAY['https://wallet.example/callback'], $3,
+			'client_secret_basic', ARRAY['authorization_code', 'refresh_token'])`,
+		id, f.org.ID, secretHash)
+	require.NoError(t, err)
+	return h, id
+}
+
 func basicWallet(fn echo.HandlerFunc, id, secret string) echo.HandlerFunc {
 	return func(c echo.Context) error { c.Request().SetBasicAuth(id, secret); return fn(c) }
 }
 func TestVCIConfidentialClientPreauthorizedRefreshAndIsolation(t *testing.T) {
 	f := vciFixture(t)
-	h, id, secret := confidentialWallet(t, f)
+	const secret = "synthetic-vci-preauthorized-client-secret"
+	const secretHash = "$2b$12$nwXq8lowVVqZBHUQsjijCutMlnVYThtO9jPtVcffPYK9WG/iWfpwS"
+	h, id := seedConfidentialWallet(t, f, secretHash)
 	offer := deferredOffer(t, f, nil)
 	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:pre-authorized_code"}, "pre-authorized_code": {offer.PreAuthCode}}
 	rec := walletHTTP(t, f, basicWallet(h.Token, id, "wrong"), "token", form, nil, "", "", nil)

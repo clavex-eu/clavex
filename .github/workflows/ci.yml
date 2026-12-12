@@ -57,7 +57,7 @@ jobs:
     if: needs.changes.outputs.backend == 'true' || startsWith(github.ref, 'refs/tags/v')
     strategy:
       matrix:
-        go: ["1.27.4"]
+        go: ["1.27.5"]
 
     # Ephemeral CI-only fixtures. The Postgres/Redis service containers below
     # exist solely for the duration of this job and are never network-exposed
@@ -122,11 +122,11 @@ jobs:
       - name: go test (race detector)
         # Go applies this timeout to the whole package. The DB-backed wallet
         # handler suite exceeds three minutes with -race on the shared runner.
-        timeout-minutes: 20
+        timeout-minutes: 25
         # Packages share one ephemeral database: serialize packages so global
         # authority snapshots cannot observe another package creating fixtures.
         # Goroutine concurrency and the race detector remain enabled.
-        run: go test -p 1 ./... -race -count=1 -timeout 10m
+        run: go test -p 1 ./... -race -count=1 -timeout 12m
         env:
           # CLAVEX_DATABASE_DSN, CLAVEX_REDIS_ADDR, TEST_DATABASE_URL and
           # TEST_REDIS_URL come from $GITHUB_ENV (compose step above). They
