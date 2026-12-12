@@ -182,7 +182,8 @@ func TestTenantHybridAndJARMUseAdvertisedSigner(t *testing.T) {
 
 func TestVCICredentialAcceptsTenantTokensAcrossRotation(t *testing.T) {
 	f := vciFixture(t)
-	h, client, _ := confidentialWallet(t, f)
+	const secretHash = "$2b$12$zpUDpk5RzzfhQ1MSVAtILe5BdmiIZnHF.DpADs5Tna8/803uqmUb2"
+	h, client := seedConfidentialWallet(t, f, secretHash)
 	ctx := context.Background()
 	cache := oidc.NewOrgSignerCacheFromKEK(f.pool, [32]byte{46}, f.h.keys)
 	h.WithOrgSigners(cache)
