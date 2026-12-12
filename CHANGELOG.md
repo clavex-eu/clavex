@@ -14,6 +14,13 @@ published 3.0.3 artifact when available. Schema 217 and historical migrations ar
 unchanged. Helm 0.2.1 installations may select the 3.0.3 backend explicitly. Keep
 the currently installed frontend when replacing only the backend.
 
+The 3.0.3 migration driver and split-ledger reconciliation now share the
+PostgreSQL advisory lock for the pinned ledger. Before upgrading, stop all
+older server replicas, migration jobs and seed jobs that can write the
+migration ledger. Keep those writers stopped until the patched migration
+finishes. Older reconciliation code used a different lock and cannot safely
+run alongside this upgrade.
+
 ## 3.0.2 — 2026-12-07
 
 ### Maintenance and upgrade precautions

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/golang-migrate/migrate/v4/database"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -140,7 +139,7 @@ func TestAutomaticBookkeepingWaitsForMigrationLockAndSerializesStartup(t *testin
 	blocker, err := newMigrator(pool)
 	require.NoError(t, err)
 	// Block the reconciliation transaction at the lock it actually takes.
-	aid, err := database.GenerateAdvisoryLockId(pool.Config().ConnConfig.Database, "public", "schema_migrations")
+	aid, err := migrationLedgerLockID(pool.Config().ConnConfig.Database)
 	require.NoError(t, err)
 	conn, err := pool.Acquire(context.Background())
 	require.NoError(t, err)
@@ -206,7 +205,8 @@ func TestAutomaticBookkeepingRetainsSelectOnlyHistoricalPrivileges(t *testing.T)
 	_, err := pool.Exec(ctx, "CREATE ROLE "+quoted+" LOGIN PASSWORD '"+password+"'")
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, err := pool.Exec(ctx, "DROP OWNED BY "+quoted)
+		_, err := pool.Exec(ctx, "REVOKE ALL ON public.schema_migrations, identity.schema_migrations FROM "+quoted+
+			"; REVOKE ALL ON SCHEMA public, identity FROM "+quoted)
 		if err != nil {
 			t.Errorf("role grants cleanup: %v", err)
 		}
@@ -241,7 +241,7 @@ func TestAutomaticBookkeepingCancelledLockWaitCannotReconcileLater(t *testing.T)
 	pool := bookkeepingPool(t)
 	seedBookkeeping(t, pool, "(216,false)", "(217,false)")
 	ctx := context.Background()
-	lockID, err := database.GenerateAdvisoryLockId(pool.Config().ConnConfig.Database, "public", "schema_migrations")
+	lockID, err := migrationLedgerLockID(pool.Config().ConnConfig.Database)
 	require.NoError(t, err)
 	conn, err := pool.Acquire(ctx)
 	require.NoError(t, err)
@@ -263,4 +263,101 @@ func TestAutomaticBookkeepingCancelledLockWaitCannotReconcileLater(t *testing.T)
 	locked = false
 	require.NoError(t, Migrate(pool))
 	require.Equal(t, []string{"identity:217:false", "public:217:false"}, bookkeepingSnapshot(t, pool))
+}
+
+func TestMigrationDriverAndReconcilerExcludeEachOther(t *testing.T) {
+	t.Run("driver_blocks_reconciler", func(t *testing.T) {
+		pool := bookkeepingPool(t)
+		seedBookkeeping(t, pool, "(216,false)", "(217,false)")
+		driver, err := openMigrationDriver(pool)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, driver.Close()) })
+		require.NoError(t, driver.Lock())
+		held := true
+		defer func() {
+			if held {
+				require.NoError(t, driver.Unlock())
+			}
+		}()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- reconcileMigrationsBookkeeping(ctx, pool) }()
+		waitForAdvisoryWaiter(t, pool)
+		require.Equal(t, []string{"identity:217:false", "public:216:false"}, bookkeepingSnapshot(t, pool))
+		cancel()
+		require.ErrorIs(t, <-done, context.Canceled)
+		require.NoError(t, driver.Unlock())
+		held = false
+		require.Equal(t, []string{"identity:217:false", "public:216:false"}, bookkeepingSnapshot(t, pool))
+		require.NoError(t, Migrate(pool))
+		require.Equal(t, []string{"identity:217:false", "public:217:false"}, bookkeepingSnapshot(t, pool))
+	})
+
+	t.Run("reconciler_blocks_driver", func(t *testing.T) {
+		pool := bookkeepingPool(t)
+		seedBookkeeping(t, pool, "(216,false)", "(217,false)")
+		driver, err := openMigrationDriver(pool)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, driver.Close()) })
+
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		blocker, err := pool.Begin(ctx)
+		require.NoError(t, err)
+		defer func() { _ = blocker.Rollback(context.Background()) }()
+		_, err = blocker.Exec(ctx, "LOCK TABLE identity.schema_migrations IN ACCESS EXCLUSIVE MODE")
+		require.NoError(t, err)
+		reconciled := make(chan error, 1)
+		go func() { reconciled <- reconcileMigrationsBookkeeping(ctx, pool) }()
+
+		// The production reconciler reads the historical ledger only after
+		// acquiring the advisory lock. Hold its table read at that point.
+		require.Eventually(t, func() bool {
+			var waiting bool
+			err := blocker.QueryRow(ctx, `
+				SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'relation'
+					AND relation = 'identity.schema_migrations'::regclass
+					AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&waiting)
+			return err == nil && waiting
+		}, 5*time.Second, 10*time.Millisecond, "reconciler must reach the protected ledger read")
+
+		driverDone := make(chan error, 1)
+		go func() {
+			if err := driver.Lock(); err != nil {
+				driverDone <- err
+				return
+			}
+			driverDone <- driver.Unlock()
+		}()
+		waitForAdvisoryWaiter(t, pool)
+		require.NoError(t, blocker.Commit(ctx))
+		select {
+		case err := <-reconciled:
+			require.NoError(t, err)
+		case <-ctx.Done():
+			t.Fatal("reconciler did not complete after releasing the ledger table")
+		}
+		select {
+		case err := <-driverDone:
+			require.NoError(t, err)
+		case <-ctx.Done():
+			t.Fatal("migration driver did not progress after reconciliation committed")
+		}
+		require.Equal(t, []string{"identity:217:false", "public:217:false"}, bookkeepingSnapshot(t, pool))
+	})
+}
+
+func waitForAdvisoryWaiter(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		var waiting bool
+		err := pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+				AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`).Scan(&waiting)
+		return err == nil && waiting
+	}, 5*time.Second, 10*time.Millisecond, "the second operation must queue on the advisory lock")
 }
