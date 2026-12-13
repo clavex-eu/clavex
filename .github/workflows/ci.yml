@@ -167,11 +167,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add conformance-badge.json conformance-fapi-badge.json \
-                  conformance-jarm-badge.json conformance-mtls-badge.json \
-                  conformance-oid4vci-badge.json conformance-oid4vp-badge.json \
-                  conformance-haip-badge.json conformance-ciba-badge.json \
-                  conformance-federation-badge.json
+          git add -- ':(glob)conformance*-badge.json'
           if ! git diff --staged --quiet; then
             git commit -m "chore: sync conformance badges from CONFORMANCE.md [skip ci]"
             git pull --rebase origin main

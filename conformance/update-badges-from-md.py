@@ -5,7 +5,7 @@ conformance/update-badges-from-md.py
 Reads the conformance summary table from CONFORMANCE.md (already committed to
 the repo) and writes up-to-date shields.io endpoint JSON badge files.
 
-Runs on every CI push — no running conformance suite required.
+Uses recorded suite results without running a conformance suite.
 
 Usage:
     python3 conformance/update-badges-from-md.py [--md CONFORMANCE.md]
@@ -17,35 +17,35 @@ import os
 import re
 import sys
 
-# Maps plan aliases (as they appear in CONFORMANCE.md rows) to badge files.
-# Must stay in sync with the PER_PLAN_BADGES dict in update-conformance-md.py.
-PER_PLAN_BADGES = {
-    "clavex-fapi":            ("FAPI 2.0", "conformance-fapi-badge.json"),
-    "clavex-fapi-dpop":       ("FAPI 2.0", "conformance-fapi-badge.json"),
-    "clavex-fapi-jarm":       ("JARM",     "conformance-jarm-badge.json"),
-    "clavex-fapi-mtls":       ("mTLS",     "conformance-mtls-badge.json"),
-    "clavex-oid4vci-issuer":  ("OID4VCI",  "conformance-oid4vci-badge.json"),
-    "clavex-oid4vp-verifier": ("OID4VP",   "conformance-oid4vp-badge.json"),
-}
-
-def _colour(pct: float) -> str:
-    if pct >= 0.98:
-        return "brightgreen"
-    if pct >= 0.90:
-        return "green"
-    if pct >= 0.75:
-        return "yellow"
-    return "red"
+# Each badge names its historical profile. Old and Final plans have separate aliases.
+PER_PLAN_BADGES = (
+    ("FAPI 2.0 baseline DPoP", "conformance-fapi-badge.json", ("clavex-fapi", "clavex-fapi-dpop")),
+    ("FAPI 2.0 baseline JARM", "conformance-jarm-badge.json", ("clavex-fapi-jarm",)),
+    ("FAPI 2.0 baseline mTLS", "conformance-mtls-badge.json", ("clavex-fapi-mtls",)),
+    ("FAPI 2.0 Final DPoP", "conformance-fapi-final-dpop-badge.json", ("clavex-fapi-final-dpop",)),
+    ("FAPI 2.0 Final mTLS", "conformance-fapi-final-mtls-badge.json", ("clavex-fapi-final-mtls",)),
+    ("FAPI 2.0 Message Signing Final", "conformance-fapi-message-signing-final-badge.json", ("clavex-fapi-jarm-final",)),
+    ("FAPI-CIBA Poll", "conformance-ciba-badge.json", ("clavex-fapi2-ciba-poll",)),
+    ("HAIP configured SD-JWT issuer", "conformance-haip-badge.json", ("clavex-haip",)),
+    ("OID4VCI issuer", "conformance-oid4vci-badge.json", ("clavex-oid4vci-issuer",)),
+    ("OID4VP verifier", "conformance-oid4vp-badge.json", ("clavex-oid4vp-verifier",)),
+    ("Federation OP (alpha suite)", "conformance-federation-badge.json", ("clavex-openid-federation-op",)),
+)
 
 
 def parse_conformance_md(path: str) -> dict[str, tuple[int, int, int]]:
-    """Read old/new summary columns, including linked labels; never infer skips."""
+    """Read the first profile table as one snapshot; never merge later tables."""
     results = {}
     columns = None
     with open(path, encoding="utf-8") as source:
         for line in source:
+            if not line.lstrip().startswith("|"):
+                if results:
+                    break
+                columns = None
+                continue
             cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            if cells and cells[0] == "Plan":
+            if cells[0] == "Plan":
                 columns = cells
                 continue
             if not columns or len(cells) != len(columns):
@@ -55,48 +55,23 @@ def parse_conformance_md(path: str) -> dict[str, tuple[int, int, int]]:
             alias = linked.group(1) if linked else label.strip("`")
             if not alias.startswith("clavex-"):
                 continue
+
             def number(name):
-                index = next((i for i, column in enumerate(columns) if name.lower() in column.lower()), None)
-                return int(cells[index]) if index is not None else 0
-            total, passed = number("Tests"), number("Passed")
-            skipped = number("Skipped")
-            if min(total, passed, skipped) < 0 or passed + skipped > total:
-                raise ValueError(f"Invalid summary counts for {alias}")
+                return next((int(cell) for column, cell in zip(columns, cells)
+                             if name.lower() in column.lower()), 0)
+
+            total, passed, skipped = number("Tests"), number("Passed"), number("Skipped")
+            if min(total, passed, skipped) < 0 or passed + skipped > total or alias in results:
+                raise ValueError(f"Invalid or duplicate summary counts for {alias}")
             results[alias] = (passed, skipped, total)
     return results
 
 
 def build_badge(label: str, passed: int, skipped: int, total: int) -> dict:
-    pct = passed / total if total else 0.0
-    colour = _colour(pct)
-    # Floor (truncate) the percentage so badges match the "Pass rate" column in
-    # CONFORMANCE.md, which is rendered with int truncation \u2014 never round up.
-    rate = 100 * passed // total if total else 0
-    if not total:
-        message = "\u2014"
-    elif skipped:
-        message = f"{rate}% \u00b7 {skipped} skipped"
-    else:
-        message = f"{rate}%"
-    return {
-        "schemaVersion": 1,
-        "label": label,
-        "message": message,
-        "color": colour,
-    }
-
-
-def build_overall_badge(results: dict[str, tuple[int, int, int]]) -> dict:
-    """Aggregate every plan into the top-level OIDC Conformance badge."""
-    passed = sum(p for p, _s, _t in results.values())
-    total = sum(t for _p, _s, t in results.values())
-    pct = passed / total if total else 0.0
-    return {
-        "schemaVersion": 1,
-        "label": "OIDC Conformance",
-        "message": f"{passed}/{total} passing" if total else "\u2014",
-        "color": _colour(pct),
-    }
+    message = f"{passed}/{total} automatic passes" if total else "not in snapshot"
+    if skipped:
+        message += f" · {skipped} skipped"
+    return {"schemaVersion": 1, "label": label, "message": message, "color": "blue" if total else "lightgrey"}
 
 
 def main() -> None:
@@ -120,36 +95,19 @@ def main() -> None:
 
 
 def write_badges(results, out_dir):
-    written: set[str] = set()
-    for alias, (label, badge_file) in PER_PLAN_BADGES.items():
-        if alias not in results:
-            continue
-        if badge_file in written:
-            continue
-        passed, skipped, total = results[alias]
-        badge = build_badge(label, passed, skipped, total)
-        path = os.path.join(out_dir, badge_file)
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(badge, f)
-            f.write("\n")
-        written.add(badge_file)
-        pct = passed / total * 100 if total else 0
-        skip_note = f"  ({skipped} skipped)" if skipped else ""
-        print(f"  {badge_file:45s}  {label}: {passed}/{total} = {100 * passed // total if total else 0}%{skip_note}  →  {badge['message']} ({badge['color']})")
+    for label, badge_file, aliases in PER_PLAN_BADGES:
+        counts = next((results[alias] for alias in aliases if alias in results), (0, 0, 0))
+        write_badge(out_dir, badge_file, build_badge(label, *counts))
 
-    if not written:
-        print("No matching per-plan badge aliases; writing the overall badge only", file=sys.stderr)
+    recorded = tuple(map(sum, zip(*results.values())))
+    write_badge(out_dir, "conformance-badge.json", build_badge("Suite snapshot", *recorded))
 
-    # Top-level OIDC Conformance badge — aggregate of every plan in the table.
-    overall = build_overall_badge(results)
-    overall_path = os.path.join(out_dir, "conformance-badge.json")
-    with open(overall_path, "w", encoding="utf-8") as f:
-        json.dump(overall, f)
-        f.write("\n")
-    written.add("conformance-badge.json")
-    print(f"  {'conformance-badge.json':45s}  OIDC Conformance  →  {overall['message']} ({overall['color']})")
 
-    print(f"\nUpdated {len(written)} badge file(s) from supplied summary")
+def write_badge(out_dir, filename, badge):
+    with open(os.path.join(out_dir, filename), "w", encoding="utf-8") as target:
+        json.dump(badge, target)
+        target.write("\n")
+    print(f"{filename}: {badge['label']} — {badge['message']}")
 
 
 if __name__ == "__main__":

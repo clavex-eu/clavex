@@ -2,24 +2,14 @@
 """
 conformance/update-conformance-md.py
 
-Reads the current test results from an OIDF Conformance Suite instance and
-rewrites CONFORMANCE.md at the repo root with an up-to-date table.
-
-Called automatically by the nightly CI job after run-tests.py finishes.
-Can also be run manually:
-
-    python3 conformance/update-conformance-md.py \
-        --suite-url https://www.certification.openid.net \
-        --suite-token <token> \
-        --op-base    https://id.clavex.eu
-
-Outputs: CONFORMANCE.md (repo root)
+Write a new suite-run report. The accepted historical summary and badge files
+are maintained separately and are never updated by this command.
 """
 
 import argparse
 import os
 import re
-import importlib.util
+from pathlib import Path
 from plan_selection import latest_plans
 from manual_review import collect_reviews, render_reviews
 import sys
@@ -32,7 +22,7 @@ import urllib3
 if os.environ.get("SUITE_INSECURE") == "1":
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-OUT_FILE = "CONFORMANCE.md"
+
 
 # Human-readable names for known plan aliases
 PLAN_LABELS = {
@@ -149,42 +139,12 @@ def fetch_results(sess, suite_url):
     return results
 
 
-def build_badge_url(passed, total):
-    """Build a shields.io badge URL for embedding in README."""
-    colour = "red"
-    if total > 0:
-        pct = passed / total
-        if pct >= 0.98:
-            colour = "brightgreen"
-        elif pct >= 0.90:
-            colour = "green"
-        elif pct >= 0.75:
-            colour = "yellow"
-    label = f"OIDC%20Conformance"
-    message = f"{passed}%2F{total}%20tests%20passing"
-    return f"https://img.shields.io/badge/{label}-{message}-{colour}"
-
-
 def render_md(results, op_base, suite_url, run_ts, manual_rows=None):
     """Return the full CONFORMANCE.md content as a string."""
-    total_passed = sum(
-        1 for _, _, mods in results
-        for _, r, _ in mods if r == "PASSED"
-    )
-    total_review = sum(
-        1 for _, _, mods in results
-        for _, r, _ in mods if r == "REVIEW"
-    )
-    total_tests = sum(len(mods) for _, _, mods in results)
-
-    badge_url = build_badge_url(total_passed, total_tests)
     ts_human = run_ts.strftime("%Y-%m-%d %H:%M UTC")
 
     lines = []
     lines.append(f"# Clavex — OIDF Conformance Results\n")
-    lines.append(
-        f"[![OIDC Conformance]({badge_url})]({suite_url})\n"
-    )
     lines.append(
         f"> **Last run:** {ts_human}  |  "
         f"**OP:** `{op_base}`  |  "
@@ -201,8 +161,8 @@ def render_md(results, op_base, suite_url, run_ts, manual_rows=None):
 
     # Summary table
     lines.append("## Summary\n")
-    lines.append("| Plan | Tests | ✅ Passed | 🔍 Review | ❌ Failed | Skipped | Other / incomplete | Pass rate |")
-    lines.append("|------|------:|----------:|----------:|----------:|--------:|-------------------:|----------:|")
+    lines.append("| Plan | Tests | ✅ Passed | 🔍 Review | ❌ Failed | Skipped | Other / incomplete |")
+    lines.append("|------|------:|----------:|----------:|----------:|--------:|-------------------:|")
 
     for alias, label, mods in results:
         p = sum(1 for _, r, _ in mods if r == "PASSED")
@@ -211,9 +171,8 @@ def render_md(results, op_base, suite_url, run_ts, manual_rows=None):
         skipped = sum(1 for _, r, _ in mods if r == "SKIPPED")
         other = len(mods) - p - rv - f - skipped
         t = len(mods)
-        rate = f"{100*p//t}%" if t else "—"  # floor — keep in sync with badge generator
         slug = re.sub(r"[^a-z0-9_-]+", "-", alias.lower())
-        lines.append(f"| [{label}](#{slug}) | {t} | {p} | {rv} | {f} | {skipped} | {other} | **{rate}** |")
+        lines.append(f"| [{label}](#{slug}) | {t} | {p} | {rv} | {f} | {skipped} | {other} |")
 
     lines.append("")
 
@@ -248,13 +207,16 @@ def render_md(results, op_base, suite_url, run_ts, manual_rows=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Update CONFORMANCE.md from suite API")
+    ap = argparse.ArgumentParser(description="Write a new conformance suite-run report")
     ap.add_argument("--suite-url", default="https://localhost.emobix.co.uk:8443")
     ap.add_argument("--suite-token", default=os.environ.get("SUITE_TOKEN"))
     ap.add_argument("--op-base", default="https://id.clavex.eu")
     ap.add_argument("--review-registry", default=None, help="Local per-instance review registry (default: conformance/.local/manual-reviews.jsonl)")
-    ap.add_argument("--out", default=OUT_FILE, help="Output file path")
+    ap.add_argument("--out", type=Path, required=True, help="New report path; existing files are protected")
     args = ap.parse_args()
+
+    if args.out.exists() or args.out.is_symlink():
+        ap.error(f"output already exists: {args.out}")
 
     sess = requests.Session()
     if args.suite_token:
@@ -264,7 +226,7 @@ def main():
     results = fetch_results(sess, args.suite_url)
 
     if not results:
-        print("No plans found — CONFORMANCE.md not updated.", file=sys.stderr)
+        print("No plans found — no report written.", file=sys.stderr)
         sys.exit(0)
 
     run_ts = datetime.now(timezone.utc)
@@ -272,19 +234,16 @@ def main():
     manual_rows = collect_reviews(sess, args.suite_url, results, **review_args)
     md = render_md(results, args.op_base, args.suite_url, run_ts, manual_rows)
 
-    with open(args.out, "w") as f:
-        f.write(md)
+    try:
+        with args.out.open("x", encoding="utf-8") as report:
+            report.write(md)
+    except FileExistsError:
+        ap.error(f"output already exists: {args.out}")
 
     total_passed = sum(
         1 for _, _, mods in results for _, r, _ in mods if r == "PASSED"
     )
     total_tests = sum(len(mods) for _, _, mods in results)
-
-    # Use the same parser/writer as the push-triggered badge workflow.
-    spec = importlib.util.spec_from_file_location("conformance_badges", os.path.join(os.path.dirname(__file__), "update-badges-from-md.py"))
-    badges = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(badges)
-    badges.write_badges(badges.parse_conformance_md(args.out), os.path.dirname(os.path.abspath(args.out)))
 
     print(
         f"Written {args.out}  ({total_passed}/{total_tests} passing, "

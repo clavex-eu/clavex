@@ -1,1 +1,1 @@
-{"schemaVersion": 1, "label": "mTLS", "message": "85%", "color": "yellow"}
+{"schemaVersion": 1, "label": "FAPI 2.0 baseline mTLS", "message": "42/49 automatic passes", "color": "blue"}

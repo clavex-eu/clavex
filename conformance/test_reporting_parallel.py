@@ -28,17 +28,39 @@ class ReportingTests(unittest.TestCase):
         md=report.render_md(results,'https://op.example','https://suite.example',datetime.now(timezone.utc))
         self.assertIn('| Skipped | Other / incomplete |',md)
         self.assertIn('<a id="clavex-fapi"></a>', md)
-        self.assertIn('| 4 | 1 | 0 | 1 | 1 | 1 | **25%** |',md)
+        self.assertIn('| 4 | 1 | 0 | 1 | 1 | 1 |',md)
         self.assertNotIn('they are functionally correct',md)
-        self.assertEqual(badges.build_badge('Test',29,0,100)['message'],'29%')
+        self.assertEqual(badges.build_badge('Test',29,0,100)['message'],'29/100 automatic passes')
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'CONFORMANCE.md';path.write_text(md)
             parsed=badges.parse_conformance_md(str(path));self.assertEqual(parsed,{'clavex-fapi':(1,1,4)})
             with contextlib.redirect_stdout(io.StringIO()):badges.write_badges(parsed,tmp)
-            self.assertEqual(json.loads((Path(tmp)/'conformance-fapi-badge.json').read_text())['message'],'25% · 1 skipped')
-            self.assertEqual(json.loads((Path(tmp)/'conformance-badge.json').read_text())['message'],'1/4 passing')
+            self.assertEqual(json.loads((Path(tmp)/'conformance-fapi-badge.json').read_text())['message'],'1/4 automatic passes · 1 skipped')
+            self.assertEqual(json.loads((Path(tmp)/'conformance-badge.json').read_text())['message'],'1/4 automatic passes · 1 skipped')
             path.write_text('| Plan | Tests | Passed | Review | Failed | Pass rate |\n|---|---|---|---|---|---|\n| clavex-fapi | 4 | 1 | 1 | 0 | 25% |\n')
             self.assertEqual(badges.parse_conformance_md(str(path)),{'clavex-fapi':(1,0,4)},'unknown historical remainder must not be invented as skipped')
+
+    def test_badges_keep_historical_snapshots_and_final_profiles_separate(self):
+        badges=module('update-badges-from-md.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'CONFORMANCE.md'
+            path.write_text(
+                '| Plan | Tests | Passed | Manual approvals | Warning | Skipped | Failed | Not run |\n'
+                '| clavex-fapi-final-dpop | 52 | 45 | 6 | 1 | 0 | 0 | 0 |\n'
+                '| clavex-haip | 63 | 57 | 6 | 0 | 0 | 0 | 0 |\n'
+                '| clavex-fapi2-ciba-poll | 34 | 34 | 0 | 0 | 0 | 0 | 0 |\n'
+                '\n| Plan | Tests | Passed | Skipped |\n'
+                '| clavex-fapi-final-dpop | 52 | 52 | 0 |\n'
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                badges.write_badges(badges.parse_conformance_md(str(path)),tmp)
+            for filename,expected in {
+                'conformance-fapi-final-dpop-badge.json':'45/52 automatic passes',
+                'conformance-haip-badge.json':'57/63 automatic passes',
+                'conformance-ciba-badge.json':'34/34 automatic passes',
+                'conformance-oid4vp-badge.json':'not in snapshot',
+            }.items():
+                self.assertEqual(json.loads((Path(tmp)/filename).read_text())['message'],expected)
 
     def test_report_api_tls_and_oldest_first_plans(self):
         report=module('update-conformance-md.py')

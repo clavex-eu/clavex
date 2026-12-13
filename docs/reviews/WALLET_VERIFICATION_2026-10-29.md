@@ -56,18 +56,7 @@ anche nel validatore OIDC condiviso.
   Questa prova UI riguarda il caso singolo; i risultati multipli sono coperti
   dai test locali di protocollo/CIBA, non da una prova completa su telefono.
 
-Log di questa sessione in `/tmp/clavex-wallet-final-{private,public}-tests.log`,
-`/tmp/clavex-wallet-final-{private,public}-frontend.log`,
-`/tmp/clavex-wallet-public-final-delta.log`,
-`/tmp/clavex-wallet-final-wire-{private,public}.log`,
-`/tmp/clavex-wallet-migration-{roundtrip,guards}.log`,
-`/tmp/clavex-wallet-responsive-{private,public}-build.log` e
-`/tmp/clavex-wallet-ui-responsive-matrix.log`.
-Gli artefatti temporanei non sostituiscono una pipeline CI riproducibile.
-Il laboratorio è stato arrestato dopo l’esportazione delle evidenze; backup
-Mongo della suite e fixture SQL sintetica restano in
-`/tmp/clavex-wallet-conformance-20261029/`, con permessi 0600. Nessun servizio
-del laboratorio è lasciato esposto per eseguire prove con il telefono.
+I log e le fixture sintetiche sono conservati come evidenze storiche. Il laboratorio è stato arrestato dopo l’esportazione dei risultati.
 
 ## Suite OpenID esterna
 

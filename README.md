@@ -1,37 +1,47 @@
 # Clavex
 
-<!-- Conformance badges — auto-updated by nightly CI from CONFORMANCE.md -->
-<!-- Version-scoped reproduction and sanitized evidence are linked below. -->
-[![FAPI 2.0](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-fapi-badge.json)](CONFORMANCE.md)
-[![JARM](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-jarm-badge.json)](CONFORMANCE.md)
-[![mTLS](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-mtls-badge.json)](CONFORMANCE.md)
-[![OID4VCI](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-oid4vci-badge.json)](CONFORMANCE.md)
-[![OID4VP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-oid4vp-badge.json)](CONFORMANCE.md)
-[![HAIP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-haip-badge.json)](CONFORMANCE.md)
-[![FAPI-CIBA](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-ciba-badge.json)](CONFORMANCE.md)
-[![OpenID Federation](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-federation-badge.json)](CONFORMANCE.md)
-[![OIDC Conformance](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-badge.json)](CONFORMANCE.md)
-[![Auth uptime](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fupptime%2FHEAD%2Fapi%2Fauth%2Fuptime.json)](https://status.clavex.eu)
-[![Auth response time](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fupptime%2FHEAD%2Fapi%2Fauth%2Fresponse-time.json)](https://status.clavex.eu)
-[![Discord](https://img.shields.io/discord/1522651912183480533?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/WT8pRXHgjC)
+<!-- Historical profile counts are generated from the named snapshot in CONFORMANCE.md. -->
+**Historical OpenID Foundation suite snapshot** (3 November 2026, 20 selected plans): 609 automatic passes, 72 manual approvals, 6 warnings, 30 upstream skips, 0 failures and 0 not run. See the [versioned results](CONFORMANCE.md) and [3.1.0 capability scope](https://docs.clavex.eu/reference/verification.html#release-310). The suite run predates 3.1.0 and establishes no official certification.
+
+[![Historical Suite snapshot](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-badge.json)](CONFORMANCE.md#summary)
+[![Historical Baseline DPoP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-fapi-badge.json)](CONFORMANCE.md#summary)
+[![Historical Baseline mTLS](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-mtls-badge.json)](CONFORMANCE.md#summary)
+[![Historical Baseline JARM](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-jarm-badge.json)](CONFORMANCE.md#summary)
+[![Historical FAPI Final DPoP](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-fapi-final-dpop-badge.json)](CONFORMANCE.md#summary)
+[![Historical FAPI Final mTLS](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-fapi-final-mtls-badge.json)](CONFORMANCE.md#summary)
+[![Historical FAPI Message Signing Final](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-fapi-message-signing-final-badge.json)](CONFORMANCE.md#summary)
+[![Historical FAPI-CIBA Poll](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-ciba-badge.json)](CONFORMANCE.md#summary)
+[![Historical HAIP SD-JWT issuer](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-haip-badge.json)](CONFORMANCE.md#summary)
+[![Historical OID4VCI issuer](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-oid4vci-badge.json)](CONFORMANCE.md#summary)
+[![Historical Federation OP (alpha suite)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fclavex-eu%2Fclavex%2Fmain%2Fconformance-federation-badge.json)](CONFORMANCE.md#summary)
+
+The separate [29 October OID4VP and pre-authorized OID4VCI evaluation](docs/reviews/wallet-conformance-2026-10-29.json) used selected SD-JWT VC cases. The combined record contains 17 PASSED, 1 REVIEW and 2 FAILED. It is outside this badge baseline.
 
 **Inspect version-scoped conformance results (not a blanket certification claim):** [versioned procedure and evidence](conformance/REPRODUCIBILITY.md).
 
-**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. Clavex 3.0.2 combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
+**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. Clavex 3.1.0 combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
 
 > Built in Go. Operate the identity plane under your control, with explicit tenant boundaries, trusted counterparties and signing custody. External identity providers, delivery services and selected integrations retain their own operational dependencies.
 
-Current stable: **[3.0.2](https://github.com/clavex-eu/clavex/releases/tag/v3.0.2)** · [Introducing Clavex 3.0](https://clavex.eu/blog/introducing-clavex-3-beyond-human-identity.html) · [Italiano](https://clavex.eu/blog/clavex-3-oltre-identita-umana.html)
+Current stable: **[3.1.0](https://github.com/clavex-eu/clavex/releases/tag/v3.1.0)** · [Introducing Clavex 3.0](https://clavex.eu/blog/introducing-clavex-3-beyond-human-identity.html) · [Italiano](https://clavex.eu/blog/clavex-3-oltre-identita-umana.html) · [3.1 capability and evidence guide](https://docs.clavex.eu/reference/verification.html#release-310)
 
 ---
 
+## What's new in 3.1
+
+- Outbound SCIM records durable delivery intents and checks the resource revision, recipient and outbound policy before each attempt. Recipients should handle duplicates after a lost response.
+- Incremental projections account for late commits and use journal-backed checkpoints for replay and recovery. Core, Edge and Worker responsibilities remain in one standalone runtime.
+- Audit V2 offers opt-in signed checkpoints, exact event membership, legal holds and guarded purge. Activation requires restricted roles, verification-key history, independently retained receipts, monitoring and reviewed operating procedures.
+- The experimental WAG draft 02 receiver is opt-in and disabled by default. Scoped AgentRegistrar interoperability used an independent resource verifier. One-use SQL receipts limit replay. A stolen bearer assertion can still win its first redemption, and resource servers need dedicated verification. Production activation requires a separate security decision.
+- Future shared migrations come from one canonical catalog and deterministic public export. Each distribution retains its own immutable history. The 3.1 upgrade reaches schema 225 and requires the safeguards below.
+
 ## Quick Start
 
-Start with the [controlled self-hosted installation guide](https://docs.clavex.eu/quickstart/docker.html). Download the reviewed [3.0.2 installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/install.sh) or [corrected Compose asset](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/docker-compose.minimal.yml) and verify the [distribution checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/distribution-3.0.2-sha256.txt) before use. Review scripts before execution; configure PostgreSQL, Redis, public issuer/TLS and persistent key custody for your environment.
+Start with the [controlled self-hosted installation guide](https://docs.clavex.eu/quickstart/docker.html). Download the reviewed [3.1.0 installer](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/install-3.1.0.sh) or [corrected Compose asset](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/docker-compose.minimal.3.1.0.yml) and verify the [distribution checksums](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/SHA256SUMS) before use. Review scripts before execution; configure PostgreSQL, Redis, public issuer/TLS and persistent key custody for your environment.
 
-Official images are `ghcr.io/clavex-eu/clavex:3.0.2` and `ghcr.io/clavex-eu/clavex-frontend:3.0.2`. The console uses same-origin API URLs by default and supports an explicit runtime API origin as documented; no rebuild is required for a different hostname.
+Official images are `ghcr.io/clavex-eu/clavex:3.1.0` and `ghcr.io/clavex-eu/clavex-frontend:3.1.0`. The console uses same-origin API URLs by default and supports an explicit runtime API origin as documented; no rebuild is required for a different hostname.
 
-For 3.0.x upgrades, prevent concurrent execution of unpatched migration/startup writers. A dirty ledger must be investigated, not automatically cleared; see the [3.0.2 upgrade precautions](https://github.com/clavex-eu/clavex/blob/v3.0.2/CHANGELOG.md).
+Before upgrading, drain old replicas and migration/source writers. Snapshot PostgreSQL, configuration and key custody together. Plan a maintenance window for migration 224, provision `pg_trgm`, use one migration owner and retain restricted runtime and journal privileges. Drain or reconcile pre-220 private-network SCIM deliveries. Verify clean schema 225 before restoring writers. See the [3.1 upgrade and recovery guidance](https://docs.clavex.eu/releases/3.1.0.html#upgrade).
 
 Integrating an application? Follow the [OIDC and PKCE guide](https://docs.clavex.eu/quickstart/oidc.html). Existing application scaffolds are separate from server installation and still require an appropriately registered client.
 
@@ -89,7 +99,10 @@ SPID/CIE, FranceConnect, BundID, Cl@ve, DigiD, itsme and Sweden Connect retain t
 | **JARM** | JWT-secured authorization responses (signed + encrypted) |
 | **mTLS** | Mutual TLS client authentication; certificate-bound tokens |
 | **PKCE** | S256 code challenge; enforced for public clients |
-| **Conformance** | See [CONFORMANCE.md](CONFORMANCE.md) for full OIDF suite results |
+| **CIBA Core Poll** | Configured client and approval channel. The client polls the token endpoint. |
+| **FAPI-CIBA Poll** | Configured high-assurance Poll profile. Its historical suite result covers Poll only. |
+| **HAIP issuer** | The historical HAIP plan evaluated a configured SD-JWT issuer. Generic mdoc issuance has separate evidence and does not qualify every HAIP/ISO mdoc requirement. |
+| **Conformance** | See [CONFORMANCE.md](CONFORMANCE.md) for selected historical OIDF suite results |
 
 ### 🛡️ Threat Intelligence & Risk
 | Feature | Notes |
@@ -122,7 +135,7 @@ SPID/CIE, FranceConnect, BundID, Cl@ve, DigiD, itsme and Sweden Connect retain t
 | Feature | Notes |
 |---|---|
 | **AuthZen 1.0** | Standards-compliant PDP + PIP evaluation endpoint |
-| **Fine-Grained AuthZ** | OpenFGA-compatible tuple store; Check / Write / Read / model editor |
+| **Fine-Grained AuthZ** | Built-in RBAC and policy evaluation. Optional relationship-based authorization uses a separately operated OpenFGA service for tuple, model and check operations. |
 | **RBAC** | Role-based access control with composite roles and group mappings |
 | **Policy Engine** | CEL-based policy expressions; visual policy editor; batch simulation |
 
@@ -229,12 +242,12 @@ Published companion components retain their own versioning and licences:
 
 | Component | Version | Source / distribution |
 |---|---|---|
-| Server / console | 3.0.2 | [Stable release](https://github.com/clavex-eu/clavex/releases/tag/v3.0.2) |
+| Server / console | 3.1.0 | [Stable release](https://github.com/clavex-eu/clavex/releases/tag/v3.1.0) |
 | Go SDK | 0.5.0 | [clavex-sdk-go](https://github.com/clavex-eu/clavex-sdk-go) |
 | Node SDK | 2.0.0 | [@clavex/sdk](https://www.npmjs.com/package/@clavex/sdk) |
 | React SDK | 1.1.1 | [@clavex/react](https://www.npmjs.com/package/@clavex/react) |
 | Terraform provider | 0.4.0 | [Registry](https://registry.terraform.io/providers/clavex-eu/clavex/latest) · [source](https://github.com/clavex-eu/terraform-provider-clavex) |
-| Helm chart | 0.2.1 | [Chart; override images for 3.0.2](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) |
+| Helm chart | 0.2.1 | [Chart; override images for 3.1.0](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/clavex-0.2.1.tgz) |
 | Kubernetes Operator | 0.2.0 | [clavex-operator](https://github.com/clavex-eu/clavex-operator) |
 | Examples | Repository-specific | [clavex-examples](https://github.com/clavex-eu/clavex-examples); inspect each example's requirements and licence |
 
@@ -281,7 +294,7 @@ Use the official versioned backend and frontend images listed above with the doc
 
 A Helm chart is in `helm/clavex/`. For managed deployments contact [sales@clavex.eu](mailto:sales@clavex.eu).
 
-[Helm 0.2.1](https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz) retains its 3.0.1 image defaults. Select `--set image.tag=3.0.2` and, when the frontend is enabled, `--set frontend.image.tag=3.0.2`. Use the CI-published [Compose](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/docker-compose.minimal.yml) and [Bash installer](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/install.sh) ([checksums](https://github.com/clavex-eu/clavex/releases/download/v3.0.2/distribution-3.0.2-sha256.txt)). Versioned source and release installer/Compose assets match; review scripts before execution.
+[Helm 0.2.1](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/clavex-0.2.1.tgz) retains its 3.0.1 image defaults. Apply the [digest-pinned 3.1.0 values](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/helm-images-3.1.0.yaml) and set `frontend.enabled=true` to deploy the console. Use the CI-published [Compose](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/docker-compose.minimal.3.1.0.yml) and [Bash installer](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/install-3.1.0.sh) ([checksums](https://github.com/clavex-eu/clavex/releases/download/v3.1.0/SHA256SUMS)). The release files bind the qualified image digests. Check the release provenance for the original build revisions and their correspondence to the tagged source.
 
 The distroless backend has no in-container healthcheck executable. Probe `/healthz` (liveness) and `/readyz` (database readiness) from the host or monitoring system, for example `curl --fail http://127.0.0.1:8080/readyz` where the service is bound locally. Compose container state alone is not readiness. The installer retains its host-side liveness wait; Helm uses Kubernetes HTTP probes. No shell or HTTP client is added to the backend image.
 
@@ -355,6 +368,6 @@ Please report vulnerabilities responsibly. See [SECURITY.md](SECURITY.md).
 
 ### Experimental post-quantum foundation
 
-Clavex 3.0.2 uses Go 1.27.4 native `crypto/mldsa` for ML-DSA-65, encrypted seed custody and RFC 9964 AKP public JWKs. PQC is disabled by default; OAuth/OIDC signing remains classical. Historical experimental PQC keys are deliberately invalidated during the documented upgrade; classical keys are unaffected. Mixed-JWKS consumers require explicit compatibility testing.
+Clavex 3.1.0 uses Go 1.27.5 native `crypto/mldsa` for ML-DSA-65, encrypted seed custody and RFC 9964 AKP public JWKs. PQC is disabled by default; OAuth/OIDC signing remains classical. Historical experimental PQC keys are deliberately invalidated during the documented upgrade; classical keys are unaffected. Mixed-JWKS consumers require explicit compatibility testing.
 
 Native HTTPS separately prefers TLS 1.3 `X25519MLKEM768` with classical fallback. This does not configure external ingress TLS or establish FIPS module validation, certification or regulatory compliance. See [PQC scope, upgrade and rollback limitations](docs/PQC-ROADMAP.md).

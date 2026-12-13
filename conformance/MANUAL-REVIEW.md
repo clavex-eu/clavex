@@ -110,9 +110,9 @@ the suite database. Keep a private backup of this registry and the evidence.
 
 ```sh
 make conformance-status
-# Or regenerate the full report and its existing automatic-result badges:
+# Or write a new run report. Choose a new filename for each collection:
 conformance/.venv/bin/python conformance/update-conformance-md.py \
-  --suite-url "$SUITE_URL"
+  --suite-url "$SUITE_URL" --out conformance/.local/review-results.md
 ```
 
 Both report paths include a separate **Local manual verification** section,
