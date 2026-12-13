@@ -196,6 +196,29 @@ type azBatchEvalResponse struct {
 
 // ── Evaluation endpoint ───────────────────────────────────────────────────────
 
+// resolveSubject applies the same organization boundary before evaluation
+// and attribute enrichment. A foreign UUID is indistinguishable from a miss.
+func (h *AuthZenHandler) resolveSubject(ctx context.Context, orgID uuid.UUID, subject string) (*models.User, error) {
+	if id, err := uuid.Parse(subject); err == nil {
+		return h.users.GetForOrg(ctx, id, orgID)
+	}
+	return h.users.GetByEmail(ctx, orgID, subject)
+}
+
+// requireNotRevoked never treats an unavailable or late answer as clearance.
+func (h *AuthZenHandler) requireNotRevoked(ctx context.Context, jti string) error {
+	check, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	revoked, err := h.store.IsRevoked(check, jti)
+	if err != nil || check.Err() != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if revoked {
+		return echo.NewHTTPError(http.StatusUnauthorized, "token has been revoked")
+	}
+	return nil
+}
+
 // evalOne resolves a single AuthZen evaluation request against the org's policy.
 //
 // Resource-type dispatch (Zanzibar pattern):
@@ -233,37 +256,16 @@ func (h *AuthZenHandler) evalOne(
 	}
 
 	// ── Resolve subject user ──────────────────────────────────────────────────
-	var (
-		userMFAEnrolled bool
-		userLastLogin   *time.Time
-		userActive      bool
-		userID          uuid.UUID
-	)
-
-	subjectID := req.Subject.ID
-	parsed, parseErr := uuid.Parse(subjectID)
-	if parseErr != nil {
-		u, err := h.users.GetByEmail(ctx, org.ID, subjectID)
-		if err != nil {
-			return deny("subject not found")
-		}
-		userID = u.ID
-		userActive = u.IsActive
-		userLastLogin = u.LastLoginAt
-	} else {
-		userID = parsed
-		u, err := h.users.GetByID(ctx, userID)
-		if err != nil {
-			return deny("subject not found")
-		}
-		userActive = u.IsActive
-		userLastLogin = u.LastLoginAt
+	user, err := h.resolveSubject(ctx, org.ID, req.Subject.ID)
+	if err != nil {
+		return deny("subject not found")
 	}
-
-	if !userActive {
+	if !user.IsActive {
 		return deny("subject account is disabled")
 	}
 
+	userID := user.ID
+	var userMFAEnrolled bool
 	if count, err := h.mfa.CountConfirmedByUser(ctx, userID); err == nil {
 		userMFAEnrolled = count > 0
 	}
@@ -304,7 +306,7 @@ func (h *AuthZenHandler) evalOne(
 		UserID:      userID.String(),
 		MFAEnrolled: userMFAEnrolled,
 		NewCountry:  newCountry,
-		LastLoginAt: userLastLogin,
+		LastLoginAt: user.LastLoginAt,
 		RequestTime: evalTime,
 	}
 
@@ -583,8 +585,8 @@ func (h *AuthZenHandler) Evaluate(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
 	}
-	if revoked, _ := h.store.IsRevoked(ctx, jti); revoked {
-		return echo.NewHTTPError(http.StatusUnauthorized, "token has been revoked")
+	if err := h.requireNotRevoked(ctx, jti); err != nil {
+		return err
 	}
 
 	// ── 2. Parse body ────────────────────────────────────────────────────────
@@ -639,8 +641,8 @@ func (h *AuthZenHandler) EvaluateBatch(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
 	}
-	if revoked, _ := h.store.IsRevoked(ctx, jti); revoked {
-		return echo.NewHTTPError(http.StatusUnauthorized, "token has been revoked")
+	if err := h.requireNotRevoked(ctx, jti); err != nil {
+		return err
 	}
 
 	// ── 2. Parse body ────────────────────────────────────────────────────────
@@ -784,8 +786,8 @@ func (h *AuthZenHandler) SubjectAttributes(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusUnauthorized, "invalid or expired access token")
 	}
-	if revoked, _ := h.store.IsRevoked(ctx, jti); revoked {
-		return echo.NewHTTPError(http.StatusUnauthorized, "token has been revoked")
+	if err := h.requireNotRevoked(ctx, jti); err != nil {
+		return err
 	}
 
 	// ── 2. Resolve org ───────────────────────────────────────────────────────
@@ -795,17 +797,8 @@ func (h *AuthZenHandler) SubjectAttributes(c echo.Context) error {
 	}
 
 	// ── 3. Resolve subject ───────────────────────────────────────────────────
-	var user *models.User
-	if uid, parseErr := uuid.Parse(subParam); parseErr == nil {
-		user, err = h.users.GetByID(ctx, uid)
-	} else {
-		user, err = h.users.GetByEmail(ctx, org.ID, subParam)
-	}
+	user, err := h.resolveSubject(ctx, org.ID, subParam)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "subject not found")
-	}
-	// Ensure the user belongs to the requested org.
-	if user.OrgID != org.ID {
 		return echo.NewHTTPError(http.StatusNotFound, "subject not found")
 	}
 

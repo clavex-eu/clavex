@@ -134,7 +134,7 @@ SPID/CIE, FranceConnect, BundID, Cl@ve, DigiD, itsme and Sweden Connect retain t
 ### ⚖️ Authorization
 | Feature | Notes |
 |---|---|
-| **AuthZen 1.0** | Standards-compliant PDP + PIP evaluation endpoint |
+| **AuthZEN** | Tenant-scoped evaluation, ordered batches and subject attributes. PEPs must deny access on HTTP 503, timeout or indeterminate responses. Never reuse a previous allow or cached attributes to bypass a failed check. |
 | **Fine-Grained AuthZ** | Built-in RBAC and policy evaluation. Optional relationship-based authorization uses a separately operated OpenFGA service for tuple, model and check operations. |
 | **RBAC** | Role-based access control with composite roles and group mappings |
 | **Policy Engine** | CEL-based policy expressions; visual policy editor; batch simulation |
