@@ -282,7 +282,7 @@ func MergeJWKS(classical, pqcKey []byte) []byte {
 		sep = 0 // empty keys array — no comma
 	}
 
-	result := make([]byte, 0, len(classical)+len(pqcKey)+2)
+	result := make([]byte, 0, len(classical))
 	result = append(result, base...)
 	if sep != 0 {
 		result = append(result, sep)

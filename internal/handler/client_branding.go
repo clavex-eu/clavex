@@ -28,10 +28,14 @@ func NewClientBrandingHandler(pool *pgxpool.Pool) *ClientBrandingHandler {
 // Get returns the branding override for a specific OIDC client.
 // GET /api/v1/organizations/:org_id/clients/:client_id/branding
 func (h *ClientBrandingHandler) Get(c echo.Context) error {
-	if _, err := uuid.Parse(c.Param("org_id")); err != nil {
+	org, err := uuid.Parse(c.Param("org_id"))
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid org_id")
 	}
 	clientID := c.Param("client_id")
+	if _, err := h.clients.GetForOrg(c.Request().Context(), clientID, org); err != nil {
+		return echo.ErrNotFound
+	}
 
 	b, err := h.clientBranding.Get(c.Request().Context(), clientID)
 	if err != nil {
@@ -46,10 +50,14 @@ func (h *ClientBrandingHandler) Get(c echo.Context) error {
 // Put creates or updates per-client branding.
 // PUT /api/v1/organizations/:org_id/clients/:client_id/branding
 func (h *ClientBrandingHandler) Put(c echo.Context) error {
-	if _, err := uuid.Parse(c.Param("org_id")); err != nil {
+	org, err := uuid.Parse(c.Param("org_id"))
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid org_id")
 	}
 	clientID := c.Param("client_id")
+	if _, err := h.clients.GetForOrg(c.Request().Context(), clientID, org); err != nil {
+		return echo.ErrNotFound
+	}
 
 	var req models.ClientBranding
 	if err := c.Bind(&req); err != nil {
@@ -67,10 +75,14 @@ func (h *ClientBrandingHandler) Put(c echo.Context) error {
 // Delete removes the per-client branding override (falls back to org branding).
 // DELETE /api/v1/organizations/:org_id/clients/:client_id/branding
 func (h *ClientBrandingHandler) Delete(c echo.Context) error {
-	if _, err := uuid.Parse(c.Param("org_id")); err != nil {
+	org, err := uuid.Parse(c.Param("org_id"))
+	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid org_id")
 	}
 	clientID := c.Param("client_id")
+	if _, err := h.clients.GetForOrg(c.Request().Context(), clientID, org); err != nil {
+		return echo.ErrNotFound
+	}
 	if err := h.clientBranding.Delete(c.Request().Context(), clientID); err != nil {
 		return echo.ErrInternalServerError
 	}
@@ -126,6 +138,15 @@ func (h *ClientBrandingHandler) ResolveBranding(c echo.Context) error {
 
 	// Layer 1 (highest priority): client branding override
 	if clientID != "" {
+		if orgIDStr != "" {
+			id, e := uuid.Parse(orgIDStr)
+			if e != nil {
+				return echo.ErrBadRequest
+			}
+			if _, err := h.clients.GetForOrg(ctx, clientID, id); err != nil {
+				return echo.ErrNotFound
+			}
+		}
 		if cb, err := h.clientBranding.Get(ctx, clientID); err == nil && cb != nil {
 			if cb.CompanyName != nil {
 				resp.CompanyName = cb.CompanyName

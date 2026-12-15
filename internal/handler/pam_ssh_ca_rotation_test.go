@@ -134,6 +134,7 @@ func TestRequireAgentScope(t *testing.T) {
 
 	orgID := uuid.New()
 	future := time.Now().Add(time.Hour)
+	owner := uuid.New()
 
 	baseClaims := func() map[string]any {
 		return map[string]any{
@@ -141,13 +142,13 @@ func TestRequireAgentScope(t *testing.T) {
 			"org_id":       orgID.String(),
 			"scope":        "mcp:read " + ScopeSSHCARotationManage,
 			"agent_id":     "keel-fleet",
-			"delegated_by": uuid.New().String(),
+			"delegated_by": owner.String(), "sub": owner.String(), "iss": "https://issuer.example", "aud": []string{"https://issuer.example"},
 		}
 	}
 	okHandler := func() *PAMSSHCARotationHandler {
 		return &PAMSSHCARotationHandler{
 			signer:    stubSigner{pub: &priv.PublicKey},
-			agentRepo: fakeAgentLookup{rec: &models.AgentToken{IsRevoked: false}},
+			agentRepo: fakeAgentLookup{rec: &models.AgentToken{OrgID: orgID, UserID: owner, Scope: ScopeSSHCARotationManage, AgentID: "keel-fleet", ExpiresAt: future}},
 		}
 	}
 
@@ -158,6 +159,18 @@ func TestRequireAgentScope(t *testing.T) {
 		assert.True(t, called)
 	})
 
+	for _, name := range []string{"aud", "sub", "agent_id"} {
+		t.Run("binding "+name, func(t *testing.T) {
+			c := baseClaims()
+			c[name] = "unrelated"
+			if name == "aud" {
+				c[name] = []string{"https://remote.example"}
+			}
+			called, err := runMiddleware(okHandler(), mintToken(t, priv, c, future), orgID.String())
+			assert.False(t, called)
+			assert.Equal(t, http.StatusForbidden, httpCode(err))
+		})
+	}
 	t.Run("missing scope is 403", func(t *testing.T) {
 		c := baseClaims()
 		c["scope"] = "mcp:read mcp:write"

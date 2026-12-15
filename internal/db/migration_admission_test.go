@@ -297,3 +297,11 @@ func TestUncommittedMigrationCannotBeForcedClean(t *testing.T) {
 	require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM public.clavex_schema_recoveries WHERE action='retry' AND failed_version=$1`, c.Version).Scan(&count))
 	require.Equal(t, 1, count)
 }
+
+func TestExactDirtyPosition(t *testing.T) {
+	require.True(t, matchesDirtyPosition(230, true, 230))
+	require.False(t, matchesDirtyPosition(230, false, 230))
+	require.False(t, matchesDirtyPosition(230, true, 229))
+	require.False(t, matchesDirtyPosition(-1, true, ^uint(0)))
+	require.False(t, matchesDirtyPosition(-1, true, uint(0xffffffff)))
+}

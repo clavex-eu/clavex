@@ -45,7 +45,7 @@ func NewWSFedHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.Universal
 		samlR:  repository.NewSAMLRepository(pool),
 		orgR:   repository.NewOrgRepository(pool),
 		userR:  repository.NewUserRepository(pool),
-		store:  session.NewStore(rdb),
+		store:  session.NewStore(rdb).WithHumanAuthority(pool),
 	}
 }
 

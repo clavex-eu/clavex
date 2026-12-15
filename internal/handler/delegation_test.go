@@ -46,6 +46,13 @@ type delegationFixture struct {
 
 func newDelegationFixture(t *testing.T) *delegationFixture {
 	t.Helper()
+	return newRestrictedLoginFixture(t, true)
+}
+
+// A browser login needs the real restricted handler and client keys, but
+// does not need a delegation binding or maintenance-owner teardown rights.
+func newRestrictedLoginFixture(t *testing.T, withDelegation bool) *delegationFixture {
+	t.Helper()
 	// Admit the existing restricted-role fixture before creating organizations,
 	// bcrypt passwords and keys. Missing authority must not consume resources
 	// or mutate SQL only to reach the same existing skip later.
@@ -55,15 +62,17 @@ func newDelegationFixture(t *testing.T) *delegationFixture {
 	}
 	f := &delegationFixture{crossOrgHTTP: newCrossOrgHTTP(t)}
 	ctx := context.Background()
-	// Cleanup is scoped to this fixture; never touches other worktrees/services.
-	t.Cleanup(func() {
-		for _, table := range []string{"delegation_events", "delegation_proofs", "delegation_intents", "delegation_grants", "delegation_consents", "delegation_binding_versions"} {
-			_, e := f.pool.Exec(ctx, `DELETE FROM identity.`+table+` WHERE binding_id IN (SELECT b.id FROM identity.delegation_bindings b JOIN identity.cross_org_trusts tr ON tr.id=b.trust_id WHERE tr.source_org_id=$1)`, f.org.ID)
+	if withDelegation {
+		// Cleanup is scoped to this fixture; never touches other worktrees/services.
+		t.Cleanup(func() {
+			for _, table := range []string{"delegation_events", "delegation_proofs", "delegation_intents", "delegation_grants", "delegation_consents", "delegation_binding_versions"} {
+				_, e := f.pool.Exec(ctx, `DELETE FROM identity.`+table+` WHERE binding_id IN (SELECT b.id FROM identity.delegation_bindings b JOIN identity.cross_org_trusts tr ON tr.id=b.trust_id WHERE tr.source_org_id=$1)`, f.org.ID)
+				require.NoError(t, e)
+			}
+			_, e := f.pool.Exec(ctx, `DELETE FROM identity.delegation_bindings WHERE trust_id IN (SELECT id FROM identity.cross_org_trusts WHERE source_org_id=$1)`, f.org.ID)
 			require.NoError(t, e)
-		}
-		_, e := f.pool.Exec(ctx, `DELETE FROM identity.delegation_bindings WHERE trust_id IN (SELECT id FROM identity.cross_org_trusts WHERE source_org_id=$1)`, f.org.ID)
-		require.NoError(t, e)
-	})
+		})
+	}
 	f.handler.cfg.Auth.AdminSecret = "a2d2-isolated-admin-test-signing-secret"
 	f.gate = delegation.Gate{Enabled: true, InstallationID: uuid.New(), Lineage: uuid.New(), Epoch: uuid.NewString(), NotBefore: time.Now().Add(-time.Hour).Truncate(time.Second)}
 	f.handler.cfg.Auth.DelegationGateFile = filepath.Join(t.TempDir(), "gate.json")
@@ -76,7 +85,9 @@ func newDelegationFixture(t *testing.T) *delegationFixture {
 	runtimeHandler := NewOIDCHandler(f.handler.cfg, runtimePool, f.handler.rdb, f.handler.tc.Keys)
 	runtimeHandler.WithOrgSigners(oidc.NewOrgSignerCacheFromKEK(runtimePool, [32]byte{91}, f.handler.tc.Keys))
 	f.installHandler(runtimeHandler)
-	f.writeGate(t, f.gate)
+	if withDelegation {
+		f.writeGate(t, f.gate)
+	}
 
 	for _, pair := range []struct {
 		cl  *models.OIDCClient
@@ -95,6 +106,9 @@ func newDelegationFixture(t *testing.T) *delegationFixture {
 		require.NoError(t, err)
 		_, err = f.pool.Exec(ctx, `UPDATE oidc_clients SET token_endpoint_auth_method='private_key_jwt',jwks=$2,access_token_ttl=30,refresh_token_ttl=3600 WHERE client_id=$1`, pair.cl.ClientID, data)
 		require.NoError(t, err)
+	}
+	if !withDelegation {
+		return f
 	}
 	f.adminA = f.adminToken(t, f.org, false, nil)
 	f.adminB = f.adminToken(t, f.other, false, nil)

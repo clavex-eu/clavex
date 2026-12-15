@@ -526,8 +526,11 @@ func (r *OID4WRepository) GetOfferByAccessToken(ctx context.Context, tokenHash s
 }
 
 func (r *OID4WRepository) SetOfferAccessToken(ctx context.Context, offerID uuid.UUID, tokenHash string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE credential_offers SET access_token_hash=$1, access_token_expires_at=NOW()+INTERVAL '5 minutes'
-	 WHERE id=$2 AND status='pending' AND access_token_hash IS NULL AND expires_at>NOW()`, tokenHash, offerID)
+	tag, err := r.pool.Exec(ctx, `WITH locked AS MATERIALIZED (
+	    SELECT id,expires_at FROM credential_offers WHERE id=$2 FOR UPDATE
+	 )
+	 UPDATE credential_offers AS o SET access_token_hash=$1, access_token_expires_at=clock_timestamp()+INTERVAL '5 minutes'
+	 FROM locked WHERE o.id=locked.id AND o.status='pending' AND o.access_token_hash IS NULL AND locked.expires_at>clock_timestamp()`, tokenHash, offerID)
 	if err == nil && tag.RowsAffected() != 1 {
 		return pgx.ErrNoRows
 	}
@@ -1732,5 +1735,13 @@ func (r *OID4WRepository) ClearExpiredPresentationKeys(ctx context.Context) erro
  AND expires_at<=clock_timestamp() ORDER BY expires_at LIMIT 256 FOR UPDATE SKIP LOCKED
  ) UPDATE presentation_sessions s SET response_key_ciphertext=NULL
  FROM expired e WHERE s.id=e.id`)
+	return err
+}
+
+// BurnUnexchangedOffer applies the PIN attempt limit without consuming an
+// issuance authorization already established by another transaction.
+func (r *OID4WRepository) BurnUnexchangedOffer(ctx context.Context, orgID, id uuid.UUID) error {
+	_, err := r.pool.Exec(ctx, `UPDATE credential_offers SET status='used'
+	 WHERE org_id=$1 AND id=$2 AND status='pending' AND access_token_hash IS NULL`, orgID, id)
 	return err
 }

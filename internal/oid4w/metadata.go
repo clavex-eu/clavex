@@ -8,6 +8,9 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 )
 
+// CredentialBatchSize bounds the proofs in one Final credential request.
+const CredentialBatchSize = 3
+
 // CredentialIssuerMetadata is serialised at
 //
 //	GET /:org_slug/.well-known/openid-credential-issuer
@@ -443,7 +446,7 @@ func BuildIssuerMetadata(baseURL, orgSlug string, configs []models.CredentialCon
 		NonceEndpoint:                     fmt.Sprintf("%s/oid4vci/nonce", issuerURL),
 		CredentialResponseEncryption:      encResponseMeta,
 		CredentialRequestEncryption:       buildCredentialRequestEncryption(),
-		BatchCredentialIssuance:           &BatchCredentialIssuanceMeta{BatchSize: 3},
+		BatchCredentialIssuance:           &BatchCredentialIssuanceMeta{BatchSize: CredentialBatchSize},
 		CredentialConfigurationsSupported: supported,
 	}
 }

@@ -29,13 +29,14 @@ var acceptInvitationForm = template.Must(template.New("accept-invitation").Parse
 
 // InvitationHandler manages org invitations.
 type InvitationHandler struct {
+	browsers    repository.BrowserRevoker
 	invitations *repository.InvitationRepository
 	orgs        *repository.OrgRepository
 	smtp        *repository.SMTPRepository
 }
 
-func NewInvitationHandler(pool *pgxpool.Pool) *InvitationHandler {
-	return &InvitationHandler{
+func NewInvitationHandler(pool *pgxpool.Pool, b repository.BrowserRevoker) *InvitationHandler {
+	return &InvitationHandler{browsers: b,
 		invitations: repository.NewInvitationRepository(pool),
 		orgs:        repository.NewOrgRepository(pool),
 		smtp:        repository.NewSMTPRepository(pool),
@@ -179,7 +180,7 @@ func (h *InvitationHandler) Accept(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusGone, "invitation already accepted")
 	}
 
-	user, err := h.invitations.Accept(c.Request().Context(), inv, req.FirstName, req.LastName, req.Password)
+	user, err := h.invitations.Accept(c.Request().Context(), inv, req.FirstName, req.LastName, req.Password, h.browsers)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}

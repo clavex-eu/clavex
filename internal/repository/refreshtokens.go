@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,6 +46,8 @@ type RefreshToken struct {
 
 // CreateRefreshTokenParams holds the fields for creating a refresh token.
 type CreateRefreshTokenParams struct {
+	Pending    string
+	Device     bool
 	OrgID      uuid.UUID
 	ClientID   string
 	UserID     *uuid.UUID
@@ -78,8 +82,17 @@ func NewRefreshTokenRepository(pool *pgxpool.Pool) *RefreshTokenRepository {
 }
 
 func (r *RefreshTokenRepository) Create(ctx context.Context, p CreateRefreshTokenParams) error {
+	if p.Pending != "" {
+		return r.issuePending(ctx, p)
+	}
+	if p.UserID != nil {
+		var bound bool
+		if err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT true FROM sessions.human_family_bindings WHERE org_id=$1 AND user_id=$2 AND client_id=$3 AND family_id=$4`, p.OrgID, *p.UserID, p.ClientID, p.FamilyID).Scan(&bound); err != nil {
+			return err
+		}
+	}
 	_, err := queryForContext(ctx, r.pool).Exec(ctx, `
-		INSERT INTO refresh_tokens
+ INSERT INTO refresh_tokens
 			(org_id, client_id, user_id, family_id, token_hash, scope, expires_at,
 			 dpop_jkt, mtls_x5t_s256, attest_jkt, user_agent, ip_address, device_name, last_seen_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
@@ -152,11 +165,45 @@ func (r *RefreshTokenRepository) RevokeByID(ctx context.Context, id uuid.UUID) e
 	return err
 }
 
-// ConsumeForRotation preserves normal OAuth rotation while distinguishing it
-// from explicit source-authority revocation for delegated grants.
+var ErrRotationUnavailable = errors.New("refresh token no longer active")
+
+// Rotate joins an existing federation transaction where applicable. Lock the
+// subject before consuming the predecessor, so reset either sees the committed
+// successor or invalidates the predecessor before it can rotate.
+func (r *RefreshTokenRepository) Rotate(ctx context.Context, rt *RefreshToken, persist func(context.Context) error) error {
+	return pgx.BeginFunc(ctx, queryForContext(ctx, r.pool), func(tx pgx.Tx) error {
+		if rt.UserID != nil {
+			if err := lockHumanSource(ctx, tx); err != nil {
+				return err
+			}
+			var id uuid.UUID
+			if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE org_id=$1 AND id=$2 FOR SHARE`, rt.OrgID, *rt.UserID).Scan(&id); err != nil {
+				return err
+			}
+		}
+		if err := validateHumanFamily(ctx, tx, rt); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrRotationUnavailable
+			}
+			return err
+		}
+		bound := WithQueryTransaction(ctx, r.pool, tx)
+		if err := r.ConsumeForRotation(bound, rt.ID); err != nil {
+			return err
+		}
+		return persist(bound)
+	})
+}
+
 func (r *RefreshTokenRepository) ConsumeForRotation(ctx context.Context, id uuid.UUID) error {
-	_, err := queryForContext(ctx, r.pool).Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW(),delegation_rotation_consumed=true WHERE id=$1`, id)
-	return err
+	tag, err := queryForContext(ctx, r.pool).Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW(),delegation_rotation_consumed=true WHERE id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrRotationUnavailable
+	}
+	return nil
 }
 
 func (r *RefreshTokenRepository) RegisterDelegationParent(ctx context.Context, jti, refreshHash string) error {
@@ -264,13 +311,45 @@ func (r *RefreshTokenRepository) RevokeAllByUser(ctx context.Context, orgID, use
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	if _, err = tx.Exec(ctx, `SELECT identity.delegation_revoke_sources($1,$2,$3,$4)`, orgID, userID, nil, nil); err != nil {
-		return err
-	}
-	if _, err = tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW() WHERE org_id=$1 AND user_id=$2 AND revoked_at IS NULL`, orgID, userID); err != nil {
+	if err := revokeSubjectTx(ctx, tx, orgID, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// RevokeHumanSessions serializes full sign-out with rotation for this subject.
+func (r *RefreshTokenRepository) RevokeHumanSessions(ctx context.Context, orgID, userID uuid.UUID, b BrowserRevoker) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var id uuid.UUID
+	if err = tx.QueryRow(ctx, `SELECT id FROM users WHERE org_id=$1 AND id=$2 FOR UPDATE`, orgID, userID).Scan(&id); err != nil {
+		return err
+	}
+	if err = revokeSubjectTx(ctx, tx, orgID, userID); err != nil {
+		return err
+	}
+	finish, err := b.BeginBrowserRevocation(ctx, orgID, userID)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	return tx.Commit(ctx)
+}
+
+func revokeSubjectTx(ctx context.Context, tx pgx.Tx, orgID, userID uuid.UUID) error {
+	if err := AdvanceHuman(ctx, tx, orgID, userID, true); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT identity.delegation_revoke_sources($1,$2,$3,$4)`, orgID, userID, nil, nil); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE refresh_tokens SET revoked_at=NOW() WHERE org_id=$1 AND user_id=$2 AND revoked_at IS NULL`, orgID, userID); err != nil {
+		return err
+	}
+	return nil
 }
 
 // RevokeByUserAndClient revokes all active refresh tokens for a specific

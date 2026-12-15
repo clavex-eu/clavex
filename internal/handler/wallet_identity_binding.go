@@ -138,7 +138,7 @@ func (h *OID4VPHandler) completeBoundCIBA(ctx context.Context, sessionID string,
 	if err != nil {
 		return err
 	}
-	claims := make(map[string]interface{}, len(result.Claims)+1)
+	claims := make(map[string]interface{}, len(result.Claims))
 	for key, value := range result.Claims {
 		claims[key] = value
 	}

@@ -173,7 +173,7 @@ func (d *lineageDriver) admit(ctx context.Context) error {
 		return err
 	}
 	if d.recoverHash != "" {
-		if !dirty || v != int(d.recoverVersion) {
+		if !matchesDirtyPosition(v, dirty, d.recoverVersion) {
 			return fmt.Errorf("recovery requires the exact dirty position")
 		}
 		c := d.plan.change(d.recoverVersion)
@@ -533,4 +533,9 @@ func (d *lineageDriver) SetVersion(version int, dirty bool) error {
 		}
 	}
 	return d.Driver.SetVersion(version, dirty)
+}
+
+// Compare only nonnegative database positions, without narrowing the operator's version.
+func matchesDirtyPosition(position int, dirty bool, requested uint) bool {
+	return dirty && position >= 0 && uint(position) == requested
 }

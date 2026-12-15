@@ -5,11 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -93,7 +95,7 @@ func (r *InvitationRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) (
 
 // Accept marks an invitation as accepted and provisions the user in one transaction.
 // Returns the provisioned User.
-func (r *InvitationRepository) Accept(ctx context.Context, inv *Invitation, firstName, lastName, password *string) (*models.User, error) {
+func (r *InvitationRepository) Accept(ctx context.Context, inv *Invitation, firstName, lastName, password *string, browsers BrowserRevoker) (*models.User, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -105,18 +107,23 @@ func (r *InvitationRepository) Accept(ctx context.Context, inv *Invitation, firs
 	}
 
 	u := &models.User{}
-	err = tx.QueryRow(ctx, `
-		INSERT INTO users (org_id, email, first_name, last_name, is_email_verified)
-		VALUES ($1, $2, $3, $4, TRUE)
-		ON CONFLICT (org_id, email) DO UPDATE
-		  SET is_active = TRUE, updated_at = NOW()
-		RETURNING id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified,
+	const fields = `id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified,
 		          mfa_required, required_actions, metadata, created_at, updated_at, last_login_at
-	`, inv.OrgID, inv.Email, firstName, lastName).Scan(
-		&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
-		&u.IsActive, &u.IsEmailVerified, &u.MFARequired, &u.RequiredActions,
-		&u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
-	)
+	`
+	scan := func(row pgx.Row) error {
+		return row.Scan(&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
+			&u.IsActive, &u.IsEmailVerified, &u.MFARequired, &u.RequiredActions,
+			&u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
+		)
+	}
+	err = scan(tx.QueryRow(ctx, `INSERT INTO users (org_id,email,first_name,last_name,is_email_verified)
+ VALUES ($1,$2,$3,$4,TRUE) ON CONFLICT (org_id,email) DO NOTHING RETURNING `+fields, inv.OrgID, inv.Email, firstName, lastName))
+	// An invitation can also reactivate an existing account. Distinguish that
+	// path without relying on PostgreSQL internal tuple fields.
+	existing := errors.Is(err, pgx.ErrNoRows)
+	if existing {
+		err = scan(tx.QueryRow(ctx, `UPDATE users SET is_active=TRUE,updated_at=NOW() WHERE org_id=$1 AND email=$2 RETURNING `+fields, inv.OrgID, inv.Email))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +153,16 @@ func (r *InvitationRepository) Accept(ctx context.Context, inv *Invitation, firs
 		}
 	}
 
+	if existing && password != nil && *password != "" {
+		if err := revokeSubjectTx(ctx, tx, u.OrgID, u.ID); err != nil {
+			return nil, err
+		}
+		finish, err := browsers.BeginBrowserRevocation(ctx, u.OrgID, u.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer finish()
+	}
 	return u, tx.Commit(ctx)
 }
 

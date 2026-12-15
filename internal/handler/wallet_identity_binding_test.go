@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -142,6 +143,8 @@ func TestCIBAWalletLocalAccountBindingAndReplay(t *testing.T) {
 	require.Equal(t, "approved", approved.Status)
 	require.Equal(t, f.user.ID, *approved.UserID)
 	require.Equal(t, "local_signed_subject", approved.VPClaims["_clavex_account_binding"].(map[string]any)["method"])
+	require.Equal(t, "same name", approved.VPClaims["name"])
+	require.Contains(t, approved.VPClaims, "_clavex_credential_status")
 	rec = f.submit(t, se, raw, false)
 	require.NotEqual(t, 200, rec.Code)
 }
@@ -205,10 +208,26 @@ func TestCIBAWalletConcurrentAndTransactionalApproval(t *testing.T) {
 	raw := accountVP(t, f.vciIssuanceFixture.h.keys.PrivateKey(), "https://issuer.example/"+f.org.Slug, f.user.ID.String(), f.cfg.VCT, se.Nonce, se.ClientID, nil, true)
 	name := "test_ciba_failure_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	ident := pgx.Identifier{"identity", name}.Sanitize()
-	_, err := f.pool.Exec(context.Background(), fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.auth_req_id='%s' THEN RAISE EXCEPTION 'test CIBA failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER %s BEFORE UPDATE ON identity.ciba_requests FOR EACH ROW EXECUTE FUNCTION %s()`, ident, auth, pgx.Identifier{name}.Sanitize(), ident))
+	// Keep fault-injection DDL out of the application connection. PostgreSQL
+	// requires table ownership to drop the trigger, even with TRIGGER privilege.
+	runtimePool := securityRuntimePool(t, f.pool)
+	f.h = NewOID4VPHandler(runtimePool, f.vciIssuanceFixture.h.keys, f.vciIssuanceFixture.h.cfg, nil, false, repository.NewCIBARepository(runtimePool), "", "")
+	var ddl repository.Querier = f.pool
+	if dsn := os.Getenv("TEST_DATABASE_URL_FAULT_DDL"); dsn != "" {
+		conn, err := pgx.Connect(t.Context(), dsn)
+		if err != nil {
+			t.Fatal("isolated DDL connection unavailable")
+		}
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		var sameFixture bool
+		require.NoError(t, conn.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM identity.ciba_requests WHERE org_id=$1 AND auth_req_id=$2)`, f.org.ID, auth).Scan(&sameFixture))
+		require.True(t, sameFixture, "refuse DDL outside the active test fixture")
+		ddl = conn
+	}
+	_, err := ddl.Exec(context.Background(), fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.auth_req_id='%s' THEN RAISE EXCEPTION 'test CIBA failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER %s BEFORE UPDATE ON identity.ciba_requests FOR EACH ROW EXECUTE FUNCTION %s()`, ident, auth, pgx.Identifier{name}.Sanitize(), ident))
 	require.NoError(t, err)
 	cleanup := func() {
-		_, err := f.pool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON identity.ciba_requests; DROP FUNCTION IF EXISTS %s()`, pgx.Identifier{name}.Sanitize(), ident))
+		_, err := ddl.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON identity.ciba_requests; DROP FUNCTION IF EXISTS %s()`, pgx.Identifier{name}.Sanitize(), ident))
 		require.NoError(t, err)
 	}
 	t.Cleanup(cleanup)

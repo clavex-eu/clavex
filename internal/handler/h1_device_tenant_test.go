@@ -28,8 +28,12 @@ func TestPublicBaselineDeviceTenantBoundariesAndLegitimateExchange(t *testing.T)
 	other, err := f.h.users.Create(ctx, f.other.ID, uuid.NewString()+"@example.invalid", nil, nil)
 	require.NoError(t, err)
 	saveSSO := func(uid, orgID, slug string) string {
+		pending, err := f.h.store.BeginBrowser(ctx, uuid.MustParse(orgID))
+		require.NoError(t, err)
+		lineage, err := f.h.store.CompleteBrowser(ctx, uuid.MustParse(orgID), uuid.MustParse(uid), pending, session.SSOSessionTTL)
+		require.NoError(t, err)
 		sid := uuid.NewString()
-		require.NoError(t, f.h.store.SaveSSOSession(ctx, &session.SSOSession{ID: sid, UserID: uid, OrgID: orgID, OrgSlug: slug, CreatedAt: time.Now()}))
+		require.NoError(t, f.h.store.SaveSSOSession(ctx, &session.SSOSession{Lineage: lineage, ID: sid, UserID: uid, OrgID: orgID, OrgSlug: slug, CreatedAt: time.Now()}))
 		t.Cleanup(func() { _ = f.h.store.DeleteSSOSession(ctx, sid) })
 		return sid
 	}
@@ -85,7 +89,7 @@ func TestPublicBaselineDeviceTenantBoundariesAndLegitimateExchange(t *testing.T)
 		})
 	}
 	// A restored/inconsistent SSO cannot substitute a user from another tenant.
-	badSSO := saveSSO(other.ID.String(), f.org.ID.String(), f.org.Slug)
+	badSSO := saveSSO(other.ID.String(), f.other.ID.String(), f.org.Slug)
 	rec := call("POST", f.org.Slug, "/device/consent", badSSO, url.Values{"dc_id": {dc.ID.String()}, "action": {"allow"}}, false)
 	require.Equal(t, 403, rec.Code)
 	after, err := f.h.deviceCodes.GetByID(ctx, dc.ID)
@@ -113,7 +117,11 @@ func TestPublicBaselineDeviceTenantBoundariesAndLegitimateExchange(t *testing.T)
 	// Historical corrupt approvals also fail at the issuance boundary.
 	corrupt, rawCorrupt, err := f.h.deviceCodes.Create(ctx, f.org.ID, client.ClientID, "openid", time.Minute)
 	require.NoError(t, err)
-	require.NoError(t, f.h.deviceCodes.Authorize(ctx, corrupt.ID, other.ID))
+	require.Error(t, f.h.deviceCodes.Authorize(ctx, corrupt.ID, other.ID))
+	// Simulate an existing inconsistent approval, which new authorization now rejects.
+	tag, err := f.h.pool.Exec(ctx, "UPDATE identity.device_codes SET user_id=$1,is_authorized=true WHERE id=$2", other.ID, corrupt.ID)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
 	before = f.authority(t)
 	rec = call("POST", f.org.Slug, "/token", "", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {rawCorrupt}}, true)
 	require.Equal(t, 400, rec.Code, rec.Body.String())

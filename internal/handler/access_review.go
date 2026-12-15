@@ -1,10 +1,18 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
+	"html/template"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/mailer"
@@ -19,6 +27,7 @@ import (
 
 // AccessReviewHandler manages access certification campaign APIs.
 type AccessReviewHandler struct {
+	orgs     *repository.OrgRepository
 	repo     *repository.AccessReviewRepository
 	smtpRepo *repository.SMTPRepository
 	baseURL  string
@@ -26,6 +35,7 @@ type AccessReviewHandler struct {
 
 func NewAccessReviewHandler(pool *pgxpool.Pool, baseURL string) *AccessReviewHandler {
 	return &AccessReviewHandler{
+		orgs:     repository.NewOrgRepository(pool),
 		repo:     repository.NewAccessReviewRepository(pool),
 		smtpRepo: repository.NewSMTPRepository(pool),
 		baseURL:  baseURL,
@@ -310,45 +320,123 @@ func (h *AccessReviewHandler) Report(c echo.Context) error {
 
 // ── One-time decision endpoint (public, no JWT) ───────────────────────────────
 
-// GET /:org_slug/access-review/decide?token=XXX&decision=approved|revoked
-// This is the link sent in review emails. No authentication required —
-// the token itself is the proof of authorization.
-func (h *AccessReviewHandler) Decide(c echo.Context) error {
-	token := c.QueryParam("token")
-	decision := c.QueryParam("decision")
+// Match the console palette without loading any external resource.
+const reviewStyle = `*{box-sizing:border-box}
+body{margin:0;padding:1rem;background:#F0FAF6;color:#1A2332;font:1rem/1.5 system-ui,sans-serif}
+main{max-width:30rem;margin:6vh auto;background:white;border:1px solid #B5BDB9;border-radius:1rem;padding:clamp(1rem,5vw,2rem);overflow-wrap:anywhere}
+h1{font-size:1.55rem;color:#04342C}small{color:#0F6E56;font-weight:600}
+input,button{display:block;width:100%;margin-top:.5rem;padding:.75rem;font:inherit;border:1px solid #7A8580;border-radius:.5rem}
+button{color:white;background:#0F6E56;border:0;margin-top:1.5rem;cursor:pointer;font-weight:600}
+button[value=revoked]{background:#A32D2D}
+:focus-visible{outline:3px solid #0F6E56;outline-offset:3px}`
 
+var reviewPage = template.Must(template.New("review").Parse(`<!doctype html>
+<html lang="{{.Lang}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title><style>` + reviewStyle + `</style><main><small>Clavex · {{.Tenant}}</small><h1>{{.Title}}</h1><p><bdi>{{.User}}</bdi><br><strong><bdi>{{.Role}}</bdi></strong></p>
+<form method="post" action="{{.URL}}">
+<input type="hidden" name="token" value="{{.Token}}">
+<input type="hidden" name="nonce" value="{{.Nonce}}">
+<label>{{.CommentLabel}} <input name="comment" maxlength="1024" value="{{.Comment}}"></label>
+<button name="confirm" value="{{.Decision}}" type="submit">{{.Label}}</button></form></main></html>`))
+
+func reviewCookie(token, decision string) string {
+	return fmt.Sprintf("__Host-review-%x", sha256.Sum256([]byte(token+":"+decision)))[:30]
+}
+
+func reviewError(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.NewHTTPError(http.StatusNotFound, "Invitation unavailable")
+	}
+	return echo.ErrInternalServerError
+}
+
+// Decide only previews a proposed choice. Legacy root invitations derive their tenant from the item.
+func (h *AccessReviewHandler) Decide(c echo.Context) error {
+	reviewHeaders(c)
+	token, decision := c.QueryParam("token"), c.QueryParam("decision")
 	if token == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "token is required")
 	}
 	if decision != "approved" && decision != "revoked" {
 		return echo.NewHTTPError(http.StatusBadRequest, "decision must be 'approved' or 'revoked'")
 	}
-
 	ctx := c.Request().Context()
-	item, err := h.repo.GetItemByToken(ctx, token)
+	item, err := h.repo.PendingReview(ctx, c.Param("org_slug"), token)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return echo.NewHTTPError(http.StatusNotFound, "token not found or already used")
+		return reviewError(err)
+	}
+	org, err := h.orgs.GetByID(ctx, item.OrgID)
+	if err != nil {
+		return reviewError(err)
+	}
+	lang, title, label, commentLabel := "en", "Access review", "Confirm approval", "Comment"
+	if decision == "revoked" {
+		label = "Confirm removal of direct role"
+	}
+	if strings.HasPrefix(strings.ToLower(c.Request().Header.Get("Accept-Language")), "it") {
+		lang, title, label, commentLabel = "it", "Revisione accessi", "Conferma approvazione", "Commento"
+		if decision == "revoked" {
+			label = "Conferma rimozione del ruolo diretto"
 		}
-		return echo.ErrInternalServerError
 	}
-	if item.Decision != "pending" {
-		return echo.NewHTTPError(http.StatusConflict, "decision already recorded")
-	}
-
-	comment := c.QueryParam("comment")
-	updated, err := h.repo.DecideItem(ctx, token, decision, comment)
+	nonce := rand.Text()
+	c.SetCookie(&http.Cookie{Name: reviewCookie(token, decision), Value: nonce, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: 600})
+	var page bytes.Buffer
+	err = reviewPage.Execute(&page, map[string]string{
+		"Lang": lang, "Title": title, "Label": label, "CommentLabel": commentLabel,
+		"Tenant": org.Slug, "User": item.UserEmail, "Role": item.RoleName,
+		"Token": token, "Decision": decision, "Nonce": nonce, "Comment": c.QueryParam("comment"),
+		"URL": "/" + url.PathEscape(org.Slug) + "/access-review/decide",
+	})
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
-	// Propagate reviewer fields from prefetched item (DecideItem only returns base fields).
-	updated.UserEmail = item.UserEmail
-	updated.UserName = item.UserName
-	updated.RoleName = item.RoleName
-	updated.ReviewerEmail = item.ReviewerEmail
+	return c.HTMLBlob(http.StatusOK, page.Bytes())
+}
 
+func reviewHeaders(c echo.Context) {
+	hdr := c.Response().Header()
+	hdr.Set("Cache-Control", "no-store")
+	hdr.Set("Referrer-Policy", "no-referrer")
+	hdr.Set("X-Frame-Options", "DENY")
+	style := sha256.Sum256([]byte(reviewStyle))
+	hdr.Add("Content-Security-Policy", "default-src 'none'; style-src 'sha256-"+base64.StdEncoding.EncodeToString(style[:])+"'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+}
+
+// ConfirmReview requires an invitation even if an SSO cookie is present.
+func (h *AccessReviewHandler) ConfirmReview(c echo.Context) error {
+	reviewHeaders(c)
+	req := c.Request()
+	slug := c.Param("org_slug")
+	if req.Method != http.MethodPost || slug == "" || http.NewCrossOriginProtection().Check(req) != nil {
+		return echo.ErrForbidden
+	}
+	req.Body = http.MaxBytesReader(c.Response(), req.Body, 16384)
+	if req.ParseForm() != nil || len(req.PostForm["token"]) != 1 || len(req.PostForm["confirm"]) != 1 || len(req.PostForm["nonce"]) != 1 {
+		return echo.ErrBadRequest
+	}
+	token, decision, comment := req.PostForm.Get("token"), req.PostForm.Get("confirm"), req.PostForm.Get("comment")
+	if token == "" || (decision != "approved" && decision != "revoked") || len([]rune(comment)) > 1024 {
+		return echo.ErrBadRequest
+	}
+	cookie, err := req.Cookie(reviewCookie(token, decision))
+	if err != nil || cookie.Value == "" || cookie.Value != req.PostForm.Get("nonce") {
+		return echo.ErrForbidden
+	}
+	ctx := req.Context()
+	updated, err := h.repo.ConfirmItem(ctx, slug, token, decision, comment)
+	if err != nil {
+		return reviewError(err)
+	}
+	cookie.MaxAge = -1
+	cookie.Path = "/"
+	cookie.Secure = true
+	cookie.HttpOnly = true
+	c.SetCookie(cookie)
 	// Notify the reviewer by email.
 	go func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
 		m, err := mailer.ForOrg(ctx, h.smtpRepo, updated.OrgID)
 		if err != nil {
 			return
@@ -358,6 +446,13 @@ func (h *AccessReviewHandler) Decide(c echo.Context) error {
 		_ = m.Send(updated.ReviewerEmail, subject, body)
 	}()
 
+	if strings.Contains(req.Header.Get("Accept"), "text/html") {
+		message := "Decision recorded."
+		if strings.HasPrefix(strings.ToLower(req.Header.Get("Accept-Language")), "it") {
+			message = "Decisione registrata."
+		}
+		return c.String(http.StatusOK, message)
+	}
 	return c.JSON(http.StatusOK, map[string]string{
 		"message":  "Decision recorded",
 		"decision": updated.Decision,
@@ -413,7 +508,7 @@ func buildInitialReviewEmailHTML(
 		    <a href="%s" style="background:#dc2626;color:#fff;padding:5px 12px;border-radius:4px;text-decoration:none">Revoke</a>
 		  </td>
 		</tr>`,
-			item.UserName, item.UserEmail, item.RoleName,
+			html.EscapeString(item.UserName), html.EscapeString(item.UserEmail), html.EscapeString(item.RoleName),
 			approveURL, revokeURL,
 		)
 	}
@@ -435,7 +530,7 @@ func buildInitialReviewEmailHTML(
   These links are single-use. If you have already decided, you may disregard this email.
 </p>
 </body></html>`,
-		campaign.Name,
+		html.EscapeString(campaign.Name),
 		campaign.EndsAt.Format("2 January 2006"),
 		rows,
 	)

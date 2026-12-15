@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 	"net/http"
 	"strings"
 
@@ -101,6 +103,9 @@ func (h *OrgHandler) Delete(c echo.Context) error {
 		return err
 	}
 	if err := h.repo.Delete(c.Request().Context(), id); err != nil {
+		if retainedDependency(err) {
+			return echo.NewHTTPError(http.StatusConflict, "Removal blocked by retained records")
+		}
 		return echo.ErrNotFound
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -498,4 +503,9 @@ func orgAdminDelegate(c echo.Context, srcParam string, fn echo.HandlerFunc) erro
 	c.SetParamNames(names...)
 	c.SetParamValues(values...)
 	return fn(c)
+}
+
+func retainedDependency(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23503"
 }

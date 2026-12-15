@@ -162,7 +162,7 @@ func (h *OIDCHandler) newSPIDBrowserSession(c echo.Context, login *session.Login
 		!h.spidPolicyAdmits(c, tenant, login.ClientID, user) {
 		return nil
 	}
-	return &session.SPIDBrowserSession{ID: rand.Text(), OrgID: login.OrgID, UserID: login.UserID, ClientID: login.ClientID,
+	return &session.SPIDBrowserSession{Lineage: login.Lineage, ID: rand.Text(), OrgID: login.OrgID, UserID: login.UserID, ClientID: login.ClientID,
 		Authority: login.SPIDAuthority, Provider: p.Provider, Context: login.SPIDReuseContext, AuthTime: authTime, ExpiresAt: expires}
 }
 
@@ -219,7 +219,7 @@ func (h *OIDCHandler) trySPIDReuse(c echo.Context, req *oidc.AuthorizeRequest, m
 		proof.ClientCreatedAt = client.CreatedAt
 		ctx = repository.WithFederatedCode(ctx, proof)
 	}
-	code, err := oidc.IssueAuthorizationCode(ctx, req, s.UserID, h.store, h.codes)
+	code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Lineage: s.Lineage}), req, s.UserID, h.store, h.codes)
 	if err != nil {
 		return true, echo.ErrServiceUnavailable
 	}

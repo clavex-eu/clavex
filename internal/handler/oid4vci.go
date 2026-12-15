@@ -455,7 +455,7 @@ func (h *OID4VCIHandler) Token(c echo.Context) error {
 					_ = h.rdb.Expire(ctx, txKey, time.Until(offer.ExpiresAt)).Err()
 				}
 				if attempts >= maxTxCodeAttempts {
-					if err := h.repo.MarkOfferUsed(ctx, offer.ID); err != nil {
+					if err := h.repo.BurnUnexchangedOffer(ctx, offer.OrgID, offer.ID); err != nil {
 						return echo.ErrInternalServerError
 					} // burn the offer
 					_ = h.rdb.Del(ctx, txKey).Err()
@@ -725,6 +725,7 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 		completedVPRResult = vpResult
 	}
 
+	issuer := h
 	h, tx, txErr := h.beginCredentialIssuance(ctx, offer, tokenHash)
 	if txErr != nil {
 		return writeIssuanceError(c, txErr)
@@ -744,6 +745,29 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 	}
 	if err := h.consumeCredentialProofs(ctx, org.Slug, proofs); err != nil {
 		return writeCredentialProofError(c, err)
+	}
+	mode := "immediate"
+	if mode == "immediate" && len(proofs) > 1 {
+		mode = "final_batch"
+	}
+	hold, err := h.repo.ReserveCapacity(ctx, org.ID, offer.ID, cfg.ID, tokenHash, mode, proofSetDigest(proofs), int32(len(proofs)), cfg.DeferredIssuance)
+	if err != nil {
+		return writeIssuanceError(c, err)
+	}
+	var outputs []string
+	if hold != nil {
+		if err := tx.Commit(ctx); err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		defer issuer.checkReservation(hold)
+		h, tx, txErr = issuer.beginCredentialIssuance(ctx, offer, tokenHash)
+		if txErr != nil {
+			return writeIssuanceError(c, txErr)
+		}
+		defer tx.Rollback(ctx)
+		if err := h.repo.LockReservation(ctx, hold); err != nil {
+			return writeIssuanceError(c, err)
+		}
 	}
 
 	// ── Deferred issuance (OID4VCI Final §11) ────────────────────────────────
@@ -799,6 +823,7 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 		if err != nil {
 			return echo.ErrInternalServerError
 		}
+		outputs = append(outputs, oid4w.HashToken(sdJWT))
 		if err := h.recordWalletCredential(ctx, org.ID, offer.UserID, offer.VCT, sdJWT, cfg.CredentialFormat, proof.StatusParents); err != nil {
 			return echo.ErrInternalServerError
 		}
@@ -808,7 +833,7 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 		}
 		credentials = append(credentials, credObj)
 	}
-	if err := h.repo.MarkOfferUsed(ctx, offer.ID); err != nil {
+	if err := h.repo.CompleteCapacity(ctx, hold, offer.ID, outputs); err != nil {
 		return echo.ErrInternalServerError
 	}
 	// c_nonce is no longer part of the success response in Final; wallets use
@@ -921,6 +946,7 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 		}
 		batchProofs = append(batchProofs, proofs[0])
 	}
+	issuer := h
 	h, tx, txErr := h.beginCredentialIssuance(ctx, offer, tokenHash)
 	if txErr != nil {
 		return writeIssuanceError(c, txErr)
@@ -931,6 +957,29 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 	}
 	if err := h.consumeCredentialProofs(ctx, org.Slug, batchProofs); err != nil {
 		return writeCredentialProofError(c, err)
+	}
+	mode := "legacy_batch"
+	if mode == "immediate" && len(batchProofs) > 1 {
+		mode = "final_batch"
+	}
+	hold, err := h.repo.ReserveCapacity(ctx, org.ID, offer.ID, cfg.ID, tokenHash, mode, proofSetDigest(batchProofs), int32(len(batchProofs)), cfg.DeferredIssuance)
+	if err != nil {
+		return writeIssuanceError(c, err)
+	}
+	var outputs []string
+	if hold != nil {
+		if err := tx.Commit(ctx); err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		defer issuer.checkReservation(hold)
+		h, tx, txErr = issuer.beginCredentialIssuance(ctx, offer, tokenHash)
+		if txErr != nil {
+			return writeIssuanceError(c, txErr)
+		}
+		defer tx.Rollback(ctx)
+		if err := h.repo.LockReservation(ctx, hold); err != nil {
+			return writeIssuanceError(c, err)
+		}
 	}
 
 	responses := make([]batchCredentialItem, 0, len(batchProofs))
@@ -956,13 +1005,14 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 			if err != nil {
 				return echo.ErrInternalServerError
 			}
+			outputs = append(outputs, oid4w.HashToken(credential))
 			if err := h.recordWalletCredential(ctx, org.ID, offer.UserID, offer.VCT, credential, cfg.CredentialFormat, proof.StatusParents); err != nil {
 				return echo.ErrInternalServerError
 			}
 			responses = append(responses, batchCredentialItem{Credential: &credential})
 		}
 	}
-	if err := h.repo.MarkOfferUsed(ctx, offer.ID); err != nil {
+	if err := h.repo.CompleteCapacity(ctx, hold, offer.ID, outputs); err != nil {
 		return echo.ErrInternalServerError
 	}
 	nonce, err := h.issueCredentialNonce(ctx, org.Slug)
@@ -1083,72 +1133,95 @@ func (h *OID4VCIHandler) ApproveDeferredCredential(c echo.Context) error {
 		boundUserID = origOffer.UserID
 	}
 
-	h, tx, txErr := h.beginCredentialIssuance(ctx, nil, "")
-	if txErr != nil {
-		return writeIssuanceError(c, txErr)
-	}
-	defer tx.Rollback(ctx)
-	grant, grantErr := h.repo.LockWalletGrant(ctx, origOffer.ID, orgID)
-	if grantErr != nil {
-		return echo.ErrServiceUnavailable
-	}
-	if h.walletFederation != nil {
-		if err := h.repo.FenceWalletGrant(ctx, orgID, walletGrantProof(grant)); err != nil {
-			return echo.ErrForbidden
+	issuer := h
+	var hold *repository.CapacityHold
+	for {
+		h, tx, txErr := issuer.beginCredentialIssuance(ctx, nil, "")
+		if txErr != nil {
+			return writeIssuanceError(c, txErr)
 		}
-	}
+		defer tx.Rollback(ctx)
+		grant, grantErr := h.repo.LockWalletGrant(ctx, origOffer.ID, orgID)
+		if grantErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if h.walletFederation != nil {
+			if err := h.repo.FenceWalletGrant(ctx, orgID, walletGrantProof(grant)); err != nil {
+				return echo.ErrForbidden
+			}
+		}
 
-	currentOffer, eligErr := h.repo.LockWalletOffer(ctx, origOffer.ID, orgID)
-	if eligErr != nil {
-		return echo.ErrServiceUnavailable
-	}
-	if grant != nil {
-		if !grant.DeferredAllowed || grant.ClosedAt != nil {
-			return echo.NewHTTPError(http.StatusConflict, "issuance authorization is closed")
+		currentOffer, eligErr := h.repo.LockWalletOffer(ctx, origOffer.ID, orgID)
+		if eligErr != nil {
+			return echo.ErrServiceUnavailable
 		}
-		if err := h.repo.CheckWalletEligibility(ctx, grant, currentOffer); err != nil {
+		if grant != nil {
+			if !grant.DeferredAllowed || grant.ClosedAt != nil {
+				return echo.NewHTTPError(http.StatusConflict, "issuance authorization is closed")
+			}
+			if err := h.repo.CheckWalletEligibility(ctx, grant, currentOffer); err != nil {
+				return echo.NewHTTPError(http.StatusConflict, "issuance authorization is no longer eligible")
+			}
+		} else if err := h.repo.LockWalletEligibility(ctx, orgID, currentOffer.UserID, "", cfg.ID, currentOffer.VCT); err != nil {
 			return echo.NewHTTPError(http.StatusConflict, "issuance authorization is no longer eligible")
 		}
-	} else if err := h.repo.LockWalletEligibility(ctx, orgID, currentOffer.UserID, "", cfg.ID, currentOffer.VCT); err != nil {
-		return echo.NewHTTPError(http.StatusConflict, "issuance authorization is no longer eligible")
-	}
 
-	if err := h.repo.LockDeferredIssuance(ctx, txnID, orgID); err != nil {
-		return writeIssuanceError(c, err)
-	}
-
-	parents, parentErr := oid4w.ParseStatusParents(dc.StatusParents)
-	if parentErr != nil {
-		return echo.ErrServiceUnavailable
-	}
-	settings, policyErr := h.repo.LockWalletStatusPolicy(ctx, orgID)
-	if policyErr != nil {
-		return echo.ErrServiceUnavailable
-	}
-	if err := oid4w.CheckStatusParents(ctx, orgID.String(), settings, dc.StatusParents); err != nil {
-		if errors.Is(err, oid4w.ErrRevoked) || errors.Is(err, oid4w.ErrSuspended) {
-			return echo.NewHTTPError(http.StatusConflict, "parent attestation is not active")
+		if err := h.repo.LockDeferredIssuance(ctx, txnID, orgID); err != nil {
+			return writeIssuanceError(c, err)
 		}
-		return echo.ErrServiceUnavailable
-	}
-	// Use the public key authenticated and persisted at initial request time.
-	sdJWT, denyReason, signErr := h.runWebhookAndSign(ctx, org, cfg, user, boundUserID, dc.ClaimsPayload, holderKey)
-	if denyReason != "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{
-			"error": "credential_denied", "error_description": denyReason,
-		})
-	}
-	if signErr != nil {
-		return echo.ErrInternalServerError
-	}
 
-	if err := h.repo.CompleteDeferredCredential(ctx, txnID, sdJWT); err != nil {
-		return echo.ErrInternalServerError
+		parents, parentErr := oid4w.ParseStatusParents(dc.StatusParents)
+		if parentErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		settings, policyErr := h.repo.LockWalletStatusPolicy(ctx, orgID)
+		if policyErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if err := oid4w.CheckStatusParents(ctx, orgID.String(), settings, dc.StatusParents); err != nil {
+			if errors.Is(err, oid4w.ErrRevoked) || errors.Is(err, oid4w.ErrSuspended) {
+				return echo.NewHTTPError(http.StatusConflict, "parent attestation is not active")
+			}
+			return echo.ErrServiceUnavailable
+		}
+		if hold == nil {
+			digest := sha256.Sum256([]byte(txnID))
+			var reserveErr error
+			hold, reserveErr = h.repo.ReserveResponse(ctx, orgID, origOffer.ID, cfg.ID, "deferred", digest[:], 1, &dc.ID)
+			if reserveErr != nil {
+				return writeIssuanceError(c, reserveErr)
+			}
+			if tx.Commit(ctx) != nil {
+				return echo.ErrServiceUnavailable
+			}
+			defer issuer.checkReservation(hold)
+			continue
+		}
+		if err := h.repo.LockReservation(ctx, hold); err != nil {
+			return writeIssuanceError(c, err)
+		}
+		// Use the public key authenticated and persisted at initial request time.
+		sdJWT, denyReason, signErr := h.runWebhookAndSign(ctx, org, cfg, user, boundUserID, dc.ClaimsPayload, holderKey)
+		if denyReason != "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{
+				"error": "credential_denied", "error_description": denyReason,
+			})
+		}
+		if signErr != nil {
+			return echo.ErrInternalServerError
+		}
+
+		if err := h.repo.CompleteDeferredCredential(ctx, txnID, sdJWT); err != nil {
+			return echo.ErrInternalServerError
+		}
+		if err := h.recordWalletCredential(ctx, orgID, boundUserID, cfg.VCT, sdJWT, cfg.CredentialFormat, parents); err != nil {
+			return echo.ErrInternalServerError
+		}
+		if err := h.repo.CompleteCapacity(ctx, hold, origOffer.ID, []string{oid4w.HashToken(sdJWT)}); err != nil {
+			return echo.ErrInternalServerError
+		}
+		return finishCredentialResponse(c, tx, map[string]any{"transaction_id": txnID, "status": "completed"}, nil)
 	}
-	if err := h.recordWalletCredential(ctx, orgID, boundUserID, cfg.VCT, sdJWT, cfg.CredentialFormat, parents); err != nil {
-		return echo.ErrInternalServerError
-	}
-	return finishCredentialResponse(c, tx, map[string]any{"transaction_id": txnID, "status": "completed"}, nil)
 }
 
 // credentialFromAuthCode handles the credential endpoint for the
@@ -1352,6 +1425,7 @@ func (h *OID4VCIHandler) credentialFromAuthCode(c echo.Context, ctx context.Cont
 		})
 	}
 
+	parent := h
 	h, tx, txErr := h.beginCredentialIssuance(ctx, nil, "")
 	if txErr != nil {
 		return writeIssuanceError(c, txErr)
@@ -1366,6 +1440,27 @@ func (h *OID4VCIHandler) credentialFromAuthCode(c echo.Context, ctx context.Cont
 	if err := h.consumeCredentialProofs(ctx, org.Slug, proofs); err != nil {
 		return writeCredentialProofError(c, err)
 	}
+	binding := sha256.Sum256([]byte(rawToken + "." + cfg.ID.String()))
+	hold, err := h.repo.ReserveCodeResponse(ctx, org.ID, userID, cfg.ID, tok.Expiration(), tok.JwtID(), binding[:], proofSetDigest(proofs), int32(len(proofs)))
+	if err != nil {
+		return writeIssuanceError(c, err)
+	}
+	if tx.Commit(ctx) != nil {
+		return echo.ErrServiceUnavailable
+	}
+	defer parent.checkReservation(hold)
+	h, tx, txErr = parent.beginCredentialIssuance(ctx, nil, "")
+	if txErr != nil {
+		return writeIssuanceError(c, txErr)
+	}
+	defer tx.Rollback(ctx)
+	if h.walletFederation != nil && h.repo.FenceWalletGrant(ctx, org.ID, nil) != nil {
+		return echo.ErrForbidden
+	}
+	if err := h.repo.LockReservation(ctx, hold); err != nil {
+		return writeIssuanceError(c, err)
+	}
+	var outputs []string
 	credentials := make([]map[string]any, 0, len(proofs))
 	for _, proof := range proofs {
 		credential, reason, err := h.runWebhookAndSign(ctx, org, cfg, user, &userID, nil, proof.Key)
@@ -1378,11 +1473,15 @@ func (h *OID4VCIHandler) credentialFromAuthCode(c echo.Context, ctx context.Cont
 		if err := h.recordWalletCredential(ctx, org.ID, &userID, cfg.VCT, credential, cfg.CredentialFormat, proof.StatusParents); err != nil {
 			return echo.ErrInternalServerError
 		}
+		outputs = append(outputs, oid4w.HashToken(credential))
 		item := map[string]any{"credential": credential}
 		if cfg.CredentialFormat == "mso_mdoc" {
 			item["format"] = "mso_mdoc"
 		}
 		credentials = append(credentials, item)
+	}
+	if err := h.repo.CompleteCapacity(ctx, hold, uuid.Nil, outputs); err != nil {
+		return echo.ErrInternalServerError
 	}
 	return h.finishNotifiableCredentialResponse(c, tx, map[string]any{"credentials": credentials}, req.CredentialResponseEncryption, org.ID, nil, rawToken)
 }
@@ -1819,10 +1918,11 @@ func (h *OID4VCIHandler) IssueDelegationGrant(c echo.Context) error {
 }
 
 type createOfferRequest struct {
-	UserID  *string `json:"user_id"`
-	VCT     string  `json:"vct"     validate:"required"`
-	TxCode  *string `json:"tx_code"` // optional user transaction code
-	TTLMins int     `json:"ttl_minutes"`
+	IssuanceCapacity *int32  `json:"issuance_capacity"`
+	UserID           *string `json:"user_id"`
+	VCT              string  `json:"vct"     validate:"required"`
+	TxCode           *string `json:"tx_code"` // optional user transaction code
+	TTLMins          int     `json:"ttl_minutes"`
 	// Payload carries credential-specific claims for Clavex Verified types.
 	// When provided the credential is issued from this data rather than the
 	// bound user's profile attributes.
@@ -1844,7 +1944,7 @@ func (h *OID4VCIHandler) CreateOffer(c echo.Context) error {
 	ctx := c.Request().Context()
 
 	// Validate the VCT is configured.
-	_, err = h.repo.GetCredentialConfigByVCT(ctx, orgID, req.VCT)
+	offerCfg, err := h.repo.GetCredentialConfigByVCT(ctx, orgID, req.VCT)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "vct not configured for this organisation")
 	}
@@ -1878,13 +1978,32 @@ func (h *OID4VCIHandler) CreateOffer(c echo.Context) error {
 		txCodeHash = &h
 	}
 
-	offer, err := h.repo.CreateCredentialOffer(
+	if req.IssuanceCapacity != nil && (*req.IssuanceCapacity <= 0 || offerCfg.DeferredIssuance) {
+		return echo.NewHTTPError(http.StatusBadRequest, "issuance_capacity requires a positive immediate entitlement")
+	}
+	if req.IssuanceCapacity != nil {
+		preAuthCode = repository.CapacityCodePrefix + preAuthCode
+	}
+	repo, tx, err := h.repo.BeginIssuance(ctx)
+	if err != nil {
+		return echo.ErrInternalServerError
+	}
+	defer tx.Rollback(ctx)
+	offer, err := repo.CreateCredentialOffer(
 		ctx, orgID, userID, req.VCT, preAuthCode, txCodeHash, req.Payload, time.Now().Add(ttl),
 	)
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
 
+	if req.IssuanceCapacity != nil {
+		if err := repo.AuthorizeCapacity(ctx, orgID, offer.ID, offerCfg.ID, *req.IssuanceCapacity); err != nil {
+			return echo.ErrInternalServerError
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return echo.ErrInternalServerError
+	}
 	org, err := h.orgs.GetByID(ctx, orgID)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -2961,4 +3080,22 @@ func marshalStatusParents(parents []oid4w.StatusParent) json.RawMessage {
 	}
 	raw, _ := json.Marshal(parents)
 	return raw
+}
+
+func proofSetDigest(proofs []verifiedCredentialProof) []byte {
+	nonces := make([]string, len(proofs))
+	for i, p := range proofs {
+		nonces[i] = p.Nonce
+	}
+	slices.Sort(nonces)
+	encoded, _ := json.Marshal(nonces)
+	hash := sha256.Sum256(encoded)
+	return hash[:]
+}
+
+func (h *OID4VCIHandler) checkReservation(hold *repository.CapacityHold) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	// A missed update leaves the original durable hold in place.
+	_ = h.repo.FlagUncertain(ctx, hold)
 }

@@ -224,11 +224,7 @@ func TestDecide_EmptyDecision_Returns400(t *testing.T) {
 	}
 }
 
-func TestDecide_ValidInputs_ApprovedAndRevoked(t *testing.T) {
-	// Valid token + valid decision should pass the input check and attempt DB lookup.
-	// With nil repo it will panic — we don't test beyond the validation gate here.
-	// This just documents that "approved" and "revoked" are the only valid values.
-	validDecisions := []string{"approved", "revoked"}
+func TestDecide_InvalidDecisionSet_Returns400(t *testing.T) {
 	invalidDecisions := []string{"", "maybe", "APPROVED", "reject", "deny", "accept"}
 
 	h := &AccessReviewHandler{}
@@ -240,9 +236,7 @@ func TestDecide_ValidInputs_ApprovedAndRevoked(t *testing.T) {
 			t.Errorf("decision %q should return 400; got %v", d, err)
 		}
 	}
-	// Valid decisions pass the validation gate.
-	// We can't proceed further without a real repo, so just verify they're recognised.
-	_ = validDecisions // documented above — they would proceed to token lookup
+
 }
 
 // ── parseCampaignParams ───────────────────────────────────────────────────────

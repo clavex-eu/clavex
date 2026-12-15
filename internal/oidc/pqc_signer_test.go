@@ -143,3 +143,12 @@ func TestPQCSigner_AlgorithmConstants(t *testing.T) {
 		t.Errorf("PQCKeyType = %q, want AKP", oidc.PQCKeyType)
 	}
 }
+
+func TestMergeJWKSPreservesPublishedKeys(t *testing.T) {
+	source := []byte(`{"keys":[{"kid":"one"},{"kid":"two"}]}`)
+	original := string(source)
+	merged := oidc.MergeJWKS(source, []byte(`{"kid":"three","kty":"AKP"}`))
+	if string(source) != original || string(merged) != `{"keys":[{"kid":"one"},{"kid":"two"},{"kid":"three","kty":"AKP"}]}` {
+		t.Fatal("JWKS order or source changed")
+	}
+}

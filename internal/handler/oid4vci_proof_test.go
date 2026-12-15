@@ -25,6 +25,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/oid4w"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/lestrrat-go/jwx/v2/cert"
@@ -199,10 +200,11 @@ func TestVCINonceStoreUnavailableFailsClosed(t *testing.T) {
 }
 
 type vciIssuanceFixture struct {
-	h    *OID4VCIHandler
-	pool *pgxpool.Pool
-	org  *models.Organization
-	cfg  *models.CredentialConfig
+	keyPath string
+	h       *OID4VCIHandler
+	pool    *pgxpool.Pool
+	org     *models.Organization
+	cfg     *models.CredentialConfig
 }
 
 func vciFixture(t *testing.T) vciIssuanceFixture {
@@ -221,7 +223,21 @@ func vciFixture(t *testing.T) vciIssuanceFixture {
 	org, err := h.orgs.Create(context.Background(), "VCI review", "vci-"+uuid.NewString(), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		_, err := pool.Exec(context.Background(), `DELETE FROM organizations WHERE id=$1`, org.ID)
+		// A disposable database retains ledger-backed tenants until policy expiry.
+		ctx := context.Background()
+		var roots int
+		require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.issuance_authorities WHERE org_id=$1`, org.ID).Scan(&roots))
+		_, err := pool.Exec(ctx, `DELETE FROM organizations WHERE id=$1`, org.ID)
+		if roots > 0 {
+			var pgErr *pgconn.PgError
+			require.ErrorAs(t, err, &pgErr)
+			require.Equal(t, "23503", pgErr.Code)
+			require.Equal(t, "issuance_authorities_org_id_fkey", pgErr.ConstraintName)
+			var remaining int
+			require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM identity.issuance_authorities WHERE org_id=$1`, org.ID).Scan(&remaining))
+			require.Equal(t, roots, remaining)
+			return
+		}
 		require.NoError(t, err)
 	})
 	credCfg, err := h.repo.CreateCredentialConfig(context.Background(), org.ID, "https://issuer.example/identity", "Identity", nil, map[string]interface{}{"given_name": "given_name"}, 3600, "identity", nil)
@@ -232,7 +248,7 @@ func vciFixture(t *testing.T) vciIssuanceFixture {
 	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0600))
 	h.keys, err = oidc.LoadKeySet(keyPath)
 	require.NoError(t, err)
-	return vciIssuanceFixture{h: h, pool: pool, org: org, cfg: credCfg}
+	return vciIssuanceFixture{keyPath: keyPath, h: h, pool: pool, org: org, cfg: credCfg}
 }
 
 func (f vciIssuanceFixture) offer(t *testing.T) (*models.CredentialOffer, string) {

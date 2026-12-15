@@ -111,6 +111,9 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 				return tokenError(c, "invalid_request_object",
 					"request object must not contain a 'request_uri' claim (JAR RFC 9101 §6.2)")
 			}
+			if jarParams["redirect_uri"] == "" {
+				return tokenError(c, "invalid_request_object", "request object missing redirect_uri")
+			}
 			for k, v := range jarParams {
 				params[k] = v
 			}
@@ -124,6 +127,10 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 		delete(params, "request")
 	}
 
+	// FAPI 2.0 Security Profile `5.3.2.2. Never create an unusable PAR.
+	if params["redirect_uri"] == "" {
+		return tokenError(c, "invalid_request", "redirect_uri is required")
+	}
 	// Require response_type (may now have been supplied via the JAR above).
 	if params["response_type"] == "" {
 		return tokenError(c, "invalid_request", "response_type is required")
@@ -247,7 +254,7 @@ func (h *OIDCHandler) PushedAuthorizationRequest(c echo.Context) error {
 		args = append(args, k, v)
 	}
 
-	pipe := h.rdb.Pipeline()
+	pipe := h.rdb.TxPipeline()
 	pipe.HSet(ctx, redisKey, args...)
 	pipe.Expire(ctx, redisKey, parTTL)
 	if _, err := pipe.Exec(ctx); err != nil {

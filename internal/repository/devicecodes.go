@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,6 +60,9 @@ func (r *DeviceCodeRepository) Create(ctx context.Context, orgID uuid.UUID, clie
 		&dc.ID, &dc.OrgID, &dc.ClientID, &dc.UserCode, &dc.Scope,
 		&dc.IsAuthorized, &dc.UserID, &dc.ExpiresAt, &dc.LastPolledAt, &dc.PollInterval, &dc.CreatedAt,
 	)
+	if err == nil {
+		err = StartHuman(ctx, r.pool, orgID, clientID, "device:"+dc.ID.String(), time.Until(dc.ExpiresAt))
+	}
 	return dc, rawDevice, err
 }
 
@@ -107,10 +111,26 @@ func (r *DeviceCodeRepository) GetByUserCode(ctx context.Context, userCode strin
 
 // Authorize marks the device code as authorized by a user.
 func (r *DeviceCodeRepository) Authorize(ctx context.Context, id, userID uuid.UUID) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE device_codes SET is_authorized = TRUE, user_id = $2 WHERE id = $1
-	`, id, userID)
-	return err
+	o, ok := ctx.Value(humanOriginKey{}).(HumanOrigin)
+	if !ok {
+		return pgx.ErrNoRows
+	}
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var org uuid.UUID
+		err := tx.QueryRow(ctx, `UPDATE device_codes SET is_authorized=true,user_id=$2 WHERE id=$1 AND is_authorized IS NULL AND expires_at>clock_timestamp() RETURNING org_id`, id, userID).Scan(&org)
+		if err != nil {
+			return err
+		}
+		if _, err = CompleteHuman(ctx, tx, org, userID, "", o, 0); err != nil {
+			return err
+		}
+		d := sha256.Sum256([]byte("device:" + id.String()))
+		tag, err := tx.Exec(ctx, `UPDATE sessions.pending_human_authorities SET user_id=$2,lineage_id=$3 WHERE org_id=$1 AND handle_digest=$4 AND finished_at IS NULL AND expires_at>clock_timestamp()`, org, userID, o.Lineage, d[:])
+		if err == nil && tag.RowsAffected() != 1 {
+			return pgx.ErrNoRows
+		}
+		return err
+	})
 }
 
 // Deny marks the device code as denied.

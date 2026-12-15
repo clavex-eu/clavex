@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/clavex-eu/clavex/internal/models"
+	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"strings"
 	"time"
 
@@ -82,6 +84,7 @@ func otpIdentHash(orgID, identifier string) string {
 
 // Store wraps Redis for OIDC session operations.
 type Store struct {
+	human              *pgxpool.Pool
 	rdb                redis.UniversalClient
 	revocations        *pgxpool.Pool
 	revocationsEnabled bool
@@ -163,6 +166,7 @@ func (s *Store) IsRevoked(ctx context.Context, jti string) (bool, error) {
 // LoginSession holds the in-flight state of an authorisation request.
 // It lives in Redis for the duration of the login interaction (max ~10 min).
 type LoginSession struct {
+	Lineage                  uuid.UUID                       `json:"lineage"`
 	OpenIDFederationExpiry   int64                           `json:"openid_federation_expires_at,omitempty"`
 	OpenIDFederationRevision *string                         `json:"openid_federation_revision,omitempty"`
 	LegacyUpstreamAuthority  *models.BrokerCodeAuthority     `json:"legacy_upstream_authority,omitempty"`
@@ -269,6 +273,16 @@ type LoginSession struct {
 }
 
 func (s *Store) SaveLoginSession(ctx context.Context, sess *LoginSession, ttl time.Duration) error {
+	if s.human != nil && sess.Lineage == uuid.Nil && sess.ClientID != "" {
+		org, err := uuid.Parse(sess.OrgID)
+		if err != nil {
+			return err
+		}
+		if err = repository.StartHuman(ctx, s.human, org, sess.ClientID, "login:"+sess.ID, ttl); err != nil {
+			return err
+		}
+		sess.Lineage = uuid.New()
+	}
 	b, err := json.Marshal(sess)
 	if err != nil {
 		return fmt.Errorf("marshal login session: %w", err)
@@ -563,17 +577,29 @@ func (s *Store) ConsumeEmailVerifyToken(ctx context.Context, token string) (user
 // AccountSession is a short-lived session for the user self-service portal.
 // It is stored in Redis and referenced by an HTTP-only cookie on the browser.
 type AccountSession struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"user_id"`
-	OrgID     string    `json:"org_id"`
-	OrgSlug   string    `json:"org_slug"`
-	CreatedAt time.Time `json:"created_at"`
+	Lineage    uuid.UUID `json:"lineage"`
+	Generation string    `json:"generation,omitempty"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	OrgID      string    `json:"org_id"`
+	OrgSlug    string    `json:"org_slug"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 const AccountSessionTTL = time.Hour
 
 // SaveAccountSession stores an AccountSession for 1 hour.
 func (s *Store) SaveAccountSession(ctx context.Context, sess *AccountSession) error {
+	if s.human != nil {
+		if err := repository.VerifyBrowser(ctx, s.human, sess.OrgID, sess.UserID, sess.Lineage); err != nil {
+			return err
+		}
+	}
+	generation, err := s.browserGeneration(ctx, sess.OrgID, sess.UserID)
+	if err != nil {
+		return err
+	}
+	sess.Generation = generation
 	b, err := json.Marshal(sess)
 	if err != nil {
 		return fmt.Errorf("marshal account session: %w", err)
@@ -595,11 +621,34 @@ func (s *Store) GetAccountSession(ctx context.Context, id string) (*AccountSessi
 	if err := json.Unmarshal(b, &sess); err != nil {
 		return nil, fmt.Errorf("unmarshal account session: %w", err)
 	}
+	if current, err := s.currentBrowser(ctx, sess.OrgID, sess.UserID, sess.Generation); err != nil || !current {
+		return nil, err
+	}
+	if s.human != nil {
+		err := repository.VerifyBrowser(ctx, s.human, sess.OrgID, sess.UserID, sess.Lineage)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &sess, nil
 }
 
 // DeleteAccountSession removes an account session (logout).
 func (s *Store) DeleteAccountSession(ctx context.Context, id string) error {
+	if s.human != nil {
+		sess, err := s.GetAccountSession(ctx, id)
+		if err != nil {
+			return err
+		}
+		if sess != nil {
+			if err := repository.RevokeBrowser(ctx, s.human, sess.OrgID, sess.UserID, sess.Lineage); err != nil {
+				return err
+			}
+		}
+	}
 	return s.rdb.Del(ctx, prefixAccount+id).Err()
 }
 
@@ -609,12 +658,14 @@ func (s *Store) DeleteAccountSession(ctx context.Context, id string) error {
 // interactive login.  It is referenced by an HTTP-only cookie and lets the
 // server satisfy prompt=none authorization requests without re-prompting.
 type SSOSession struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"user_id"`
-	OrgID     string    `json:"org_id"`
-	OrgSlug   string    `json:"org_slug"`
-	AuthTime  int64     `json:"auth_time"` // Unix timestamp of the original authentication
-	CreatedAt time.Time `json:"created_at"`
+	Lineage    uuid.UUID `json:"lineage"`
+	Generation string    `json:"generation,omitempty"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	OrgID      string    `json:"org_id"`
+	OrgSlug    string    `json:"org_slug"`
+	AuthTime   int64     `json:"auth_time"` // Unix timestamp of the original authentication
+	CreatedAt  time.Time `json:"created_at"`
 	// ClientID is non-empty only for isolated sessions (client.SessionIsolation=true).
 	// When set, the session must only be used for the matching client.
 	ClientID string `json:"client_id,omitempty"`
@@ -624,6 +675,16 @@ const SSOSessionTTL = 12 * time.Hour
 
 // SaveSSOSession stores an SSOSession for SSOSessionTTL.
 func (s *Store) SaveSSOSession(ctx context.Context, sess *SSOSession) error {
+	if s.human != nil {
+		if err := repository.VerifyBrowser(ctx, s.human, sess.OrgID, sess.UserID, sess.Lineage); err != nil {
+			return err
+		}
+	}
+	generation, err := s.browserGeneration(ctx, sess.OrgID, sess.UserID)
+	if err != nil {
+		return err
+	}
+	sess.Generation = generation
 	b, err := json.Marshal(sess)
 	if err != nil {
 		return fmt.Errorf("marshal sso session: %w", err)
@@ -648,11 +709,34 @@ func (s *Store) GetSSOSession(ctx context.Context, id string) (*SSOSession, erro
 	if err := json.Unmarshal(b, &sess); err != nil {
 		return nil, fmt.Errorf("unmarshal sso session: %w", err)
 	}
+	if current, err := s.currentBrowser(ctx, sess.OrgID, sess.UserID, sess.Generation); err != nil || !current {
+		return nil, err
+	}
+	if s.human != nil {
+		err := repository.VerifyBrowser(ctx, s.human, sess.OrgID, sess.UserID, sess.Lineage)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &sess, nil
 }
 
 // DeleteSSOSession removes an SSO session (logout).
 func (s *Store) DeleteSSOSession(ctx context.Context, id string) error {
+	if s.human != nil {
+		sess, err := s.GetSSOSession(ctx, id)
+		if err != nil {
+			return err
+		}
+		if sess != nil {
+			if err := repository.RevokeBrowser(ctx, s.human, sess.OrgID, sess.UserID, sess.Lineage); err != nil {
+				return err
+			}
+		}
+	}
 	return s.rdb.Del(ctx, prefixSSO+id).Err()
 }
 
@@ -681,4 +765,23 @@ func (s *Store) ConsumeUnlockToken(ctx context.Context, token string) (orgID, em
 		return "", "", fmt.Errorf("malformed unlock token payload")
 	}
 	return parts[0], parts[1], nil
+}
+
+func (s *Store) WithHumanAuthority(pool *pgxpool.Pool) *Store { s.human = pool; return s }
+func (s *Store) BeginBrowser(ctx context.Context, org uuid.UUID) (string, error) {
+	handle := "browser:" + uuid.NewString()
+	if s.human == nil {
+		return handle, nil
+	}
+	return handle, repository.StartHuman(ctx, s.human, org, "browser", handle, 10*time.Minute)
+}
+func (s *Store) CompleteBrowser(ctx context.Context, org, user uuid.UUID, handle string, ttl time.Duration) (uuid.UUID, error) {
+	id := uuid.New()
+	if s.human == nil {
+		return id, nil
+	}
+	return id, pgx.BeginFunc(ctx, s.human, func(tx pgx.Tx) error {
+		_, err := repository.CompleteHuman(ctx, tx, org, user, "browser", repository.HumanOrigin{Pending: handle, Lineage: id}, ttl)
+		return err
+	})
 }

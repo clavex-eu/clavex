@@ -115,6 +115,9 @@ func (h *DevicePKIRotationHandler) RequireAgentScope(scope string) echo.Middlewa
 				return echo.NewHTTPError(http.StatusUnauthorized, "agent token revoked")
 			}
 
+			if !approvedAgentResource(tok, rec, orgID, scope) {
+				return echo.ErrForbidden
+			}
 			c.Set(ctxAgentID, getClaim(tok, "agent_id"))
 			c.Set(ctxDelegatedBy, getClaim(tok, "delegated_by"))
 			return next(c)

@@ -217,6 +217,7 @@ type OIDCHandler struct {
 	breach           *breach.Checker
 	deviceCodes      *repository.DeviceCodeRepository
 	jwtBearerIssuers *repository.JWTBearerTrustedIssuerRepository
+	cibaAutomation   cibaAutomation
 	cibaRequests     *repository.CIBARepository
 	cibaNotifyCfg    *repository.CIBANotificationRepository
 	cibaPushTokens   *repository.CIBAPushTokenRepository
@@ -449,7 +450,7 @@ func NewOIDCHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalC
 		cfg:               cfg,
 		pool:              pool,
 		tc:                tc,
-		store:             session.NewStore(rdb),
+		store:             session.NewStore(rdb).WithHumanAuthority(pool),
 		rdb:               rdb,
 		orgs:              repository.NewOrgRepository(pool),
 		clients:           repository.NewClientRepository(pool),
@@ -1085,6 +1086,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// parUsed is set to true exclusively when a PAR request_uri is consumed.
 	// FAPI 2.0 §5.2.2-1 requires PAR for all clients with request_object_signing_alg.
 	parUsed := false
+	var visit parVisit
 
 	// When federation auto-registration is configured, wrap the client lookup so
 	// unknown entity IDs are transparently registered on first use (OIDF §10.2).
@@ -1105,38 +1107,18 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		if strings.HasPrefix(requestURI, parURNPrefix) {
 			token := strings.TrimPrefix(requestURI, parURNPrefix)
 			redisKey := parKeyPrefix + orgSlug + ":" + token
-			stored, redisErr := h.rdb.HGetAll(ctx, redisKey).Result()
-			if redisErr != nil || len(stored) == 0 {
+			visit = parVisit{redisKey, uuid.NewString()}
+			stored, redisErr := visit.start(ctx, h.rdb, params["client_id"])
+			if redisErr != nil {
+				return echo.ErrServiceUnavailable
+			}
+			if stored == nil {
+				if pending := visit.pending(c, h, org.ID.String(), orgSlug, params["client_id"]); pending != nil {
+					return h.renderPendingLogin(c, org, pending)
+				}
 				return echo.NewHTTPError(http.StatusBadRequest, "invalid_request_uri: PAR request not found or expired")
 			}
-			// RFC 9126 §4: the authorization request MUST only contain client_id
-			// and request_uri. All other authorization parameters come exclusively
-			// from the PAR body. Rebuild params from the stored PAR map so that
-			// query-string parameters (e.g. redirect_uri) cannot leak in and
-			// bypass FAPI 2.0 §5.3 requirements.
-			queryClientID := params["client_id"]
-			params = make(map[string]string, len(stored)+1)
-			for k, v := range stored {
-				params[k] = v
-			}
-			if params["client_id"] == "" && queryClientID != "" {
-				params["client_id"] = queryClientID
-			}
-			// RFC 9126 §4: the client_id in the authorization request MUST match
-			// the client_id used to create the PAR request.
-			if queryClientID != "" && queryClientID != params["client_id"] {
-				return h.redirectWithError(c, &oidc.AuthorizeError{
-					Code:         "invalid_request",
-					Description:  "request_uri was not issued to this client",
-					RedirectURI:  params["redirect_uri"],
-					State:        params["state"],
-					ResponseMode: params["response_mode"],
-					ClientID:     queryClientID,
-					OrgSlug:      orgSlug,
-				})
-			}
-			// One-time use: delete immediately (RFC 9126 §4).
-			_ = h.rdb.Del(ctx, redisKey)
+			params = stored
 			parUsed = true
 			requestObjectProcessed = true
 		} else if strings.HasPrefix(requestURI, "https://") || strings.HasPrefix(requestURI, "http://") {
@@ -1356,7 +1338,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 						})
 					}
 				}
-				code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
+				code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Lineage: ssoSess.Lineage}), &oidc.AuthorizeRequest{
 					OpenIDFederationRevision: req.OpenIDFederationRevision,
 					OpenIDFederationExpiry:   req.OpenIDFederationExpiry,
 					OrgSlug:                  orgSlug,
@@ -1433,7 +1415,7 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 				maxAgeExceeded := req.MaxAge > 0 && ssoSess.AuthTime > 0 &&
 					time.Now().Unix()-ssoSess.AuthTime > int64(req.MaxAge)
 				if !maxAgeExceeded {
-					code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
+					code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Lineage: ssoSess.Lineage}), &oidc.AuthorizeRequest{
 						OpenIDFederationRevision: req.OpenIDFederationRevision,
 						OpenIDFederationExpiry:   req.OpenIDFederationExpiry,
 						OrgSlug:                  orgSlug,
@@ -1512,6 +1494,14 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 		return h.startSwedenConnect(c, loginSess)
 	}
 
+	if parUsed {
+		visit.bind(c, h.rdb, loginSess)
+	}
+	return h.renderPendingLogin(c, org, loginSess)
+}
+func (h *OIDCHandler) renderPendingLogin(c echo.Context, org *models.Organization, loginSess *session.LoginSession) error {
+	ctx := c.Request().Context()
+	sessID, orgSlug := loginSess.ID, loginSess.OrgSlug
 	// Load per-org CAPTCHA settings (non-fatal if unavailable)
 	var captchaEnabled bool
 	var captchaSiteKey, captchaScriptURL string
@@ -1527,16 +1517,17 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 	// Optionally resolve the client display name for custom templates.
 	clientName := ""
 	var displayClient *models.OIDCClient
-	if cl, clErr := h.clients.GetByClientID(ctx, req.ClientID); clErr == nil && cl.OrgID == org.ID {
+	if cl, clErr := h.clients.GetByClientID(ctx, loginSess.ClientID); clErr == nil && cl.OrgID == org.ID {
 		clientName = cl.Name
 		displayClient = cl
 	}
 	cancelURL := "/" + orgSlug + "/authorize/cancel?login_session_id=" + sessID
 
 	// Load active IDPs for promoted-source buttons on the login page.
-	idpProviders := h.loadIDPButtons(ctx, org.ID, orgSlug, req.ClientID)
+	idpProviders := h.loadIDPButtons(ctx, org.ID, orgSlug, loginSess.ClientID)
 
-	return renderLoginWithCaptcha(c, org.Name, org.LogoURL, org.CustomLoginHTML, sessID, orgSlug, req.LoginHint, "", captchaEnabled, captchaSiteKey, captchaScriptURL, passkeyEnabled, clientName, cancelURL, idpProviders, displayClient)
+	h.preparePresentation(c, org, displayClient)
+	return renderLoginWithCaptcha(c, org.Name, org.LogoURL, org.CustomLoginHTML, sessID, orgSlug, loginSess.LoginHint, "", captchaEnabled, captchaSiteKey, captchaScriptURL, passkeyEnabled, clientName, cancelURL, idpProviders, displayClient)
 }
 
 // AuthorizeDispatch is the POST handler for the authorization endpoint.
@@ -1603,6 +1594,7 @@ func (h *OIDCHandler) AuthorizeSubmit(c echo.Context) error {
 		if cl, lookupErr := h.clients.GetByClientID(ctx, loginSess.ClientID); lookupErr == nil && cl.OrgID.String() == loginSess.OrgID {
 			displayClient = cl
 		}
+		h.preparePresentation(c, org, displayClient)
 		return renderLoginWithCaptcha(c, orgName, logoURL, customLoginHTML, sessID, loginSess.OrgSlug, email, msg, false, "", "", passkeyEnabled, "", "", nil, displayClient)
 	}
 
@@ -1967,7 +1959,7 @@ skipMFA:
 		}
 	}
 
-	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
+	code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Pending: "login:" + loginSess.ID, Lineage: loginSess.Lineage}), &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
 		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
@@ -2003,7 +1995,7 @@ skipMFA:
 
 	// Create an SSO session so that future prompt=none requests can succeed
 	// without re-prompting (OIDC Core §3.1.2.1).
-	ssoSess := &session.SSOSession{
+	ssoSess := &session.SSOSession{Lineage: loginSess.Lineage,
 		ID:        uuid.NewString(),
 		UserID:    user.ID.String(),
 		OrgID:     loginSess.OrgID,
@@ -2368,10 +2360,17 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 				return echo.ErrServiceUnavailable
 			}
 			scope := c.FormValue("scope")
+			ceiling := sa.Scopes
+			if len(ceiling) == 0 {
+				ceiling = []string{"api"}
+			}
 			if scope == "" {
-				scope = strings.Join(sa.Scopes, " ")
+				scope = strings.Join(ceiling, " ")
 			} else {
-				scope = oidc.FilterScope(scope, sa.Scopes)
+				scope = oidc.FilterScope(scope, ceiling)
+			}
+			if len(strings.Fields(scope)) == 0 {
+				return tokenError(c, "invalid_scope", "no authorized service account scope")
 			}
 			te, err := oidc.ExchangeClientCredentials(ctx, "sa:"+sa.ID.String(), scope, tc, dpop, mtls)
 			if err != nil {
@@ -2852,7 +2851,9 @@ func (h *OIDCHandler) Logout(c echo.Context) error {
 	// Clear the SSO session and both cookies so subsequent prompt=none
 	// requests get login_required and the check_session_iframe detects the change.
 	if cookie, err := c.Cookie(ssoCookie); err == nil && cookie.Value != "" {
-		_ = h.store.DeleteSSOSession(ctx, cookie.Value)
+		if err := h.store.DeleteSSOSession(ctx, cookie.Value); err != nil {
+			return echo.ErrServiceUnavailable
+		}
 		c.SetCookie(&http.Cookie{
 			Name: ssoCookie, Value: "", Path: "/", MaxAge: -1,
 			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
@@ -3404,8 +3405,10 @@ func (h *OIDCHandler) hybridIDToken(c echo.Context, code, nonce, orgSlug, client
 }
 
 type loginData struct {
-	OrgName string
-	OrgSlug string
+	Presentation                               template.HTML
+	WelcomeTitle, WelcomeSubtitle, CompanyName string
+	OrgName                                    string
+	OrgSlug                                    string
 	// LogoURL is the URL of the org's logo; empty string if none.
 	LogoURL string
 	// ClientName is the display name of the OIDC client requesting authentication.
@@ -3476,21 +3479,15 @@ func renderLoginWithCaptcha(c echo.Context, orgName string, logoURL *string, cus
 	c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
 	c.Response().WriteHeader(http.StatusOK)
 
-	// If the org has a custom login template, parse and execute it.
-	// Falls back to the built-in template on any parse/execute error (fail-open,
-	// so a typo in the custom template never hard-locks an org out).
-	if customHTML != nil && *customHTML != "" {
-		tmpl, err := template.New("custom_login").Parse(*customHTML)
-		if err != nil {
-			c.Logger().Errorf("custom login template parse error: org=%s err=%v — falling back to built-in", orgSlug, err)
-		} else {
-			if execErr := tmpl.Execute(c.Response().Writer, data); execErr != nil {
-				c.Logger().Errorf("custom login template execute error: org=%s err=%v", orgSlug, execErr)
-			}
-			return nil
+	if d, ok := c.Get("loginBrand").(presentation); ok {
+		data.LogoURL = d["LogoURL"]
+		data.WelcomeTitle = d["WelcomeTitle"]
+		data.WelcomeSubtitle = d["WelcomeSubtitle"]
+		if d["CompanyName"] != orgName {
+			data.CompanyName = d["CompanyName"]
 		}
+		data.Presentation, _ = c.Get("loginFragment").(template.HTML)
 	}
-
 	return loginTmpl.Execute(c.Response().Writer, data)
 }
 
@@ -3651,7 +3648,7 @@ func (h *OIDCHandler) MFAChallengeSubmit(c echo.Context) error {
 		}
 	}
 
-	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
+	code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Pending: "login:" + loginSess.ID, Lineage: loginSess.Lineage}), &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
 		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
@@ -3865,7 +3862,7 @@ func (h *OIDCHandler) completeAuthorizedLogin(c echo.Context, loginSess *session
 		loginSess.AcrValues = federated.Context
 	}
 
-	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
+	code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Pending: "login:" + loginSess.ID, Lineage: loginSess.Lineage}), &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
 		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
@@ -4016,7 +4013,7 @@ func (h *OIDCHandler) OID4VPResume(c echo.Context) error {
 	loginSess.ExtraClaims["acr_oid4vp"] = "verified"
 	loginSess.OID4VPPending = false
 
-	code, err := oidc.IssueAuthorizationCode(ctx, &oidc.AuthorizeRequest{
+	code, err := oidc.IssueAuthorizationCode(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Pending: "login:" + loginSess.ID, Lineage: loginSess.Lineage}), &oidc.AuthorizeRequest{
 		OpenIDFederationRevision: loginSess.OpenIDFederationRevision,
 		OpenIDFederationExpiry:   loginSess.OpenIDFederationExpiry,
 		OrgSlug:                  loginSess.OrgSlug,
@@ -4730,7 +4727,11 @@ func (h *OIDCHandler) ResetPasswordSubmit(c echo.Context) error {
 		return renderErr("User not found.")
 	}
 
-	if err := h.users.SetPassword(ctx, userID, password); err != nil {
+	org, err := h.orgs.GetBySlug(ctx, orgSlug)
+	if err != nil || org.ID != user.OrgID {
+		return renderErr("Invalid organization.")
+	}
+	if err := h.users.ReplacePassword(ctx, org.ID, userID, password, nil, h.store); err != nil {
 		return renderErr("Failed to update password. Please try again.")
 	}
 
@@ -4829,7 +4830,11 @@ func (h *OIDCHandler) UpdatePasswordSubmit(c echo.Context) error {
 		}
 	}
 
-	if err := h.users.SetPassword(ctx, userID, password); err != nil {
+	org, err := h.orgs.GetBySlug(ctx, orgSlug)
+	if err != nil || org.ID != user.OrgID {
+		return renderErr("Invalid organization.")
+	}
+	if err := h.users.ReplacePassword(ctx, org.ID, userID, password, nil, h.store); err != nil {
 		return renderErr("Failed to update password. Please try again.")
 	}
 

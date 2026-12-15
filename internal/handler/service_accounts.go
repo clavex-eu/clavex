@@ -13,11 +13,12 @@ import (
 
 // ServiceAccountHandler exposes CRUD operations for org service accounts.
 type ServiceAccountHandler struct {
+	pool *pgxpool.Pool
 	repo *repository.ServiceAccountRepository
 }
 
 func NewServiceAccountHandler(pool *pgxpool.Pool) *ServiceAccountHandler {
-	return &ServiceAccountHandler{repo: repository.NewServiceAccountRepository(pool)}
+	return &ServiceAccountHandler{pool: pool, repo: repository.NewServiceAccountRepository(pool)}
 }
 
 type saView struct {
@@ -73,6 +74,16 @@ func (h *ServiceAccountHandler) Create(c echo.Context) error {
 	if req.Name == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "name is required")
 	}
+	if len(req.Scopes) == 0 {
+		req.Scopes = []string{"api"}
+	}
+	org, err := repository.NewOrgRepository(h.pool).GetByID(c.Request().Context(), orgID)
+	if err != nil {
+		return echo.ErrServiceUnavailable
+	}
+	if err = authorizeDelegation(c, h.pool, org, "service", req.Name, org.Slug, req.Scopes); err != nil {
+		return err
+	}
 	sa, plain, err := h.repo.Create(c.Request().Context(), repository.CreateServiceAccountParams{
 		OrgID: orgID, Name: req.Name, Description: req.Description, Scopes: req.Scopes,
 	})
@@ -118,6 +129,27 @@ func (h *ServiceAccountHandler) Update(c echo.Context) error {
 	}
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
+	}
+	if req.Scopes != nil || (req.IsActive != nil && *req.IsActive) {
+		org, err := repository.NewOrgRepository(h.pool).GetByID(c.Request().Context(), orgID)
+		if err != nil {
+			return echo.ErrServiceUnavailable
+		}
+		scopes := req.Scopes
+		if scopes == nil {
+			current, err := h.repo.GetByID(c.Request().Context(), orgID, id)
+			if err != nil {
+				return echo.ErrNotFound
+			}
+			scopes = current.Scopes
+		}
+		if len(scopes) == 0 {
+			scopes = []string{"api"}
+			req.Scopes = scopes
+		}
+		if err = authorizeDelegation(c, h.pool, org, "service", id.String(), org.Slug, scopes); err != nil {
+			return err
+		}
 	}
 	sa, err := h.repo.Update(c.Request().Context(), orgID, id, repository.UpdateServiceAccountParams{
 		Name: req.Name, Description: req.Description, Scopes: req.Scopes, IsActive: req.IsActive,

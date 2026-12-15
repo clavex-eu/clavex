@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"encoding/json"
+	"github.com/clavex-eu/clavex/internal/middleware"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,9 +65,13 @@ func TestTenantKeysAgentAuthZenElevateAndConsumers(t *testing.T) {
 	user, err := repository.NewUserRepository(f.pool).Create(ctx, f.org.ID, "tenant-keys-"+uuid.NewString()+"@example.test", nil, nil)
 	require.NoError(t, err)
 	issuer := cfg.Auth.IssuerBase + "/" + f.org.Slug
+	authorizedIssue := func(c echo.Context) error {
+		c.Set("claims", middleware.APIKeyClaims(uuid.New(), &f.org.ID, []string{middleware.PermUsersWrite, middleware.PermAgentDelegate}, "org"))
+		return agent.Issue(c)
+	}
 	issue := func() string {
 		body := `{"user_id":"` + user.ID.String() + `","agent_id":"a1-agent","agent_name":"Test Agent","scope":"` + ScopeSSHCARotationManage + ` ` + ScopeDeviceCARotationManage + `","ttl_seconds":600}`
-		rec := tenantKeysHTTP(agent.Issue, f.org, body, "")
+		rec := tenantKeysHTTP(authorizedIssue, f.org, body, "")
 		require.Equal(t, 201, rec.Code, rec.Body.String())
 		var result struct {
 			Token string `json:"token"`
@@ -129,7 +134,7 @@ func TestTenantKeysAgentAuthZenElevateAndConsumers(t *testing.T) {
 	_, err = f.pool.Exec(ctx, `UPDATE signing_keys SET key_enc=$2 WHERE org_id=$1 AND status='active' AND pqc_algorithm IS NULL`, f.org.ID, []byte("invalid ciphertext"))
 	require.NoError(t, err)
 	require.Equal(t, 503, tenantKeysHTTP(az.Evaluate, f.org, `{}`, overridden).Code)
-	require.Equal(t, 503, tenantKeysHTTP(agent.Issue, f.org, `{"user_id":"`+user.ID.String()+`","agent_id":"test","agent_name":"test"}`, "").Code)
+	require.Equal(t, 503, tenantKeysHTTP(authorizedIssue, f.org, `{"user_id":"`+user.ID.String()+`","agent_id":"test","agent_name":"test"}`, "").Code)
 	consumer(overridden, 503)
 }
 

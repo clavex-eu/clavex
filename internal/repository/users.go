@@ -387,6 +387,24 @@ func (r *UserRepository) SetEmailVerified(ctx context.Context, id uuid.UUID) err
 // is always reflected in the entity_events log even if the server crashes
 // immediately after — closing the audit gap vs. the audit_logs approach.
 func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, plaintext string) error {
+	return r.setPassword(ctx, uuid.Nil, id, plaintext, nil, nil)
+}
+
+// BrowserRevoker fences browser credentials before a SQL commit.
+type BrowserRevoker interface {
+	BeginBrowserRevocation(context.Context, uuid.UUID, uuid.UUID) (func(), error)
+}
+
+// ReplacePassword is for existing accounts. Supply the verified old hash for
+// voluntary changes. Administrative reset and recovery revoke refresh families.
+func (r *UserRepository) ReplacePassword(ctx context.Context, org, id uuid.UUID, plaintext string, verifiedHash *string, b BrowserRevoker) error {
+	if org == uuid.Nil || b == nil {
+		return errors.New("password transition requires organization and session authority")
+	}
+	return r.setPassword(ctx, org, id, plaintext, verifiedHash, b)
+}
+
+func (r *UserRepository) setPassword(ctx context.Context, org, id uuid.UUID, plaintext string, verifiedHash *string, b BrowserRevoker) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), 12)
 	if err != nil {
 		return err
@@ -401,8 +419,8 @@ func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, plaintex
 	// UPDATE returns org_id so we can write the entity event in the same tx.
 	var orgID uuid.UUID
 	if err = tx.QueryRow(ctx,
-		`UPDATE users SET password_hash=$2, updated_at=NOW() WHERE id=$1 RETURNING org_id`,
-		id, string(hash),
+		`UPDATE users SET password_hash=$2, updated_at=NOW() WHERE id=$1 AND ($3::uuid IS NULL OR org_id=$3) AND ($4::text IS NULL OR password_hash=$4) RETURNING org_id`,
+		id, string(hash), uuid.NullUUID{UUID: org, Valid: b != nil}, verifiedHash,
 	).Scan(&orgID); err != nil {
 		return err
 	}
@@ -419,6 +437,22 @@ func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, plaintex
 		return err
 	}
 
+	if b != nil {
+		if verifiedHash != nil {
+			if err := AdvanceHuman(ctx, tx, orgID, id, false); err != nil {
+				return err
+			}
+		} else {
+			if err := revokeSubjectTx(ctx, tx, orgID, id); err != nil {
+				return err
+			}
+		}
+		finish, err := b.BeginBrowserRevocation(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		defer finish()
+	}
 	return tx.Commit(ctx)
 }
 
@@ -586,7 +620,14 @@ func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.U
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx,
+	if err = r.unassignRoleTx(ctx, tx, userID, roleID, false); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *UserRepository) unassignRoleTx(ctx context.Context, tx pgx.Tx, userID, roleID uuid.UUID, onlyChanges bool) error {
+	tag, err := tx.Exec(ctx,
 		`DELETE FROM user_roles WHERE user_id=$1 AND role_id=$2`,
 		userID, roleID,
 	)
@@ -594,6 +635,9 @@ func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.U
 		return err
 	}
 
+	if onlyChanges && tag.RowsAffected() == 0 {
+		return nil
+	}
 	var orgID uuid.UUID
 	if err = tx.QueryRow(ctx,
 		`SELECT org_id FROM users WHERE id=$1`, userID,
@@ -613,7 +657,7 @@ func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.U
 		return err
 	}
 
-	return tx.Commit(ctx)
+	return nil
 }
 
 // ListRolesByUser returns all roles directly assigned to a specific user.

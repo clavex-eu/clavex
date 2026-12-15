@@ -8,6 +8,7 @@ import (
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -249,13 +250,17 @@ func (r *AccessReviewRepository) ListPendingItemsForReviewer(ctx context.Context
 	return items, rows.Err()
 }
 
-// GetItemByToken fetches a review item by its one-time token (used in email links).
-func (r *AccessReviewRepository) GetItemByToken(ctx context.Context, token string) (*models.AccessReviewItem, error) {
-	row := r.pool.QueryRow(ctx,
-		`SELECT `+itemCols+itemJoin+` WHERE i.token = $1`,
-		token,
-	)
-	return r.scanItem(row)
+const boundReview = `
+ JOIN identity.access_review_campaigns ac ON ac.id=i.campaign_id AND ac.org_id=i.org_id
+ JOIN identity.organizations o ON o.id=i.org_id
+ WHERE i.decision='pending' AND ac.status='active' AND ac.starts_at<=clock_timestamp()
+ AND u.org_id=i.org_id AND rv.org_id=i.org_id AND ro.org_id=i.org_id`
+
+const invitedReview = ` AND i.token=$1 AND ($2='' OR o.slug=$2) AND ac.ends_at>clock_timestamp()`
+
+// PendingReview also accepts legacy root links. Their tenant comes only from the item.
+func (r *AccessReviewRepository) PendingReview(ctx context.Context, slug, token string) (*models.AccessReviewItem, error) {
+	return r.scanItem(r.pool.QueryRow(ctx, `SELECT `+itemCols+itemJoin+boundReview+invitedReview, token, slug))
 }
 
 type CreateItemParams struct {
@@ -288,23 +293,60 @@ func (r *AccessReviewRepository) BulkCreateItems(ctx context.Context, items []Cr
 	return nil
 }
 
-// DecideItem records the reviewer's approve/revoke decision on a single item.
+// DecideItem accepts the original internal capability contract.
 func (r *AccessReviewRepository) DecideItem(ctx context.Context, token, decision, comment string) (*models.AccessReviewItem, error) {
-	row := r.pool.QueryRow(ctx,
-		`UPDATE identity.access_review_items
-		 SET decision = $2, comment = $3, decided_at = NOW(), updated_at = NOW()
-		 WHERE token = $1 AND decision = 'pending'
-		 RETURNING `+`id, campaign_id, org_id, user_id, role_id, reviewer_id,
-		            decision, token, decided_at, comment, last_reminded_at, created_at, updated_at`,
-		token, decision, comment,
-	)
-	i := &models.AccessReviewItem{}
-	err := row.Scan(
-		&i.ID, &i.CampaignID, &i.OrgID, &i.UserID, &i.RoleID, &i.ReviewerID,
-		&i.Decision, &i.Token, &i.DecidedAt, &i.Comment, &i.LastRemindedAt,
-		&i.CreatedAt, &i.UpdatedAt,
-	)
-	return i, err
+	return r.ConfirmItem(ctx, "", token, decision, comment)
+}
+
+func (r *AccessReviewRepository) ConfirmItem(ctx context.Context, slug, token, decision, comment string) (*models.AccessReviewItem, error) {
+	if (decision != "approved" && decision != "revoked") || token == "" {
+		return nil, pgx.ErrNoRows
+	}
+	return r.finishReview(ctx, decision, comment, invitedReview, token, slug)
+}
+
+func (r *AccessReviewRepository) AutoRevokeItem(ctx context.Context, id uuid.UUID) error {
+	_, err := r.finishReview(ctx, "auto_revoked", "", ` AND i.id=$1 AND ac.auto_revoke AND ac.ends_at<=clock_timestamp()`, id)
+	return err
+}
+
+// Lock the invitation and its authority before changing the local assignment.
+// All durable effects commit together, including the role event and audit record.
+func (r *AccessReviewRepository) finishReview(ctx context.Context, choice, comment, predicate string, args ...any) (*models.AccessReviewItem, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	item, err := r.scanItem(tx.QueryRow(ctx, `SELECT `+itemCols+itemJoin+boundReview+predicate+` FOR UPDATE OF i FOR SHARE OF ac,u,rv,ro,o`, args...))
+	if err != nil {
+		return nil, err
+	}
+	err = tx.QueryRow(ctx, `UPDATE identity.access_review_items i SET decision=$2,comment=$3,decided_at=clock_timestamp(),updated_at=clock_timestamp()
+ FROM identity.access_review_campaigns c WHERE i.id=$1 AND i.decision='pending' AND c.id=i.campaign_id
+ AND ((c.ends_at<=clock_timestamp())=($2::text='auto_revoked'))
+ RETURNING i.decision,i.comment,i.decided_at,i.updated_at`, item.ID, choice, comment).Scan(&item.Decision, &item.Comment, &item.DecidedAt, &item.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	if choice != "approved" {
+		if err = NewUserRepository(r.pool).unassignRoleTx(ctx, tx, item.UserID, item.RoleID, true); err != nil {
+			return nil, err
+		}
+	}
+	kind, id := "access_review_item", item.ID.String()
+	actor := "invitation"
+	if choice == "auto_revoked" {
+		actor = "campaign"
+	}
+	err = NewAuditRepository(r.pool).Record(WithQueryTransaction(ctx, r.pool, tx), &models.AuditLog{OrgID: &item.OrgID, Action: "access_review." + choice, ResourceType: &kind, ResourceID: &id, Status: "success", Metadata: map[string]any{"campaign_id": item.CampaignID, "reviewer_id": item.ReviewerID, "role_id": item.RoleID, "subject_id": item.UserID, "authority": actor}})
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return item, nil
 }
 
 // ListPendingItemsDueForReminder returns pending items whose campaign has a
@@ -374,17 +416,6 @@ func (r *AccessReviewRepository) ListExpiredPendingItems(ctx context.Context) ([
 		items = append(items, item)
 	}
 	return items, rows.Err()
-}
-
-// AutoRevokeItem marks a single item as auto_revoked.
-func (r *AccessReviewRepository) AutoRevokeItem(ctx context.Context, id uuid.UUID) error {
-	_, err := r.pool.Exec(ctx,
-		`UPDATE identity.access_review_items
-		 SET decision = 'auto_revoked', decided_at = NOW(), updated_at = NOW()
-		 WHERE id = $1 AND decision = 'pending'`,
-		id,
-	)
-	return err
 }
 
 // CompleteCampaignsWithNoRemainingPending closes active campaigns that have no

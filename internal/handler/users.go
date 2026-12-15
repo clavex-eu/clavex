@@ -92,7 +92,7 @@ func NewUserHandler(pool *pgxpool.Pool, rdb redis.UniversalClient, dispatcher *w
 		orgs:         repository.NewOrgRepository(pool),
 		smtp:         repository.NewSMTPRepository(pool),
 		pwPolicy:     repository.NewPasswordPolicyRepository(pool),
-		store:        session.NewStore(rdb),
+		store:        session.NewStore(rdb).WithHumanAuthority(pool),
 		dispatcher:   dispatcher,
 		breach:       breach.New(),
 		breachRepo:   repository.NewBreachRepository(pool),
@@ -279,7 +279,7 @@ func (h *UserHandler) Update(c echo.Context) error {
 		return echo.ErrNotFound
 	}
 	if req.Password != nil && *req.Password != "" {
-		if err := h.repo.SetPassword(c.Request().Context(), id, *req.Password); err != nil {
+		if err := h.repo.ReplacePassword(c.Request().Context(), orgID, id, *req.Password, nil, h.store); err != nil {
 			return echo.ErrInternalServerError
 		}
 	}
@@ -336,6 +336,9 @@ func (h *UserHandler) Delete(c echo.Context) error {
 		return echo.ErrNotFound
 	}
 	if err := h.repo.Delete(c.Request().Context(), id); err != nil {
+		if retainedDependency(err) {
+			return echo.NewHTTPError(http.StatusConflict, "Removal blocked by retained records")
+		}
 		return echo.ErrInternalServerError
 	}
 	h.dispatcher.Dispatch(user.OrgID, webhook.EventUserDeleted, map[string]string{"id": id.String(), "org_id": user.OrgID.String()})
@@ -752,7 +755,7 @@ func (h *UserHandler) ChangePassword(c echo.Context) error {
 		}
 	}
 
-	if err := h.repo.SetPassword(c.Request().Context(), id, req.NewPassword); err != nil {
+	if err := h.repo.ReplacePassword(c.Request().Context(), user.OrgID, id, req.NewPassword, user.PasswordHash, h.store); err != nil {
 		return echo.ErrInternalServerError
 	}
 	return c.NoContent(http.StatusNoContent)

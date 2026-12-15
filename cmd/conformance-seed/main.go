@@ -1013,7 +1013,7 @@ func main() {
 			// approval/denial by calling automated_ciba_approval_url with the
 			// auth_req_id and an action of allow/deny ({...} placeholders are
 			// substituted by the suite). clavex's ConformanceCIBAAutomate
-			// endpoint (gated to the conformance org) performs the action.
+			// endpoint requires an activated harness on both POST routes.
 			if _, ok := plan["automated_ciba_approval_url"]; !ok {
 				plan["automated_ciba_approval_url"] = "https://id.clavex.eu/conformance/ciba/automate?auth_req_id={auth_req_id}&action={action}"
 			}

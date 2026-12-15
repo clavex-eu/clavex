@@ -510,6 +510,9 @@ func (r *AuditRepository) UpsertRetention(ctx context.Context, ar *AuditRetentio
 // It deletes audit_log rows older than each org's configured retention_days.
 // Orgs without a retention row get the default 90-day policy.
 func (r *AuditRepository) DeleteExpiredEvents(ctx context.Context) (int64, error) {
+	// Keep the audit log row count separate from the bounded issuance sweep.
+	var swept int64
+	sweepErr := r.pool.QueryRow(ctx, `SELECT identity.purge_retired_issuance()`).Scan(&swept)
 	res, err := r.pool.Exec(ctx, `
 		DELETE FROM audit.audit_logs al
 		USING (
@@ -525,7 +528,7 @@ func (r *AuditRepository) DeleteExpiredEvents(ctx context.Context) (int64, error
 	if err != nil {
 		return 0, err
 	}
-	return res.RowsAffected(), nil
+	return res.RowsAffected(), sweepErr
 }
 
 // isNotFound is a lightweight pgx "no rows" check.

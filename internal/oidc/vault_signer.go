@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,6 +64,7 @@ type VaultSigner struct {
 	client *http.Client
 
 	mu        sync.RWMutex
+	version   int
 	publicKey *rsa.PublicKey
 	kid       string
 	jwks      []byte
@@ -139,7 +141,7 @@ func (s *VaultSigner) loadPublicKey(ctx context.Context) error {
 	body, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("vault keys API returned %d: %s", resp.StatusCode, body)
+		return fmt.Errorf("vault keys API returned %d", resp.StatusCode)
 	}
 
 	// Vault key response: data.keys.<version>.public_key (PEM)
@@ -154,10 +156,18 @@ func (s *VaultSigner) loadPublicKey(ctx context.Context) error {
 		return fmt.Errorf("parse vault keys response: %w", err)
 	}
 
-	// Use the highest version.
+	// Pin the highest available Transit version alongside its verification key.
 	var pemKey string
-	for _, v := range result.Data.Keys {
-		pemKey = v.PublicKey
+	var version int
+	for raw, v := range result.Data.Keys {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			return fmt.Errorf("invalid transit key version")
+		}
+		if n > version {
+			version = n
+			pemKey = v.PublicKey
+		}
 	}
 	if pemKey == "" {
 		return fmt.Errorf("vault: no public key found in keys response")
@@ -174,6 +184,7 @@ func (s *VaultSigner) loadPublicKey(ctx context.Context) error {
 	}
 
 	s.mu.Lock()
+	s.version = version
 	s.publicKey = pub
 	s.kid = kid
 	s.jwks = jwksJSON
@@ -187,14 +198,17 @@ func (s *VaultSigner) signDigest(ctx context.Context, digest []byte) ([]byte, er
 	url := fmt.Sprintf("%s/v1/%s/sign/%s",
 		strings.TrimRight(s.cfg.Address, "/"), s.cfg.mountPath(), s.cfg.keyName())
 
+	if len(digest) != crypto.SHA256.Size() {
+		return nil, fmt.Errorf("PS256 requires SHA-256 digest")
+	}
+	s.mu.RLock()
+	version, pub := s.version, s.publicKey
+	s.mu.RUnlock()
 	payload, _ := json.Marshal(map[string]any{
-		"input":              base64.StdEncoding.EncodeToString(digest),
-		"hash_algorithm":     "none",   // digest is already hashed by the caller
-		"prehashed":          true,
-		"signature_algorithm": "pss",
-		"marshalling_algorithm": "jws", // DER-encoded, not the "vault:v1:" prefix format
+		"input":       base64.StdEncoding.EncodeToString(digest),
+		"key_version": version, "hash_algorithm": "sha2-256", "prehashed": true,
+		"signature_algorithm": "pss", "salt_length": "hash",
 	})
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url,
 		strings.NewReader(string(payload)))
 	if err != nil {
@@ -211,7 +225,7 @@ func (s *VaultSigner) signDigest(ctx context.Context, digest []byte) ([]byte, er
 	body, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("vault sign returned %d: %s", resp.StatusCode, body)
+		return nil, fmt.Errorf("vault sign returned %d", resp.StatusCode)
 	}
 
 	var result struct {
@@ -223,14 +237,13 @@ func (s *VaultSigner) signDigest(ctx context.Context, digest []byte) ([]byte, er
 		return nil, fmt.Errorf("parse vault sign response: %w", err)
 	}
 
-	// Vault with marshalling_algorithm=jws returns raw base64url-encoded DER signature.
-	sig, err := base64.RawURLEncoding.DecodeString(result.Data.Signature)
-	if err != nil {
-		// Fallback: try standard base64
-		sig, err = base64.StdEncoding.DecodeString(result.Data.Signature)
-		if err != nil {
-			return nil, fmt.Errorf("decode vault signature: %w", err)
-		}
+	encoded, ok := strings.CutPrefix(result.Data.Signature, fmt.Sprintf("vault:v%d:", version))
+	if !ok {
+		return nil, fmt.Errorf("unexpected transit signature version")
+	}
+	sig, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || rsa.VerifyPSS(pub, crypto.SHA256, digest, sig, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}) != nil {
+		return nil, fmt.Errorf("invalid transit PS256 signature")
 	}
 	return sig, nil
 }

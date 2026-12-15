@@ -19,6 +19,7 @@
     <!-- Card -->
     <div class="bg-white rounded-2xl shadow-lg shadow-slate-200/60 border border-gray-100 p-8">
 
+      {{if .Presentation}}<section data-clavex-presentation style="contain:paint;max-height:35vh;overflow:auto;overflow-wrap:anywhere">{{.Presentation}}</section>{{end}}
       <!-- Brand bar -->
       <div class="text-center mb-6">
         {{if .LogoURL}}
@@ -29,6 +30,9 @@
           </div>
         {{end}}
         <h1 class="text-xl font-semibold text-gray-900">{{if .OrgName}}{{.OrgName}}{{else}}Sign in{{end}}</h1>
+        {{with .CompanyName}}<p>{{.}}</p>{{end}}
+        {{with .WelcomeTitle}}<p>{{.}}</p>{{end}}
+        {{with .WelcomeSubtitle}}<p>{{.}}</p>{{end}}
         <p class="text-sm text-gray-500 mt-1">Sign in to continue</p>
       </div>
 

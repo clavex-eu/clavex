@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/clavex-eu/clavex/internal/repository"
+	"github.com/google/uuid"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
@@ -13,6 +15,7 @@ import (
 const prefixSPIDBrowser = "clavex:spid_browser:v1:"
 
 type SPIDBrowserSession struct {
+	Lineage                                        uuid.UUID
 	Authority                                      *models.FederatedCodeProvenance `json:"authority,omitempty"`
 	ID, OrgID, UserID, ClientID, Provider, Context string
 	AuthTime, ExpiresAt                            time.Time
@@ -49,5 +52,16 @@ func (s *Store) GetSPIDBrowserSession(ctx context.Context, id string) (*SPIDBrow
 }
 
 func (s *Store) DeleteSPIDBrowserSession(ctx context.Context, id string) error {
+	if s.human != nil {
+		row, err := s.GetSPIDBrowserSession(ctx, id)
+		if err != nil {
+			return err
+		}
+		if row != nil {
+			if err := repository.RevokeBrowser(ctx, s.human, row.OrgID, row.UserID, row.Lineage); err != nil {
+				return err
+			}
+		}
+	}
 	return s.rdb.Del(ctx, prefixSPIDBrowser+id).Err()
 }

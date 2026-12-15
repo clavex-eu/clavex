@@ -55,7 +55,7 @@ func NewIDP(
 		Certificate: cert,
 		MetadataURL: *mustParseURL(idpCfg.IssuerURL + "/saml/metadata"),
 		SSOURL:      *mustParseURL(idpCfg.IssuerURL + "/saml/sso"),
-		LogoutURL:   *mustParseURL(idpCfg.IssuerURL + "/saml/slo"),
+		// Do not advertise the compatibility placeholder as an IdP logout service.
 		ServiceProviderProvider: &dbSPProvider{
 			samlRepo: samlRepo,
 			orgID:    idpCfg.OrgID,

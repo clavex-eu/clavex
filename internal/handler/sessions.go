@@ -12,14 +12,15 @@ import (
 
 // SessionHandler exposes admin endpoints for listing and revoking active sessions.
 type SessionHandler struct {
-	tokens  *repository.RefreshTokenRepository
-	users   *repository.UserRepository
-	orgs    *repository.OrgRepository
-	ssfDisp *ssf.Dispatcher
+	browsers repository.BrowserRevoker
+	tokens   *repository.RefreshTokenRepository
+	users    *repository.UserRepository
+	orgs     *repository.OrgRepository
+	ssfDisp  *ssf.Dispatcher
 }
 
-func NewSessionHandler(pool *pgxpool.Pool) *SessionHandler {
-	return &SessionHandler{
+func NewSessionHandler(pool *pgxpool.Pool, b repository.BrowserRevoker) *SessionHandler {
+	return &SessionHandler{browsers: b,
 		tokens: repository.NewRefreshTokenRepository(pool),
 		users:  repository.NewUserRepository(pool),
 		orgs:   repository.NewOrgRepository(pool),
@@ -123,7 +124,7 @@ func (h *SessionHandler) RevokeAllUserSessions(c echo.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := h.tokens.RevokeAllByUser(c.Request().Context(), orgID, userID); err != nil {
+	if err := h.tokens.RevokeHumanSessions(c.Request().Context(), orgID, userID, h.browsers); err != nil {
 		return err
 	}
 	// RISC: sessions-revoked — RS must treat all access tokens as invalid immediately.

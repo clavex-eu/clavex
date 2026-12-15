@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { Eye } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -25,7 +25,15 @@ interface Props {
 
 export default function BrandingPage({ orgId, breadcrumb }: Props) {
   const [form, setForm] = useState<Branding | null>(null)
+  const sample = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLIFrameElement>(null)
   const [preview, setPreview] = useState(false)
+  useEffect(() => {
+    if (!form || !preview || !sample.current || !frame.current) return
+    const css = (form.custom_css ?? '').replace(/</g, '\\3c ')
+    frame.current.srcdoc = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https:"><style>${css}</style>${sample.current.innerHTML}`
+  }, [form, preview])
+
 
   const { data, isLoading } = useQuery<Branding>({
     queryKey: ['branding', orgId],
@@ -164,6 +172,7 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
         {preview && (
           <div className="w-80 flex-shrink-0">
             <p className="text-xs font-medium text-gray-500 mb-2">Preview</p>
+            <div ref={sample} hidden={!!form.custom_css}>
             <div
               className="w-full rounded-xl overflow-hidden shadow-sm border border-gray-200"
               style={{ backgroundColor: form.bg_color, color: form.text_color }}
@@ -198,8 +207,9 @@ export default function BrandingPage({ orgId, breadcrumb }: Props) {
                   </Button>
                 </div>
               </div>
-              {form.custom_css && <style>{form.custom_css}</style>}
             </div>
+            </div>
+            {form.custom_css && <iframe ref={frame} sandbox="" title="Isolated CSS sample" className="w-full h-96" />}
           </div>
         )}
       </div>

@@ -242,6 +242,11 @@ func (h *AccountHandler) LoginSubmit(c echo.Context) error {
 	email := strings.TrimSpace(c.FormValue("email"))
 	password := c.FormValue("password")
 
+	handle, beginErr := h.store.BeginBrowser(ctx, org.ID)
+	if beginErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+
 	user, err := h.users.GetByEmail(ctx, org.ID, email)
 	if err != nil || !user.IsActive {
 		return h.renderLoginPage(c, org, "Invalid email or password.")
@@ -250,7 +255,12 @@ func (h *AccountHandler) LoginSubmit(c echo.Context) error {
 		return h.renderLoginPage(c, org, "Invalid email or password.")
 	}
 
-	sess := &session.AccountSession{
+	lineage, beginErr := h.store.CompleteBrowser(ctx, org.ID, user.ID, handle, session.AccountSessionTTL)
+	if beginErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+
+	sess := &session.AccountSession{Lineage: lineage,
 		ID:        uuid.NewString(),
 		UserID:    user.ID.String(),
 		OrgID:     org.ID.String(),
@@ -271,13 +281,17 @@ func (h *AccountHandler) Logout(c echo.Context) error {
 	orgSlug := c.Param("org_slug")
 	ctx := c.Request().Context()
 	if cookie, err := c.Cookie(accountCookie); err == nil && cookie.Value != "" {
-		_ = h.store.DeleteAccountSession(ctx, cookie.Value)
+		if err := h.store.DeleteAccountSession(ctx, cookie.Value); err != nil {
+			return echo.ErrServiceUnavailable
+		}
 	}
 	clearAccountCookie(c)
 	// Also clear the OIDC SSO session so that the OP no longer considers the
 	// user authenticated (prevents prompt=none from succeeding after logout).
 	if cookie, err := c.Cookie(ssoCookie); err == nil && cookie.Value != "" {
-		_ = h.store.DeleteSSOSession(ctx, cookie.Value)
+		if err := h.store.DeleteSSOSession(ctx, cookie.Value); err != nil {
+			return echo.ErrServiceUnavailable
+		}
 		c.SetCookie(&http.Cookie{
 			Name: ssoCookie, Value: "", Path: "/", MaxAge: -1,
 			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
@@ -381,7 +395,7 @@ func (h *AccountHandler) ChangePassword(c echo.Context) error {
 		return renderErr("New password must differ from the current one.")
 	}
 
-	if err := h.users.SetPassword(ctx, user.ID, newPW); err != nil {
+	if err := h.users.ReplacePassword(ctx, user.OrgID, user.ID, newPW, userWithHash.PasswordHash, h.store); err != nil {
 		return renderErr("Failed to update password. Please try again.")
 	}
 	// CAEP: credential-change — notify receivers so they can revoke tokens immediately.
@@ -391,7 +405,8 @@ func (h *AccountHandler) ChangePassword(c echo.Context) error {
 			ssf.EventCredentialChange,
 			ssf.CredentialChangeBody("password", "update"))
 	}
-	return c.Redirect(http.StatusFound, "/"+sess.OrgSlug+"/account?flash=Password+changed+successfully")
+	clearAccountCookie(c)
+	return c.Redirect(http.StatusFound, "/"+sess.OrgSlug+"/account/login")
 }
 
 // ── Sessions ──────────────────────────────────────────────────────────────────
@@ -466,10 +481,11 @@ func (h *AccountHandler) RevokeAllSessions(c echo.Context) error {
 		return err
 	}
 	orgID, _ := uuid.Parse(sess.OrgID)
-	if err := h.tokens.RevokeAllByUser(ctx, orgID, user.ID); err != nil {
+	if err := h.tokens.RevokeHumanSessions(ctx, orgID, user.ID, h.store); err != nil {
 		return echo.ErrServiceUnavailable
 	}
-	return c.Redirect(http.StatusFound, "/"+sess.OrgSlug+"/account/sessions?flash=All+sessions+revoked")
+	clearAccountCookie(c)
+	return c.Redirect(http.StatusFound, "/"+sess.OrgSlug+"/account/login")
 }
 
 // ── Security / MFA ─────────────────────────────────────────────────────────────

@@ -90,6 +90,9 @@ func (r *OID4WRepository) AddWalletToken(ctx context.Context, g *WalletIssuanceG
 		expiry = g.ExpiresAt
 	}
 	_, err := r.pool.Exec(ctx, `INSERT INTO identity.wallet_issuance_tokens(token_hash,grant_id,kind,expires_at) VALUES($1,$2,$3,$4)`, hash, g.ID, kind, expiry)
+	if err == nil && kind == "access" {
+		return r.bindCapacity(ctx, g, hash)
+	}
 	return err
 }
 

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
@@ -24,7 +25,8 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const maxCredentialProofs = 100
+const maxCredentialProofs = oid4w.CredentialBatchSize
+const maxAttestedKeys = 100
 
 type credentialProofError struct{ code, description string }
 
@@ -67,7 +69,7 @@ func (r *credentialRequest) proofJWTs() ([]string, error) {
 		proofs = r.Proofs.JWT
 	}
 	if len(proofs) == 0 || len(proofs) > maxCredentialProofs {
-		return nil, invalidCredentialProof("between 1 and 100 jwt proofs are required")
+		return nil, invalidCredentialProof("proof count outside advertised batch size")
 	}
 	seen := make(map[string]bool, len(proofs))
 	for _, proof := range proofs {
@@ -116,7 +118,7 @@ func verifyCredentialProofKey(raw string) (jwk.Key, error) {
 			return nil, invalidCredentialProof("ambiguous or unsupported proof key reference")
 		}
 		index, err := strconv.Atoi(kid)
-		if err != nil || index < 0 || index >= maxCredentialProofs || strconv.Itoa(index) != kid {
+		if err != nil || index < 0 || index >= maxAttestedKeys || strconv.Itoa(index) != kid {
 			return nil, invalidCredentialProof("invalid attested key index")
 		}
 		message, err := jws.Parse([]byte(attestation))
@@ -126,7 +128,7 @@ func verifyCredentialProofKey(raw string) (jwk.Key, error) {
 		var claims struct {
 			Keys []json.RawMessage `json:"attested_keys"`
 		}
-		if json.Unmarshal(message.Payload(), &claims) != nil || len(claims.Keys) > maxCredentialProofs || index >= len(claims.Keys) {
+		if json.Unmarshal(message.Payload(), &claims) != nil || len(claims.Keys) > maxAttestedKeys || index >= len(claims.Keys) {
 			return nil, invalidCredentialProof("invalid attested key index")
 		}
 		key, err = jwk.ParseKey(claims.Keys[index])
@@ -187,6 +189,7 @@ func validateCredentialProofs(req *credentialRequest, issuer, format string, now
 		return nil, err
 	}
 	proofs := make([]verifiedCredentialProof, 0, len(raws))
+	seenKeys := make(map[string]bool, len(raws))
 	for _, raw := range raws {
 		key, err := verifyCredentialProofKey(raw)
 		if err != nil {
@@ -224,6 +227,13 @@ func validateCredentialProofs(req *credentialRequest, issuer, format string, now
 		}
 		if claims.Nonce == "" {
 			return nil, invalidCredentialProof("proof nonce is required")
+		}
+		if len(raws) > 1 {
+			thumb, err := key.Thumbprint(crypto.SHA256)
+			if err != nil || seenKeys[string(thumb)] {
+				return nil, invalidCredentialProof("each proof must bind a distinct holder key")
+			}
+			seenKeys[string(thumb)] = true
 		}
 		proofs = append(proofs, verifiedCredentialProof{Key: key, Nonce: claims.Nonce})
 	}

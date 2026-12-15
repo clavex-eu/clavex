@@ -91,6 +91,7 @@ func TestDeviceRequireAgentScope(t *testing.T) {
 
 	orgID := uuid.New()
 	future := time.Now().Add(time.Hour)
+	owner := uuid.New()
 
 	baseClaims := func() map[string]any {
 		return map[string]any{
@@ -98,13 +99,13 @@ func TestDeviceRequireAgentScope(t *testing.T) {
 			"org_id":       orgID.String(),
 			"scope":        "mcp:read " + ScopeDeviceCARotationManage,
 			"agent_id":     "keel-mqtt-gateway",
-			"delegated_by": uuid.New().String(),
+			"delegated_by": owner.String(), "sub": owner.String(), "iss": "https://issuer.example", "aud": []string{"https://issuer.example"},
 		}
 	}
 	okHandler := func() *DevicePKIRotationHandler {
 		return &DevicePKIRotationHandler{
 			signer:    stubSigner{pub: &priv.PublicKey},
-			agentRepo: fakeAgentLookup{rec: &models.AgentToken{IsRevoked: false}},
+			agentRepo: fakeAgentLookup{rec: &models.AgentToken{OrgID: orgID, UserID: owner, Scope: ScopeDeviceCARotationManage, AgentID: "keel-mqtt-gateway", ExpiresAt: future}},
 		}
 	}
 

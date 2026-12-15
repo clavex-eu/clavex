@@ -46,7 +46,11 @@ func TestSECWSFedMountedIsolation(t *testing.T) {
 	require.NoError(t, err)
 	expectedSchema := 195
 	require.Equal(t, "127.0.0.1", pc.ConnConfig.Host, "refuse remote database")
-	if strings.HasPrefix(pc.ConnConfig.Database, "clavex_rel01_") {
+	if pc.ConnConfig.Database == "clavex_wsfed_sec03_225" {
+		require.Equal(t, "127.0.0.1:16379", addr, "dedicated loopback Redis required")
+		require.Equal(t, uint16(15543), pc.ConnConfig.Port)
+		expectedSchema = 225
+	} else if strings.HasPrefix(pc.ConnConfig.Database, "clavex_rel01_") {
 		expectedSchema = 216
 	} else {
 		require.True(t, strings.HasPrefix(pc.ConnConfig.Database, "clavex_wsfed_"), "refuse non-owned database")
@@ -120,7 +124,16 @@ func TestSECWSFedMountedIsolation(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		if s != nil {
-			require.NoError(t, store.SaveSSOSession(ctx, s))
+			if s.OrgID == "" {
+				// A missing tenant is rejected at save. Also verify denial of a
+				// legacy unbound record already present before the upgrade.
+				require.ErrorContains(t, store.SaveSSOSession(ctx, s), "missing browser session authority")
+				raw, err := json.Marshal(s)
+				require.NoError(t, err)
+				require.NoError(t, rdb.Set(ctx, "clavex:sso:"+s.ID, raw, time.Minute).Err())
+			} else {
+				require.NoError(t, store.SaveSSOSession(ctx, s))
+			}
 			t.Cleanup(func() { _ = store.DeleteSSOSession(context.Background(), s.ID) })
 			req.AddCookie(&http.Cookie{Name: "clavex_sso", Value: s.ID})
 		}
@@ -289,7 +302,16 @@ func TestSECWSFedMountedIsolation(t *testing.T) {
 				require.Empty(t, h.Get("Location"))
 				stored, err := store.GetSSOSession(ctx, s.ID)
 				require.NoError(t, err)
-				require.NotNil(t, stored)
+				if s.OrgID == "" {
+					require.Nil(t, stored)
+					raw, err := rdb.Get(ctx, "clavex:sso:"+s.ID).Bytes()
+					require.NoError(t, err)
+					expected, err := json.Marshal(s)
+					require.NoError(t, err)
+					require.JSONEq(t, string(expected), string(raw))
+				} else {
+					require.NotNil(t, stored)
+				}
 			}
 		})
 	}

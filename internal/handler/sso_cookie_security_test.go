@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -40,7 +42,31 @@ func TestSSOCookieSecurityIndependentOfProxyHeaders(t *testing.T) {
 }
 
 func TestSSOBrowserStateIsNotSessionCredential(t *testing.T) {
-	f := newDelegationFixture(t)
+	if os.Getenv("CLAVEX_REQUIRE_RESTRICTED_SSO") == "1" {
+		var setup string
+		for _, key := range []string{"TEST_DATABASE_URL", "TEST_DATABASE_URL_RUNTIME"} {
+			dsn := os.Getenv(key)
+			require.NotEmpty(t, dsn)
+			conn, err := pgx.Connect(t.Context(), dsn)
+			require.NoError(t, err)
+			defer conn.Close(t.Context())
+			var name string
+			var runtime, protected bool
+			err = conn.QueryRow(t.Context(), `SELECT current_user, pg_has_role(current_user,'clavex_delegation_runtime','member'),
+NOT has_table_privilege('identity.delegation_operations','INSERT')
+FROM pg_roles WHERE rolname=current_user AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls)
+AND NOT pg_has_role(current_user,(SELECT relowner FROM pg_class WHERE oid='identity.users'::regclass),'member')`).Scan(&name, &runtime, &protected)
+			require.NoError(t, err)
+			if key == "TEST_DATABASE_URL" {
+				setup = name
+				require.False(t, runtime)
+			} else {
+				require.NotEqual(t, setup, name)
+				require.True(t, runtime && protected)
+			}
+		}
+	}
+	f := newRestrictedLoginFixture(t, false)
 	_, cookies := f.loginConfidential(t)
 	var sessionValue, stateValue string
 	for _, c := range cookies {

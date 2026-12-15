@@ -39,7 +39,7 @@ func NewSAMLHandler(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalC
 		samlRepo: repository.NewSAMLRepository(pool),
 		orgRepo:  repository.NewOrgRepository(pool),
 		userRepo: repository.NewUserRepository(pool),
-		store:    session.NewStore(rdb),
+		store:    session.NewStore(rdb).WithHumanAuthority(pool),
 	}
 }
 

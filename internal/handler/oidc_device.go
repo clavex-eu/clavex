@@ -263,6 +263,11 @@ func (h *OIDCHandler) DeviceLoginSubmit(c echo.Context) error {
 		}
 	}
 
+	handle, beginErr := h.store.BeginBrowser(ctx, org.ID)
+	if beginErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+
 	user, err := h.users.GetByEmail(ctx, org.ID, email)
 	if err != nil || !user.IsActive {
 		if h.guard != nil {
@@ -282,7 +287,12 @@ func (h *OIDCHandler) DeviceLoginSubmit(c echo.Context) error {
 	}
 
 	ssoID := uuid.NewString()
-	ssoSess := &session.SSOSession{
+	lineage, beginErr := h.store.CompleteBrowser(ctx, org.ID, user.ID, handle, session.SSOSessionTTL)
+	if beginErr != nil {
+		return echo.ErrServiceUnavailable
+	}
+
+	ssoSess := &session.SSOSession{Lineage: lineage,
 		ID:        ssoID,
 		UserID:    user.ID.String(),
 		OrgID:     org.ID.String(),
@@ -436,7 +446,7 @@ func (h *OIDCHandler) DeviceConsentSubmit(c echo.Context) error {
 	}
 
 	if action == "allow" {
-		if err := h.deviceCodes.Authorize(ctx, dcID, userID); err != nil {
+		if err := h.deviceCodes.Authorize(repository.WithHumanOrigin(ctx, repository.HumanOrigin{Lineage: ssoSess.Lineage}), dcID, userID); err != nil {
 			return renderErr("An error occurred. Please try again.")
 		}
 		doneData["Allowed"] = true
@@ -556,7 +566,7 @@ func (h *OIDCHandler) deviceCodeGrant(c echo.Context) error {
 	}
 
 	familyID := uuid.New()
-	refreshToken, err := oidc.IssueRefreshToken(ctx, h.tokens, repository.CreateRefreshTokenParams{
+	refreshToken, err := oidc.IssueRefreshToken(ctx, h.tokens, repository.CreateRefreshTokenParams{Pending: "device:" + dc.ID.String(), Device: true,
 		OrgID:     dc.OrgID,
 		ClientID:  clientID,
 		UserID:    dc.UserID,

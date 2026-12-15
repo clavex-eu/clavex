@@ -161,7 +161,7 @@ func (r *OrgRepository) SetEnrichmentConfig(ctx context.Context, orgID uuid.UUID
 // SetCustomLoginHTML sets or clears the per-org custom Universal Login template.
 // Pass nil to revert to the built-in login page.
 func (r *OrgRepository) SetCustomLoginHTML(ctx context.Context, orgID uuid.UUID, html *string) error {
-	_, err := r.pool.Exec(ctx, `
+	_, err := queryForContext(ctx, r.pool).Exec(ctx, `
 		UPDATE organizations
 		   SET custom_login_html = $2,
 		       updated_at        = NOW()

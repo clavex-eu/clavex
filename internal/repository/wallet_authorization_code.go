@@ -27,7 +27,15 @@ func (r *OID4WRepository) WalletAuthorizationCode(ctx context.Context, hash stri
 func (r *OID4WRepository) ConsumeWalletAuthorizationCode(ctx context.Context, hash string) (*AuthCode, error) {
 	// The shared repository can now use this transaction. Its public API and
 	// ordinary OIDC lifecycle remain unchanged.
-	return NewAuthCodeRepository(r.pool).Consume(ctx, hash)
+	ac, err := NewAuthCodeRepository(r.pool).Consume(ctx, hash)
+	if err != nil {
+		return nil, err
+	}
+	// Recheck the originating browser under the same subject lock as sign-out.
+	if err := bindHumanCode(ctx, r.pool, ac, uuid.Nil); err != nil {
+		return nil, err
+	}
+	return ac, nil
 }
 
 // LockWalletGrantForCode orders replay invalidation against refresh and issuance.

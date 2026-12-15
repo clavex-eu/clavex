@@ -141,7 +141,7 @@ type UpdateServiceAccountParams struct {
 func (r *ServiceAccountRepository) Update(ctx context.Context, orgID, id uuid.UUID, p UpdateServiceAccountParams) (*models.ServiceAccount, error) {
 	return r.scan(r.pool.QueryRow(ctx, `
 		UPDATE service_accounts SET
-			name=$1, description=$2, scopes=$3, is_active=COALESCE($4,is_active), updated_at=now()
+			name=$1, description=$2, scopes=COALESCE($3,scopes), is_active=COALESCE($4,is_active), updated_at=now()
 		WHERE id=$5 AND org_id=$6
 		RETURNING `+saCols,
 		p.Name, p.Description, p.Scopes, p.IsActive, id, orgID))

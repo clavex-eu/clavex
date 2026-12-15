@@ -177,6 +177,18 @@ func TestM2MServiceAccountIsolationAndTTL(t *testing.T) {
 		}
 	}
 	assertM2MRejected(t, m2mHTTP(h, f.org.Slug, form, sa.ClientID, "wrong", nil))
+	// A scope miss must never be converted into a default api grant.
+	denied := url.Values{"grant_type": {"client_credentials"}, "scope": {"other"}}
+	assertM2MRejected(t, m2mHTTP(h, f.org.Slug, denied, sa.ClientID, secret, nil))
+	legacy, oldSecret, err := repo.Create(ctx, repository.CreateServiceAccountParams{OrgID: f.org.ID, Name: "legacy empty"})
+	require.NoError(t, err)
+	assertM2MRejected(t, m2mHTTP(h, f.org.Slug, denied, legacy.ClientID, oldSecret, nil))
+	denied.Del("scope")
+	old := m2mHTTP(h, f.org.Slug, denied, legacy.ClientID, oldSecret, nil)
+	assertM2MToken(t, h, f.org, "sa:"+legacy.ID.String(), 137, old)
+	var result oidc.TokenSet
+	require.NoError(t, json.Unmarshal(old.Body.Bytes(), &result))
+	require.Equal(t, "api", result.Scope)
 	form.Set("client_id", "conflicting")
 	assertM2MRejected(t, m2mHTTP(h, f.org.Slug, form, sa.ClientID, secret, nil))
 	form.Del("client_id")

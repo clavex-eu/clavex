@@ -33,6 +33,26 @@
     {
       "id": "shared/wag_receiver",
       "version": 225
+    },
+    {
+      "id": "shared/issuance_authority",
+      "version": 226
+    },
+    {
+      "id": "shared/human_authority",
+      "version": 227
+    },
+    {
+      "id": "shared/issuance_retention",
+      "version": 228
+    },
+    {
+      "id": "shared/issuance_recovery",
+      "version": 229
+    },
+    {
+      "id": "shared/issuance_origin",
+      "version": 230
     }
   ]
 }

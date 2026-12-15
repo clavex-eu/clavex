@@ -260,14 +260,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	auditH := handler.NewAuditHandlerV2WithSealer(pool, merkleSealer).WithNativeSIEM(currentLicense)
 	streamH := handler.NewStreamHandler(pool, cfg)
 	branding := handler.NewBrandingHandler(pool)
-	sessions := handler.NewSessionHandler(pool)
+	store := session.NewStore(rdb).WithHumanAuthority(pool)
+	sessions := handler.NewSessionHandler(pool, store)
 	mappers := handler.NewMapperHandler(pool)
 	apiKeys := handler.NewAdminAPIKeyHandler(pool)
 	grantsH := handler.NewGrantHandler(pool)
 	enrichmentH := handler.NewEnrichmentHandler(pool)
 	loginTmplH := handler.NewLoginTemplateHandler(pool)
 	delegationH := handler.NewAdminDelegationHandler(pool)
-	store := session.NewStore(rdb)
 	emailOTPH := handler.NewEmailOTPHandler(pool, store)
 	phoneOTPH := handler.NewPhoneOTPHandler(pool, store)
 	mfa := handler.NewMFAHandler(cfg, pool, rdb, store)
@@ -311,7 +311,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	}
 	fwdAuth := forwardauth.New(cfg, pool)
 	impersonation := handler.NewImpersonationHandler(cfg, pool)
-	invitations := handler.NewInvitationHandler(pool)
+	invitations := handler.NewInvitationHandler(pool, store)
 	captchaH := handler.NewCaptchaHandler(pool)
 	importH := handler.NewImportHandler(pool)
 	accountH := handler.NewAccountHandler(cfg, pool, rdb, store)
@@ -677,8 +677,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// CIBA backchannel authentication endpoint (CIBA Core 1.0 — poll mode)
 		tenant.POST("/bc-authorize", oidcH.BackchannelAuthorize)
 
-		// Automated CIBA approval endpoint — OIDF conformance only (gated to the
-		// conformance org slug inside the handler; 404 for any real tenant).
+		// Deployment-bound test automation. Disabled by default.
 		tenant.POST("/ciba/automate", oidcH.ConformanceCIBAAutomate)
 
 		// Authorization flow
@@ -910,7 +909,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 		// Access Review one-time decision links — token-authenticated, no session required.
 		// Reviewers click these links from their email to approve or revoke access.
+		e.GET("/access-review/decide", accessReviewH.Decide)
 		tenant.GET("/access-review/decide", accessReviewH.Decide)
+		tenant.POST("/access-review/decide", accessReviewH.ConfirmReview)
 
 		// Cookie-authenticated routes
 		acct := tenant.Group("/account", accountH.RequireAccountSession)
@@ -1569,13 +1570,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		adminWebhooks.POST("/:id/deliveries/:delivery_id/retry", webhooks.RetryDelivery)
 
 		// Claims enrichment hook (synchronous, per-org)
-		orgScoped.GET("/enrichment-hook", enrichmentH.Get, middleware.RequireResourcePermission("branding"))
-		orgScoped.PUT("/enrichment-hook", enrichmentH.Put, middleware.RequireResourcePermission("branding"))
-		orgScoped.DELETE("/enrichment-hook", enrichmentH.Delete, middleware.RequireResourcePermission("branding"))
+		orgScoped.GET("/enrichment-hook", enrichmentH.Get, middleware.RequireResourcePermission("security"))
+		orgScoped.PUT("/enrichment-hook", enrichmentH.Put, middleware.RequireResourcePermission("security"))
+		orgScoped.DELETE("/enrichment-hook", enrichmentH.Delete, middleware.RequireResourcePermission("security"))
 
 		// Universal Login custom template (per-org)
 		orgScoped.GET("/login-template", loginTmplH.Get, middleware.RequireResourcePermission("branding"))
 		orgScoped.PUT("/login-template", loginTmplH.Put, middleware.RequireResourcePermission("branding"))
+		orgScoped.POST("/login-template/preview", loginTmplH.Preview, middleware.RequireResourcePermission("branding"))
 		orgScoped.DELETE("/login-template", loginTmplH.Delete, middleware.RequireResourcePermission("branding"))
 		orgScoped.GET("/login-template/raw", loginTmplH.GetRaw, middleware.RequireResourcePermission("branding"))
 
@@ -2345,6 +2347,10 @@ func (s *Server) Start() error {
 	ctx := s.background.lifecycle.Context()
 	defer s.background.lifecycle.Cancel()
 
+	if err := s.oidcH.StartCIBAConformance(ctx); err != nil {
+		return err
+	}
+	defer s.oidcH.StopCIBAConformance()
 	entityReviewBaseURL := s.cfg.Auth.IssuerBase
 	if entityReviewBaseURL == "" {
 		scheme := "https"
@@ -2401,6 +2407,9 @@ func (s *Server) serveHTTP() error {
 
 // Shutdown gracefully drains in-flight requests and audit workers.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.oidcH != nil {
+		s.oidcH.StopCIBAConformance()
+	}
 	s.background.lifecycle.Cancel()
 	if s.domainResolverClose != nil {
 		defer s.domainResolverClose()

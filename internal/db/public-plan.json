@@ -127,6 +127,94 @@
       "source": "shared",
       "sql": "shared/wag_receiver.sql",
       "version": 225
+    },
+    {
+      "id": "shared/issuance_authority",
+      "postconditions": [
+        "SELECT to_regclass('identity.issuance_authorities') IS NOT NULL AND to_regclass('identity.issuance_access') IS NOT NULL AND to_regclass('identity.issuance_terms') IS NOT NULL AND to_regclass('identity.issuance_requests') IS NOT NULL AND to_regclass('identity.issuance_slots') IS NOT NULL"
+      ],
+      "preconditions": [
+        "SELECT to_regclass('identity.issuance_authorities') IS NULL AND to_regclass('identity.issuance_access') IS NULL AND to_regclass('identity.issuance_terms') IS NULL AND to_regclass('identity.issuance_requests') IS NULL AND to_regclass('identity.issuance_slots') IS NULL"
+      ],
+      "requires": [
+        "shared/wag_receiver"
+      ],
+      "sha256": "eee543388fc36160edd44b997c6400cb528fa812ff9f18ae91df331dc245a724",
+      "source": "shared",
+      "sql": "shared/issuance_authority.sql",
+      "version": 226
+    },
+    {
+      "id": "shared/human_authority",
+      "postconditions": [
+        "SELECT to_regclass('sessions.human_fence_ticket') IS NOT NULL AND to_regclass('sessions.human_fences') IS NOT NULL AND to_regclass('sessions.browser_lineages') IS NOT NULL AND to_regclass('sessions.human_authorizations') IS NOT NULL AND to_regclass('sessions.human_family_bindings') IS NOT NULL AND to_regclass('sessions.pending_human_authorities') IS NOT NULL",
+        "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='sessions.refresh_tokens'::regclass AND attname='human_binding_version' AND atthasdef AND NOT attnotnull AND NOT attisdropped)",
+        "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='sessions.authorization_codes'::regclass AND attname='human_binding_version' AND atthasdef AND NOT attnotnull AND NOT attisdropped)"
+      ],
+      "preconditions": [
+        "SELECT to_regclass('sessions.human_fence_ticket') IS NULL AND to_regclass('sessions.human_fences') IS NULL AND to_regclass('sessions.browser_lineages') IS NULL AND to_regclass('sessions.human_authorizations') IS NULL AND to_regclass('sessions.human_family_bindings') IS NULL AND to_regclass('sessions.pending_human_authorities') IS NULL"
+      ],
+      "requires": [
+        "shared/issuance_authority"
+      ],
+      "sha256": "e44b86e72931034586ed68ec4da6aa27b11623ee8df07ff09e43feec427fe364",
+      "source": "shared",
+      "sql": "shared/human_authority.sql",
+      "version": 227
+    },
+    {
+      "id": "shared/issuance_retention",
+      "postconditions": [
+        "SELECT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='identity.issuance_authorities'::regclass AND tgname='retain_authority' AND tgenabled='O')",
+        "SELECT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='identity.issuance_requests'::regclass AND tgname='retain_request' AND tgenabled='O')",
+        "SELECT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='identity.issuance_slots'::regclass AND tgname='retain_slot' AND tgenabled='O')",
+        "SELECT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='identity.issuance_terms'::regclass AND tgname='retain_term' AND tgenabled='O')",
+        "SELECT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='sessions.human_fences'::regclass AND tgname='retain_fence' AND tgenabled='O')"
+      ],
+      "preconditions": [
+        "SELECT to_regprocedure('identity.guard_issuance_retention()') IS NULL"
+      ],
+      "requires": [
+        "shared/human_authority"
+      ],
+      "sha256": "e9e9ab1e90f37f7aa822fd9b2631f46742b6851029fdf143efe8b2f5f510998b",
+      "source": "shared",
+      "sql": "shared/issuance_retention.sql",
+      "version": 228
+    },
+    {
+      "id": "shared/issuance_recovery",
+      "postconditions": [
+        "SELECT to_regprocedure('identity.purge_retired_issuance()') IS NOT NULL",
+        "SELECT to_regclass('identity.issuance_resolutions') IS NOT NULL"
+      ],
+      "preconditions": [
+        "SELECT to_regprocedure('identity.purge_retired_issuance()') IS NULL"
+      ],
+      "requires": [
+        "shared/issuance_retention"
+      ],
+      "sha256": "3ee49fcb90957f7d4dda5a7ff922ff010fe1be643879a25207d8092c8e2abcfe",
+      "source": "shared",
+      "sql": "shared/issuance_recovery.sql",
+      "version": 229
+    },
+    {
+      "id": "shared/issuance_origin",
+      "postconditions": [
+        "SELECT to_regprocedure('identity.issuance_origin(uuid,uuid,text)') IS NOT NULL",
+        "SELECT to_regclass('identity.issuance_resolutions') IS NOT NULL"
+      ],
+      "preconditions": [
+        "SELECT to_regprocedure('identity.issuance_origin(uuid,uuid,text)') IS NULL"
+      ],
+      "requires": [
+        "shared/issuance_recovery"
+      ],
+      "sha256": "77825ce0fa5c91172266502fecdfb716d68428393681ed857c0cf9cb1626d945",
+      "source": "shared",
+      "sql": "shared/issuance_origin.sql",
+      "version": 230
     }
   ],
   "format": 1,

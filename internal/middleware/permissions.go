@@ -27,6 +27,8 @@ package middleware
 import "strings"
 
 const (
+	PermAgentDelegate   = "agent_delegation:write"
+	PermServiceDelegate = "service_delegation:write"
 	PermUsersRead       = "users:read"
 	PermUsersWrite      = "users:write"
 	PermRolesRead       = "roles:read"
@@ -45,6 +47,7 @@ const (
 	PermSessionsWrite   = "sessions:write"
 	PermBrandingRead    = "branding:read"
 	PermBrandingWrite   = "branding:write"
+	PermTemplatePublish = "login_templates:write"
 	PermSMTPRead        = "smtp:read"
 	PermSMTPWrite       = "smtp:write"
 	PermSMSRead         = "sms:read"
@@ -63,6 +66,8 @@ var AllPermissions = permissionCatalog()
 
 func permissionCatalog() []PermissionInfo {
 	permissions := []PermissionInfo{
+		{Token: PermAgentDelegate, Resource: "agent_delegation", Action: "write", Description: "Approve tenant Agent Token scopes and audiences."},
+		{Token: PermServiceDelegate, Resource: "service_delegation", Action: "write", Description: "Approve tenant Service Account scopes."},
 		{Token: PermUsersRead, Resource: "users", Action: "read", Description: "View users, login history, anomaly signals, and risk scores."},
 		{Token: PermUsersWrite, Resource: "users", Action: "write", Description: "Create, update, and delete users; reset passwords; bulk import; impersonate."},
 		{Token: PermRolesRead, Resource: "roles", Action: "read", Description: "List org roles and their members."},
@@ -81,6 +86,7 @@ func permissionCatalog() []PermissionInfo {
 		{Token: PermSessionsWrite, Resource: "sessions", Action: "write", Description: "Revoke sessions and trusted devices."},
 		{Token: PermBrandingRead, Resource: "branding", Action: "read", Description: "Read org and client branding, custom login template, enrichment hook config."},
 		{Token: PermBrandingWrite, Resource: "branding", Action: "write", Description: "Update branding, custom login template, and enrichment hook."},
+		{Token: PermTemplatePublish, Resource: "login_templates", Action: "write", Description: "Publish validated login presentation layouts."},
 		{Token: PermSMTPRead, Resource: "smtp", Action: "read", Description: "Read SMTP server configuration."},
 		{Token: PermSMTPWrite, Resource: "smtp", Action: "write", Description: "Update SMTP server configuration; send test emails."},
 		{Token: PermSMSRead, Resource: "sms", Action: "read", Description: "Read SMS gateway provider configuration."},

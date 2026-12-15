@@ -44,6 +44,9 @@ func (h *AdminDelegationHandler) Create(c echo.Context) error {
 		return err
 	}
 	// Validate permission tokens against the canonical list.
+	if protectedGrant(c, req.Permissions) {
+		return echo.ErrForbidden
+	}
 	if err := validatePermissions(req.Permissions); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
@@ -128,6 +131,9 @@ func (h *AdminDelegationHandler) Update(c echo.Context) error {
 	var req updateAdminRoleRequest
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
+	}
+	if protectedGrant(c, req.Permissions) {
+		return echo.ErrForbidden
 	}
 	if err := validatePermissions(req.Permissions); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -221,6 +227,13 @@ func (h *AdminDelegationHandler) AssignUserRole(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid role_id")
 	}
+	role, err := h.repo.GetByID(c.Request().Context(), orgID, roleID)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	if protectedGrant(c, role.Permissions) {
+		return echo.ErrForbidden
+	}
 	// Record who created the assignment.
 	var createdBy *uuid.UUID
 	if claims := middleware.GetClaims(c); claims != nil {
@@ -271,10 +284,15 @@ func (h *AdminDelegationHandler) ListPermissions(c echo.Context) error {
 // uses this to only offer permissions the caller is allowed to grant.
 // GET /api/v1/organizations/:org_id/my-admin-permissions
 func (h *AdminDelegationHandler) MyPermissions(c echo.Context) error {
-	perms := middleware.EffectivePermissions(middleware.GetClaims(c))
-	if perms == nil {
-		perms = []string{}
+	// This endpoint drives the API-key grant picker. Delegates may exercise
+	// special authority without being able to pass it to another credential.
+	perms := []string{}
+	for _, p := range middleware.EffectivePermissions(middleware.GetClaims(c)) {
+		if !protectedGrant(c, []string{p}) {
+			perms = append(perms, p)
+		}
 	}
+
 	return c.JSON(http.StatusOK, perms)
 }
 
