@@ -9,7 +9,7 @@ helm template clavex ./helm/clavex -f my-values.yaml
 
 Before upgrading, [drain all old workers and migrate once](../../docs/release/3.2.0.md). Do not rely on rolling replacement.
 
-Candidate chart 0.3.0 defaults backend and frontend tags to appVersion **3.2.0**.
+Candidate chart 0.3.1 defaults backend and frontend tags to appVersion **3.2.1**.
 
 See [`values.yaml`](values.yaml) for the full, commented configuration surface.
 
