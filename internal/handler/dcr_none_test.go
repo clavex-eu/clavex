@@ -102,7 +102,9 @@ func TestDCRNonePKCEAndGrantIsolation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code := uuid.NewString()
-			require.NoError(t, f.h.codes.Create(ctx, repository.CreateAuthCodeParams{OrgID: f.org.ID, ClientID: id, UserID: user.ID, CodeHash: oidc.HashToken(code), RedirectURI: "https://rp.invalid/cb", Scope: "openid", PKCEChallenge: challenge, PKCEMethod: "S256", AuthTime: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Minute)}))
+			origin := repository.HumanOrigin{Pending: "login:" + uuid.NewString(), Lineage: uuid.New()}
+			require.NoError(t, repository.StartHuman(ctx, f.h.pool, f.org.ID, id, origin.Pending, time.Minute))
+			require.NoError(t, f.h.codes.Create(repository.WithHumanOrigin(ctx, origin), repository.CreateAuthCodeParams{OrgID: f.org.ID, ClientID: id, UserID: user.ID, CodeHash: oidc.HashToken(code), RedirectURI: "https://rp.invalid/cb", Scope: "openid", PKCEChallenge: challenge, PKCEMethod: "S256", AuthTime: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Minute)}))
 			var before int
 			require.NoError(t, f.h.pool.QueryRow(ctx, `SELECT count(*) FROM sessions.refresh_tokens WHERE client_id=$1`, id).Scan(&before))
 			status, token := spiffeForm(t, f.server.Client(), f.server.URL+"/"+tc.tenant+"/token", url.Values{"grant_type": {tc.grant}, "client_id": {id}, "code": {code}, "redirect_uri": {"https://rp.invalid/cb"}, "code_verifier": {tc.proof}, "client_secret": {tc.secret}}, nil)
