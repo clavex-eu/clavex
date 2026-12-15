@@ -1,29 +1,28 @@
-# Migration admission for the 3.1 development candidate
+# Public migration admission for Clavex 3.2.0
 
-This guide applies to the M1 source candidate, not the published3.0.1 binaries.
-It does not announce a3.1 release. Public history is frozen through217 and retains
+Read the [upgrade and authorization changes](release/3.2.0.md) first. Public history is frozen through 217 and retains
 its independent numbering, audit triggers and privileges. It is not the private
 migration chain and must not be converted to one.
 
 Drain old replicas and retain the supported complete pre-upgrade snapshot,
 configuration and key-encryption keys before an upgrade. Do not mix migration or
 serving versions. Apply migrations with the installation migrator role, then
-start matching runtimes. Native experimental PQC transition rules from217 remain
+start matching runtimes. Native experimental PQC transition rules from 217 remain
 in force: no forced down after transition; rollback restores matching complete
 software/data/configuration/KEKs, accounting for intervening writes.
 
 The candidate `migrate plan` reports public lineage, frozen history SHA256 and
-schema head without opening the database. For an existing clean3.0.1/schema217
+schema head without opening the database. For an existing clean 3.0.4/schema 217
 installation, use its matching candidate migrator:
 
 ```
-migrate up --admit-lineage public --from-version 217 --history-sha256 <fingerprint-from-migrate-plan>
+migrate up --admit-lineage public --from-version 217 --history-sha256 76e4315781b343008fbdff3541267430a34eeed97be502b492531f5b8311a307
 ```
 
 The fingerprint identifies the public source history, not proof of what an old
 installation executed. Admission also checks actual schema/profile invariants
 under the migration lock. Older supported direct paths require their verified
-fixtures; otherwise upgrade through3.0.1. Unknown or drifted predecessor states
+fixtures; otherwise upgrade through the latest supported 3.0.x patch. Unknown or drifted predecessor states
 require diagnosis. Fresh empty databases are recognized without legacy options.
 
 With startup migrations disabled, runtime performs read-only admission. A
@@ -51,7 +50,7 @@ After diagnosis with the exact selected plan and migration writers stopped:
   manually clear dirty flags.
 
 Recovery actions retain actor, versions, contract hash and time. Once admitted,
-the engine refuses rollback below217. This infrastructure does not alter token,
+the engine refuses rollback below 217. This infrastructure does not alter token,
 key-custody, licensing, delegation or external recovery authority contracts.
 
 ## 3.1 user search prerequisite

@@ -4,10 +4,12 @@ Self-hosted Identity & Access Management — OIDC, OAuth 2.0, SAML 2.0, SCIM 2.0
 FAPI 2.0, and the eIDAS 2.0 / EU Digital Identity Wallet stack.
 
 ```bash
-helm upgrade --install clavex https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz -f my-values.yaml
+helm template clavex ./helm/clavex -f my-values.yaml
 ```
 
-Chart 0.2.1 defaults backend and frontend tags to appVersion **3.0.1**.
+Before upgrading, [drain all old workers and migrate once](../../docs/release/3.2.0.md). Do not rely on rolling replacement.
+
+Candidate chart 0.3.0 defaults backend and frontend tags to appVersion **3.2.0**.
 
 See [`values.yaml`](values.yaml) for the full, commented configuration surface.
 

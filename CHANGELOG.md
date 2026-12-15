@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.0 candidate
+
+Review the [upgrade procedure](docs/release/3.2.0.md) before rollout.
+
+- Bind credential fulfillment to durable issuance authority and preserve unresolved signing operations.
+- Isolate CIBA test automation and require explicit delegation for machine permissions.
+- Fence interactive human authorizations on revocation and require fresh sign-in after password changes.
+- Validate login presentation on the server and require explicit confirmation of access reviews.
+- Harden signing, request processing and identity binding. Preserve native Go PQC and existing AuthZEN behavior.
+
 ## 3.0.1 — 2026-12-06
 
 ### Security

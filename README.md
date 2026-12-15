@@ -19,7 +19,7 @@ The separate [29 October OID4VP and pre-authorized OID4VCI evaluation](docs/revi
 
 **Inspect version-scoped conformance results (not a blanket certification claim):** [versioned procedure and evidence](conformance/REPRODUCIBILITY.md).
 
-**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. Clavex 3.1.1 combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
+**Clavex** is self-hosted, source-available identity and trust infrastructure for people, applications, workloads and digital credentials. The [Clavex 3.2.0 candidate](docs/release/3.2.0.md) combines OAuth 2.0 / OpenID Connect, SAML, passkeys, SCIM, privileged access and device identity with European national identity integration, OpenID Federation and explicitly governed machine and cross-organization flows.
 
 > Built in Go. Operate the identity plane under your control, with explicit tenant boundaries, trusted counterparties and signing custody. External identity providers, delivery services and selected integrations retain their own operational dependencies.
 
