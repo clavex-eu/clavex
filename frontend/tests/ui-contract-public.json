@@ -776,6 +776,7 @@
     "src/pages/tenant/LoginTemplate.tsx": {
       "calls": [
         "api.get(`/organizations/${orgId}/login-template`)",
+        "api.post(`/organizations/${orgId}/login-template/preview`,{ html: source })",
         "api.put(`/organizations/${orgId}/login-template`,body)",
         "api.delete(`/organizations/${orgId}/login-template`)"
       ],

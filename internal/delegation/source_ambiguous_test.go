@@ -1,10 +1,11 @@
-package delegation
+package delegation_test
 
 import (
 	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
+	"github.com/clavex-eu/clavex/internal/delegation"
 	"github.com/clavex-eu/clavex/internal/session"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,7 +20,7 @@ import (
 )
 
 func TestDelegationAmbiguousSourceRevocationRetainsDenial(t *testing.T) {
-	s, _, admin := fenceFixture(t)
+	s, _, admin := delegation.FenceFixtureForTest(t)
 	ctx := context.Background()
 	address := os.Getenv("TEST_REDIS_URL")
 	if address == "" {

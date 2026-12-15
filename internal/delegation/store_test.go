@@ -239,3 +239,6 @@ func TestDelegationGovernedRecoveryRejectsIncompleteAuthority(t *testing.T) {
 	_, e = admin.Exec(ctx, `SELECT identity.delegation_reopen($1,$2,$3,'{}')`, g.InstallationID, g.Lineage, g.Epoch)
 	require.Error(t, e)
 }
+
+// FenceFixtureForTest shares the restricted fixture with the external session regression.
+var FenceFixtureForTest = fenceFixture
