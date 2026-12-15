@@ -18,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -305,26 +304,37 @@ func (s *Sealer) SealIntegrityV2(ctx context.Context, pool *pgxpool.Pool, org uu
 func (s *Sealer) runIntegrityCycle(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Legacy installations can run without checkpoint access. Preflight
+	// column privileges before scheduling V2 work, including under pgx
+	// deferred row collection. Never suppress failed queries or active work.
+	var readable bool
+	err := s.integrityPool.QueryRow(ctx, `SELECT
+ has_column_privilege('audit.integrity_chains','org_id','SELECT')
+ AND has_column_privilege('audit.integrity_members','org_id','SELECT')
+ AND has_column_privilege('audit.integrity_members','event_id','SELECT')
+ AND has_column_privilege('audit.integrity_members','checkpoint_sequence','SELECT')`).Scan(&readable)
+	if err != nil {
+		slog.Warn("audit integrity: capability query failed")
+		return
+	}
+	if !readable {
+		var active bool
+		if err = s.integrityPool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM identity.organizations WHERE NOT audit.integrity_legacy_expiry_allowed(id))`).Scan(&active); err != nil || active {
+			slog.Warn("audit integrity: check V2 sealer grants")
+		}
+		return
+	}
 	rows, err := s.integrityPool.Query(ctx, `SELECT c.org_id FROM audit.integrity_chains c
 		CROSS JOIN LATERAL (
 			SELECT event_id FROM audit.integrity_members WHERE org_id=c.org_id
 			AND checkpoint_sequence IS NULL ORDER BY event_id LIMIT 1
 		) pending ORDER BY pending.event_id LIMIT 100`)
-	// pgx may defer a permission error until row collection. A legacy
-	// installation without V2 tenants has no V2 work. Never hide an
-	// inaccessible active chain or a failed capability check.
-	var orgs []uuid.UUID
-	if err == nil {
-		orgs, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	}
 	if err != nil {
-		var pe *pgconn.PgError
-		if errors.As(err, &pe) && pe.Code == "42501" {
-			var active bool
-			if e := s.integrityPool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM identity.organizations WHERE NOT audit.integrity_legacy_expiry_allowed(id))`).Scan(&active); e == nil && !active {
-				return
-			}
-		}
+		slog.Warn("audit integrity: pending query failed")
+		return
+	}
+	orgs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
 		slog.Warn("audit integrity: pending query failed")
 		return
 	}
