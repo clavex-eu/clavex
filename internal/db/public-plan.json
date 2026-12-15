@@ -215,6 +215,23 @@
       "source": "shared",
       "sql": "shared/issuance_origin.sql",
       "version": 230
+    },
+    {
+      "id": "shared/audit_maintenance",
+      "postconditions": [
+        "SELECT to_regprocedure('audit.maintain_retention(uuid)') IS NOT NULL",
+        "SELECT to_regclass('audit_integrity_control.retention_runs') IS NOT NULL"
+      ],
+      "preconditions": [
+        "SELECT to_regprocedure('audit.maintain_retention(uuid)') IS NULL"
+      ],
+      "requires": [
+        "shared/issuance_origin"
+      ],
+      "sha256": "720830e3c80f775062f734c80aa0cf780b7e89b686acd9d0088b8203276e5e3b",
+      "source": "shared",
+      "sql": "shared/audit_maintenance.sql",
+      "version": 231
     }
   ],
   "format": 1,

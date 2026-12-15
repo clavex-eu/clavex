@@ -53,6 +53,10 @@
     {
       "id": "shared/issuance_origin",
       "version": 230
+    },
+    {
+      "id": "shared/audit_maintenance",
+      "version": 231
     }
   ]
 }

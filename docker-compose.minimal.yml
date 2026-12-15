@@ -60,10 +60,65 @@ services:
       retries: 10
 
   # ── Clavex ─────────────────────────────────────────────────────────────────
+  # Isolated migration and grant steps. Never mount DBA credentials in the server.
+  migrate:
+    image: ghcr.io/clavex-eu/clavex:3.2.0
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["/migrate"]
+    command: ["up"]
+    environment:
+      CLAVEX_DATABASE_DSN: "postgres://clavex:${CLAVEX_DB_PASSWORD}@postgres:5432/clavex?sslmode=disable"
+      CLAVEX_AUTH_ADMIN_SECRET: "${CLAVEX_ADMIN_SECRET}"
+
+  runtime-init:
+    image: postgres:17-alpine
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      PGPASSWORD: "${CLAVEX_DB_PASSWORD}"
+      CLAVEX_RUNTIME_PASSWORD: "${CLAVEX_RUNTIME_PASSWORD:?set a separate random hex runtime password}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -h postgres -U clavex -d clavex -v ON_ERROR_STOP=1 <<'SQL'
+        BEGIN;
+        SELECT 1 / (version=231 AND NOT dirty)::integer FROM public.schema_migrations;
+        \getenv pass CLAVEX_RUNTIME_PASSWORD
+        SELECT 'CREATE ROLE clavex_app LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='clavex_app') \gexec
+        SELECT 1 / (rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+         AND NOT has_table_privilege(oid,'audit.audit_logs','DELETE,TRUNCATE')
+         AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=pg_roles.oid AND roleid<>'clavex_delegation_runtime'::regrole)
+         AND NOT EXISTS (SELECT FROM pg_auth_members WHERE roleid=pg_roles.oid))::integer
+         FROM pg_roles WHERE rolname='clavex_app';
+        ALTER ROLE clavex_app PASSWORD :'pass';
+        grant clavex_delegation_runtime to clavex_app;
+        grant usage on schema identity,sessions,audit to clavex_app;
+        grant select on public.schema_migrations,public.clavex_schema_lineage,public.clavex_schema_changes to clavex_app;
+        grant select,insert on audit.audit_logs to clavex_app;
+        grant select,insert,update,delete on sessions.refresh_tokens,sessions.authorization_codes to clavex_app;
+        select format('grant select,insert,update,delete on identity.%I to clavex_app',tablename) from pg_tables where schemaname='identity' and tablename <> 'wag_assertion_receipts' AND tablename !~ '^(issuance_|delegation_)' \gexec
+        grant usage on all sequences in schema identity,audit to clavex_app;
+        grant execute on function identity.issuance_origin(uuid,uuid,text),identity.purge_retired_issuance() to clavex_app;
+        GRANT SELECT, INSERT ON identity.issuance_authorities,identity.issuance_terms,identity.issuance_requests,identity.issuance_access,identity.issuance_slots,sessions.human_fences,sessions.browser_lineages,sessions.human_authorizations,sessions.human_family_bindings,sessions.pending_human_authorities TO clavex_app;
+        GRANT USAGE ON SEQUENCE sessions.human_fence_ticket TO clavex_app;
+        GRANT UPDATE(wallet_grant_id,activated_at,exhausted_at,revoked_at) ON identity.issuance_authorities TO clavex_app;
+        GRANT UPDATE(reserved,fulfilled) ON identity.issuance_terms TO clavex_app;
+        GRANT UPDATE(state,resolved_at) ON identity.issuance_requests TO clavex_app;
+        GRANT UPDATE(issued_id) ON identity.issuance_slots TO clavex_app;
+        GRANT UPDATE(all_floor,interactive_floor) ON sessions.human_fences TO clavex_app;
+        GRANT UPDATE(last_verified_at,idle_expires_at,revoked_at) ON sessions.browser_lineages TO clavex_app;
+        GRANT UPDATE(revoked_at) ON sessions.human_authorizations TO clavex_app;
+        GRANT UPDATE(user_id,lineage_id,finished_at) ON sessions.pending_human_authorities TO clavex_app;
+        GRANT EXECUTE ON FUNCTION identity.wag_consume(uuid,text,uuid,bigint,text,timestamptz,timestamptz,bytea,interval) TO clavex_app;
+        COMMIT;
+        SQL
+
   clavex:
     image: ghcr.io/clavex-eu/clavex:3.2.0
     restart: unless-stopped
     depends_on:
+      runtime-init: {condition: service_completed_successfully}
       postgres:
         condition: service_healthy
       redis:
@@ -74,8 +129,9 @@ services:
       CLAVEX_DEV: "false"
       CLAVEX_HTTP_ADDR: ":8080"
       CLAVEX_HTTP_BASE_DOMAIN: "${CLAVEX_BASE_DOMAIN:-localhost:8080}"
+      CLAVEX_RUN_MIGRATIONS: "false"
       CLAVEX_DATABASE_MODE: external
-      CLAVEX_DATABASE_DSN: "postgres://clavex:${CLAVEX_DB_PASSWORD}@postgres:5432/clavex?sslmode=disable"
+      CLAVEX_DATABASE_DSN: "postgres://clavex_app:${CLAVEX_RUNTIME_PASSWORD}@postgres:5432/clavex?sslmode=disable"
       CLAVEX_REDIS_ADDR: "redis:6379"
       CLAVEX_REDIS_PASSWORD: "${CLAVEX_REDIS_PASSWORD}"
       CLAVEX_AUTH_ISSUER_BASE: "${CLAVEX_ISSUER_BASE:-http://localhost:8080}"

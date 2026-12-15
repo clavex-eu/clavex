@@ -310,16 +310,21 @@ func (s *Sealer) runIntegrityCycle(ctx context.Context) {
 			SELECT event_id FROM audit.integrity_members WHERE org_id=c.org_id
 			AND checkpoint_sequence IS NULL ORDER BY event_id LIMIT 1
 		) pending ORDER BY pending.event_id LIMIT 100`)
-	if err != nil {
-		// A legacy split-role deployment need not have V2 table access.
-		var pgError *pgconn.PgError
-		if !errors.As(err, &pgError) || pgError.Code != "42501" {
-			slog.Warn("audit integrity: pending query failed")
-		}
-		return
+	// pgx may defer a permission error until row collection. A legacy
+	// installation without V2 tenants has no V2 work. Never hide an
+	// inaccessible active chain or a failed capability check.
+	var orgs []uuid.UUID
+	if err == nil {
+		orgs, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	}
-	orgs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "42501" {
+			var active bool
+			if e := s.integrityPool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM identity.organizations WHERE NOT audit.integrity_legacy_expiry_allowed(id))`).Scan(&active); e == nil && !active {
+				return
+			}
+		}
 		slog.Warn("audit integrity: pending query failed")
 		return
 	}
@@ -338,4 +343,34 @@ func (s *Sealer) runIntegrityCycle(ctx context.Context) {
 	if sealed+failed > 0 {
 		slog.Info("audit integrity: sealing cycle", "sealed", sealed, "failed", failed)
 	}
+}
+
+// RecordVerifiedRetention is for the independent verifier only. All three
+// pins and the trusted key history must come from outside the restored DB.
+func RecordVerifiedRetention(ctx context.Context, verifier *pgxpool.Pool, org, lineage, fence uuid.UUID, head []byte, trust AuditV2Trust) error {
+	if len(head) != sha256.Size || fence == uuid.Nil {
+		return errors.New("missing external retention pin")
+	}
+	rows, err := verifier.Query(ctx, "SELECT envelope,signature,public_key FROM audit.integrity_checkpoints WHERE org_id=$1 ORDER BY sequence", org)
+	if err != nil {
+		return err
+	}
+	chain, err := pgx.CollectRows(rows, pgx.RowToStructByPos[AuditV2Checkpoint])
+	if err != nil {
+		return err
+	}
+	if err = VerifyAuditV2Chain(org, lineage, chain, int64(len(chain)), hex.EncodeToString(head), trust); err != nil {
+		return err
+	}
+	h := sha256.New()
+	for _, cp := range chain {
+		for _, part := range [][]byte{cp.Envelope, cp.Signature, cp.PublicKey} {
+			digest := sha256.Sum256(part)
+			h.Write(digest[:])
+		}
+	}
+	_, err = verifier.Exec(ctx, `INSERT INTO audit_integrity_control.verified_heads(org_id,lineage,head,fence,evidence)
+ VALUES($1,$2,$3,$4,$5) ON CONFLICT(org_id) DO UPDATE SET lineage=excluded.lineage,head=excluded.head,
+ fence=excluded.fence,evidence=excluded.evidence,verified_by=session_user`, org, lineage, head, fence, h.Sum(nil))
+	return err
 }

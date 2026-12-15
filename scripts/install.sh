@@ -138,6 +138,13 @@ ENV
     info "Secrets written: $ENV_FILE"
 fi
 
+# Keep the server credential distinct from the provisioning login on upgrade.
+if ! grep -q '^CLAVEX_RUNTIME_PASSWORD=' "$ENV_FILE"; then
+    chmod 600 "$ENV_FILE"
+    printf '\nCLAVEX_RUNTIME_PASSWORD=%s\n' "$(gen_secret)" >> "$ENV_FILE"
+fi
+info "Audit retention uses a separate database login. See the schema 231 operator notes before scheduling maintenance."
+
 # ── Download docker-compose.minimal.yml ───────────────────────────────────────
 step "Downloading Clavex Compose file"
 

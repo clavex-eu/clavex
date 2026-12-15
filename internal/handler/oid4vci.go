@@ -1166,7 +1166,7 @@ func (h *OID4VCIHandler) ApproveDeferredCredential(c echo.Context) error {
 			return echo.NewHTTPError(http.StatusConflict, "issuance authorization is no longer eligible")
 		}
 
-		if err := h.repo.LockDeferredIssuance(ctx, txnID, orgID); err != nil {
+		if err := h.repo.LockDeferredIssuance(ctx, txnID, orgID, hold != nil); err != nil {
 			return writeIssuanceError(c, err)
 		}
 

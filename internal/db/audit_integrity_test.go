@@ -194,11 +194,12 @@ func TestAuditIntegrityV2Sealing(t *testing.T) {
 func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	ctx := t.Context()
 	role := pgx.Identifier{"audit_sealer_" + uuid.NewString()}.Sanitize()
+	var extra string
 	var admin *pgxpool.Pool
 	t.Cleanup(func() {
 		if admin != nil {
 			defer admin.Close()
-			_, err := admin.Exec(context.Background(), "DROP ROLE "+role)
+			_, err := admin.Exec(context.Background(), "DROP ROLE "+role+extra)
 			require.NoError(t, err)
 		}
 	})
@@ -227,7 +228,10 @@ func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, fmt.Sprintf(`
 		GRANT USAGE ON SCHEMA audit TO %[1]s;
-		GRANT SELECT, DELETE ON audit.audit_logs TO %[1]s;
+		GRANT SELECT ON audit.audit_logs TO %[1]s;
+        GRANT USAGE ON SCHEMA identity TO %[1]s;
+        GRANT SELECT ON identity.organizations,identity.audit_retention TO %[1]s;
+        GRANT EXECUTE ON FUNCTION identity.purge_retired_issuance() TO %[1]s;
 		GRANT SELECT, INSERT ON audit.integrity_checkpoints TO %[1]s;
 		GRANT SELECT, UPDATE (checkpoint_sequence, position) ON audit.integrity_members TO %[1]s;
 		GRANT EXECUTE ON FUNCTION audit.integrity_claim(uuid) TO %[1]s;`, role))
@@ -240,6 +244,15 @@ func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	runtime, err := pgxpool.NewWithConfig(ctx, runConfig)
 	require.NoError(t, err)
 	defer runtime.Close()
+	// The restricted hourly sweep must distinguish a legacy backlog from
+	// V2 events awaiting the independent pinned purge.
+	restricted := repository.NewAuditRepository(runtime)
+	_, err = restricted.DeleteExpiredEvents(ctx)
+	require.ErrorContains(t, err, "expired legacy audit events")
+	require.NoError(t, repo.UpsertRetention(ctx, &repository.AuditRetention{OrgID: other, RetentionDays: 120}))
+	deleted, err := restricted.DeleteExpiredEvents(ctx)
+	require.NoError(t, err)
+	require.Zero(t, deleted)
 	sealer := merkle.NewSealer(repo, merkle.SealOptions{Key: key, KID: "test-key"})
 	sealed, err := sealer.SealIntegrityV2(ctx, runtime, org)
 	require.NoError(t, err)
@@ -268,6 +281,8 @@ func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	_, err = runtime.Exec(ctx, "SELECT audit.integrity_hold_place($1,'unauthorized')", org)
 	require.ErrorContains(t, err, "permission denied")
 	_, err = runtime.Exec(ctx, "DELETE FROM audit.audit_logs WHERE id=$1", removeID)
+	require.ErrorContains(t, err, "permission denied")
+	_, err = pool.Exec(ctx, "DELETE FROM audit.audit_logs WHERE id=$1", removeID)
 	require.ErrorContains(t, err, "guarded purge")
 	runtime.Reset()
 	restored := cloneAuditFixture(t, pool)
@@ -282,23 +297,68 @@ func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	require.ErrorContains(t, err, "recovery pin differs", "an older checkpoint cannot satisfy the newer head")
 	original = newHead
 
+	owner := "executor_" + uuid.NewString()
+	login := "operator_" + uuid.NewString()
+	ownerSQL := pgx.Identifier{owner}.Sanitize()
+	loginSQL := pgx.Identifier{login}.Sanitize()
+	extra = "," + ownerSQL + "," + loginSQL
+	_, err = pool.Exec(ctx, "CREATE ROLE "+ownerSQL+" NOLOGIN; CREATE ROLE "+loginSQL+" LOGIN")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "SELECT audit.install_retention_executor($1::text::regrole)", ownerSQL)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "GRANT USAGE ON SCHEMA audit TO "+loginSQL+"; GRANT EXECUTE ON FUNCTION audit.maintain_retention(uuid) TO "+loginSQL)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "INSERT INTO audit_integrity_control.operators VALUES($1::text::regrole,$2)", loginSQL, org)
+	require.NoError(t, err)
+	config := pool.Config()
+	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET SESSION AUTHORIZATION "+loginSQL)
+		return err
+	}
+	maint, err := pgxpool.NewWithConfig(ctx, config)
+	require.NoError(t, err)
+	defer maint.Close()
+	const call = "SELECT audit.maintain_retention($1)"
+	maintain := func() (int, error) { var n int; err := maint.QueryRow(ctx, call, org).Scan(&n); return n, err }
+	for _, client := range []*pgxpool.Pool{maint, runtime} {
+		var unsafe bool
+		require.NoError(t, client.QueryRow(ctx, "SELECT has_table_privilege('audit.audit_logs','DELETE,TRUNCATE') OR pg_has_role(current_user,$1,'MEMBER')", owner).Scan(&unsafe))
+		require.False(t, unsafe)
+	}
+	_, err = runtime.Exec(ctx, call, org)
+	require.ErrorContains(t, err, "permission denied")
+	_, err = maint.Exec(ctx, call, other)
+	require.ErrorContains(t, err, "unauthorized")
+	_, err = maintain()
+	require.ErrorContains(t, err, "no rows")
+	var trustedDER []byte
+	require.NoError(t, pool.QueryRow(ctx, "SELECT public_key FROM audit.integrity_checkpoints WHERE org_id=$1 AND sequence=1", org).Scan(&trustedDER))
+	fingerprint := sha256.Sum256(trustedDER)
+	trust := func(tenant uuid.UUID, kid, hash string) bool {
+		return tenant == org && kid == "test-key" && hash == hex.EncodeToString(fingerprint[:])
+	}
+	verify := func(p pin) error {
+		return merkle.RecordVerifiedRetention(ctx, pool, org, lineage, p.fence, p.head, trust)
+	}
+	require.NoError(t, verify(original))
 	holdTx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer holdTx.Rollback(ctx)
 	var hold uuid.UUID
 	require.NoError(t, holdTx.QueryRow(ctx, "SELECT audit.integrity_hold_place($1,'synthetic-case')", org).Scan(&hold))
 	purgeErr := make(chan error, 1)
-	go func() { _, err := purge(pool, org, original); purgeErr <- err }()
+	go func() { _, err := maintain(); purgeErr <- err }()
 	require.Eventually(t, func() bool {
 		var waiting bool
 		err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE
-			datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT audit.integrity_purge%')`).Scan(&waiting)
+			datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT audit.maintain_retention%')`).Scan(&waiting)
 		return err == nil && waiting
 	}, 3*time.Second, 10*time.Millisecond)
 	require.NoError(t, holdTx.Commit(ctx))
 	require.ErrorContains(t, <-purgeErr, "recovery pin differs")
 
-	_, err = purge(pool, org, getPin())
+	require.NoError(t, verify(getPin()))
+	_, err = maintain()
 	require.ErrorContains(t, err, "legal hold blocks purge")
 	_, err = pool.Exec(ctx, "SELECT audit.integrity_hold_release($1,$2)", other, hold)
 	require.ErrorContains(t, err, "hold is absent")
@@ -328,28 +388,49 @@ func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	current := getPin()
 	_, err = purge(restored, org, current)
 	require.ErrorContains(t, err, "recovery pin differs", "restored snapshots cannot authorize purge using the newer receipt")
+	require.NoError(t, verify(current))
 	var signature []byte
 	require.NoError(t, pool.QueryRow(ctx, "SELECT signature FROM audit.integrity_checkpoints WHERE org_id=$1 AND sequence=1", org).Scan(&signature))
 	_, err = pool.Exec(ctx, "UPDATE audit.integrity_checkpoints SET signature=''::bytea WHERE org_id=$1 AND sequence=1", org)
 	require.NoError(t, err)
-	count, err = purge(pool, org, current)
-	require.NoError(t, err)
-	require.Zero(t, count, "missing signature cannot authorize purge")
+	require.Error(t, verify(current))
+	_, err = maintain()
+	require.ErrorContains(t, err, "signed audit evidence")
 	var unsealed, missing int64
 	require.NoError(t, pool.QueryRow(ctx, "SELECT expired_unsealed,expired_evidence_unavailable FROM audit.integrity_maintenance_status($1)", org).Scan(&unsealed, &missing))
 	require.EqualValues(t, 1, unsealed)
 	require.EqualValues(t, 1, missing)
+	_, err = pool.Exec(ctx, "UPDATE audit.integrity_checkpoints SET signature=$2 WHERE org_id=$1 AND sequence=1", org, append([]byte{0}, signature...))
+	require.NoError(t, err)
+	require.Error(t, verify(current))
+	_, err = maintain()
+	require.ErrorContains(t, err, "signed audit evidence")
 	_, err = pool.Exec(ctx, "UPDATE audit.integrity_checkpoints SET signature=$2 WHERE org_id=$1 AND sequence=1", org, signature)
 	require.NoError(t, err)
 
-	count, err = purge(pool, org, current)
+	tx, err := maint.Begin(ctx)
+	require.NoError(t, err)
+	require.NoError(t, tx.QueryRow(ctx, call, org).Scan(&count))
+	require.Equal(t, 1, count)
+	require.NoError(t, tx.Rollback(ctx))
+	count, err = maintain()
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
-	_, err = purge(pool, org, current)
+	var who string
+	require.NoError(t, pool.QueryRow(ctx, "SELECT performed_by FROM audit_integrity_control.retention_runs WHERE org_id=$1 AND removed=1", org).Scan(&who))
+	require.Equal(t, login, who)
+	_, err = maintain()
 	require.ErrorContains(t, err, "recovery pin differs", "a committed purge consumes the authorized fence")
 	var retained int
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM audit.audit_logs WHERE id=ANY($1::bigint[])", []int64{removeID, keepID, legacyID}).Scan(&retained))
 	require.Equal(t, 2, retained)
+	_, err = pool.Exec(ctx, "INSERT INTO audit_integrity_control.operators VALUES($1::text::regrole,$2)", loginSQL, other)
+	require.NoError(t, err)
+	require.NoError(t, maint.QueryRow(ctx, call, other).Scan(&count))
+	require.Zero(t, count)
+	require.NoError(t, repo.UpsertRetention(ctx, &repository.AuditRetention{OrgID: other, RetentionDays: 90}))
+	require.NoError(t, maint.QueryRow(ctx, call, other).Scan(&count))
+	require.Equal(t, 1, count)
 
 	var cp merkle.AuditV2Checkpoint
 	require.NoError(t, pool.QueryRow(ctx, "SELECT envelope,signature,public_key FROM audit.integrity_checkpoints WHERE org_id=$1 AND sequence=1", org).
@@ -359,10 +440,6 @@ func TestAuditIntegrityV2GuardedPurge(t *testing.T) {
 	require.NoError(t, err)
 	collected, err := pgx.CollectRows(members, pgx.RowToStructByPos[merkle.AuditV2Member])
 	require.NoError(t, err)
-	fingerprint := sha256.Sum256(cp.PublicKey)
-	trust := func(tenant uuid.UUID, kid, hash string) bool {
-		return tenant == org && kid == "test-key" && hash == hex.EncodeToString(fingerprint[:])
-	}
 	require.NoError(t, merkle.VerifyAuditV2Membership(cp, collected, removeID, nil, trust))
 	require.NoError(t, merkle.VerifyAuditV2Membership(cp, collected, removeID, &merkle.AuditV2Event{
 		Org: org, ID: removeID, CreatedAt: age, EventID: "old", Action: "test.action", Status: "success",

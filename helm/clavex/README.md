@@ -72,3 +72,25 @@ content from the same origin, not inline JavaScript; existing CSP must permit
 `script-src 'self'` and explicitly allow any separate API in `connect-src`.
 No wildcard CORS or CSP relaxation is introduced. Changing the environment
 requires only a container start with the same image, not a rebuild.
+
+## Schema 231 and audit operations
+
+Drain old writers before upgrading. Keep the existing signing keys, enable a consistent PostgreSQL backup and retain the independent V2 lineage, head and retention fence. Use a single migration job with a separate owner DSN. For a database without a lineage record, validate the original public migration history before explicit admission. Verify clean version 231 before enabling runtime workers. Recover forward or restore a consistent database and external receipts with all writers stopped.
+
+For Helm use an existingSecret with a restricted runtime DSN, disable startup migrations and set CLAVEX_RUN_MIGRATIONS=false. Keep provisioning, verifier and maintenance credentials out of pods and operator-managed application secrets. The minimal Compose installer generates a separate hexadecimal CLAVEX_RUNTIME_PASSWORD. For manual Compose upgrades add this secret to the protected .env, stop old writers, run the migrate service once, then runtime-init and the application. Do not start prior Compose files again. The isolated database must have no other users of the reserved clavex_app login.
+
+The DBA provisions a fresh dedicated owner per database and a separate direct maintenance login. Commission exactly once in a trusted administration session using an unused role name. Never grant membership of the executor to anyone.
+
+```sql
+BEGIN;
+CREATE ROLE audit_retention_executor NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB;
+SELECT audit.install_retention_executor('audit_retention_executor');
+GRANT USAGE ON SCHEMA audit TO audit_maintenance;
+GRANT EXECUTE ON FUNCTION audit.maintain_retention(uuid) TO audit_maintenance;
+INSERT INTO audit_integrity_control.operators VALUES ('audit_maintenance', :'tenant'::uuid);
+COMMIT;
+```
+
+Use a dedicated verifier login with USAGE on audit and audit_integrity_control, SELECT on audit.integrity_checkpoints and SELECT, INSERT, UPDATE on audit_integrity_control.verified_heads only. The trusted verifier calls merkle.RecordVerifiedRetention with independently retained pins and trusted key history. Never derive trust from the snapshot itself. Restrict verifier access to the approved verification process. Never give either login access to change retention policy, holds or evidence source rows. Remove operator mappings before retiring a login.
+
+Schedule SELECT audit.maintain_retention(:'tenant'::uuid) using a direct authorized login at READ COMMITTED without SET ROLE. This removes up to 500 eligible records per transaction. Legacy expiry uses organization policy. V2 additionally requires independently verified evidence and consumes the fence on successful deletion. Retain the new fence externally and reverify before another batch. Review audit_integrity_control.retention_runs for caller and committed counts. On a refusal check holds, signatures, recovery pins and pending sealing before retrying. Never bypass these controls. A pending legacy backlog is a maintenance alert independent of application readiness. Provision V2 sealing privileges separately where activated.

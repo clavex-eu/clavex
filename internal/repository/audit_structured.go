@@ -513,18 +513,25 @@ func (r *AuditRepository) DeleteExpiredEvents(ctx context.Context) (int64, error
 	// Keep the audit log row count separate from the bounded issuance sweep.
 	var swept int64
 	sweepErr := r.pool.QueryRow(ctx, `SELECT identity.purge_retired_issuance()`).Scan(&swept)
-	res, err := r.pool.Exec(ctx, `
-		DELETE FROM audit.audit_logs al
-		USING (
-			SELECT o.id AS org_id,
-			       COALESCE(ar.retention_days, 90) AS days
-			FROM   organizations o
-			LEFT   JOIN audit_retention ar ON ar.org_id = o.id
-		) AS policy
-		WHERE  al.org_id = policy.org_id
-		  AND  al.created_at < NOW() - (policy.days || ' days')::interval
-                  AND  audit.integrity_legacy_expiry_allowed(al.org_id)
-	`)
+	// The issuance sweep also runs on split-role deployments. A restricted
+	// login must report a real backlog without attempting privileged DML.
+	const policy = ` (SELECT o.id AS org_id, COALESCE(ar.retention_days, 90) AS days
+ FROM identity.organizations o LEFT JOIN identity.audit_retention ar ON ar.org_id=o.id) AS policy
+ WHERE al.org_id=policy.org_id AND al.created_at < NOW() - policy.days * interval '1 day'
+ AND audit.integrity_legacy_expiry_allowed(al.org_id)`
+	var canDelete bool
+	if err := r.pool.QueryRow(ctx, `SELECT has_table_privilege('audit.audit_logs','DELETE')`).Scan(&canDelete); err != nil {
+		return 0, errors.Join(sweepErr, err)
+	}
+	if !canDelete {
+		var due bool
+		err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM audit.audit_logs al,`+policy+`)`).Scan(&due)
+		if due {
+			err = errors.New("expired legacy audit events require separate authorized maintenance")
+		}
+		return 0, errors.Join(sweepErr, err)
+	}
+	res, err := r.pool.Exec(ctx, `DELETE FROM audit.audit_logs al USING`+policy)
 	if err != nil {
 		return 0, err
 	}

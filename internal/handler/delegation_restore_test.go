@@ -16,6 +16,7 @@ import (
 
 	"github.com/clavex-eu/clavex/internal/delegation"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 )
@@ -32,6 +33,12 @@ func TestDelegationRealSQLRestoreRequiresExternalQuarantine(t *testing.T) {
 	require.Equal(t, "127.0.0.1", cfg.ConnConfig.Host)
 	container := os.Getenv("TEST_DELEGATION_PG_CONTAINER")
 	require.True(t, strings.HasPrefix(container, "clavex-a2d2-"))
+	name := cfg.ConnConfig.Database
+	require.Regexp(t, "^a2d2_restore_[a-z0-9_]{1,32}$", name)
+	mode, err := exec.Command("docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", container).Output()
+	require.NoError(t, err)
+	require.Equal(t, "none", strings.TrimSpace(string(mode)))
+	owner := pgx.Identifier{cfg.ConnConfig.User}.Sanitize()
 	f := newDelegationFixture(t)
 	f.approve(t)
 	keyPath := filepath.Join(t.TempDir(), "key.pem")
@@ -44,7 +51,10 @@ func TestDelegationRealSQLRestoreRequiresExternalQuarantine(t *testing.T) {
 	tokens, cookies := source.loginConfidential(t)
 	grant := source.consent(t, tokens.AccessToken, cookies)
 	proof := source.proof(t, tokens.AccessToken, grant)
-	dump := exec.Command("docker", "exec", container, "pg_dump", "-U", "postgres", "-d", cfg.ConnConfig.Database, "--data-only", "--table=identity.delegation_*", "--no-owner", "--no-privileges")
+	check, err := exec.Command("docker", "exec", container, "psql", "-XAt", "-U", "postgres", "-d", name, "-c", "SELECT installation_id FROM identity.delegation_fences WHERE installation_id='"+f.gate.InstallationID.String()+"'").Output()
+	require.NoError(t, err)
+	require.Equal(t, f.gate.InstallationID.String(), strings.TrimSpace(string(check)))
+	dump := exec.Command("docker", "exec", container, "pg_dump", "-U", "postgres", "-d", cfg.ConnConfig.Database)
 	backup, e := dump.Output()
 	require.NoError(t, e)
 	exchangeOutput(t, receiver.redeem(t, proof))
@@ -66,8 +76,13 @@ func TestDelegationRealSQLRestoreRequiresExternalQuarantine(t *testing.T) {
 	pin, e := json.Marshal(fresh)
 	require.NoError(t, e)
 	require.NoError(t, os.WriteFile(f.handler.cfg.Auth.DelegationGateFile, pin, 0600))
-	_, e = f.pool.Exec(context.Background(), `TRUNCATE identity.delegation_source_tokens,identity.delegation_parent_revocations,identity.delegation_family_revocations,identity.delegation_source_authority,identity.delegation_operations,identity.delegation_fence_events,identity.delegation_fences,identity.delegation_events,identity.delegation_proofs,identity.delegation_intents,identity.delegation_grants,identity.delegation_consents,identity.delegation_binding_versions,identity.delegation_bindings RESTART IDENTITY`)
-	require.NoError(t, e)
+	// Full restore into a NEW database. Preserve the interrupted copy.
+	f.pool.Reset()
+	f.handler.pool.Reset()
+	for _, q := range []string{"ALTER DATABASE " + name + " RENAME TO " + name + "_retained", "CREATE DATABASE " + name + " OWNER " + owner} {
+		out, err := exec.Command("docker", "exec", container, "psql", "-U", "postgres", "-X", "-v", "ON_ERROR_STOP=1", "-c", q).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
 	restore := exec.Command("docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", cfg.ConnConfig.Database, "-v", "ON_ERROR_STOP=1")
 	restore.Stdin = bytes.NewReader(backup)
 	var restoreLog bytes.Buffer

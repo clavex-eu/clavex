@@ -202,6 +202,22 @@
         "SELECT to_regprocedure('identity.issuance_origin(uuid,uuid,text)') IS NOT NULL",
         "SELECT to_regclass('identity.issuance_resolutions') IS NOT NULL"
       ]
+    },
+    {
+      "id": "shared/audit_maintenance",
+      "source": "shared",
+      "sql": "shared/audit_maintenance.sql",
+      "sha256": "720830e3c80f775062f734c80aa0cf780b7e89b686acd9d0088b8203276e5e3b",
+      "requires": [
+        "shared/issuance_origin"
+      ],
+      "preconditions": [
+        "SELECT to_regprocedure('audit.maintain_retention(uuid)') IS NULL"
+      ],
+      "postconditions": [
+        "SELECT to_regprocedure('audit.maintain_retention(uuid)') IS NOT NULL",
+        "SELECT to_regclass('audit_integrity_control.retention_runs') IS NOT NULL"
+      ]
     }
   ]
 }

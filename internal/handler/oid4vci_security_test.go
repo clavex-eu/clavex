@@ -3,12 +3,14 @@ package handler
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/oid4w"
 	"github.com/clavex-eu/clavex/internal/oidc"
+	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -163,17 +166,27 @@ func TestVCIConcurrentOfferDifferentNoncesOnlyOneIssuance(t *testing.T) {
 }
 
 func TestVCITransactionalBatchRollsBackOnSecondInsertFailure(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL_FAULT_DDL")
+	if dsn == "" {
+		t.Skip("isolated fault DDL owner required; not verified")
+	}
 	f := vciFixture(t)
+	owner, err := pgx.Connect(t.Context(), dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { owner.Close(context.Background()) })
+	var same bool
+	require.NoError(t, owner.QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM identity.organizations WHERE id=$1) AND current_user=pg_get_userbyid(relowner) FROM pg_class WHERE oid='identity.issued_credentials'::regclass", f.org.ID).Scan(&same))
+	require.True(t, same)
 	offer, token := f.offer(t)
 	name := "test_vci_fail_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	identifier := pgx.Identifier{"identity", name}.Sanitize()
 	sql := fmt.Sprintf(`CREATE FUNCTION %s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 	 IF NEW.org_id='%s'::uuid AND (SELECT count(*) FROM identity.issued_credentials WHERE org_id=NEW.org_id)>0 THEN RAISE EXCEPTION 'test issuance failure'; END IF; RETURN NEW; END $$;
 	 CREATE TRIGGER %s BEFORE INSERT ON identity.issued_credentials FOR EACH ROW EXECUTE FUNCTION %s()`, identifier, f.org.ID, pgx.Identifier{name}.Sanitize(), identifier)
-	_, err := f.pool.Exec(context.Background(), sql)
+	_, err = owner.Exec(context.Background(), sql)
 	require.NoError(t, err)
 	cleanup := func() {
-		_, err := f.pool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON identity.issued_credentials; DROP FUNCTION IF EXISTS %s()`, pgx.Identifier{name}.Sanitize(), identifier))
+		_, err := owner.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON identity.issued_credentials; DROP FUNCTION IF EXISTS %s()`, pgx.Identifier{name}.Sanitize(), identifier))
 		require.NoError(t, err)
 	}
 	t.Cleanup(cleanup)
@@ -193,7 +206,81 @@ func TestVCITransactionalBatchRollsBackOnSecondInsertFailure(t *testing.T) {
 	nonce, err = f.h.issueCredentialNonce(context.Background(), f.org.Slug)
 	require.NoError(t, err)
 	rec = f.request(t, f.h.Credential, token, map[string]any{"proofs": map[string]any{"jwt": []string{vciTestProof(t, vciTestHolder(t), issuer, nonce, nil)}}})
+	// The signer ran before the second insert failed. Rolling back SQL
+	// cannot prove non-signing or release the original reservation.
+	require.Equal(t, 400, rec.Code, rec.Body.String())
+	var state string
+	var reserved, fulfilled int
+	require.NoError(t, f.pool.QueryRow(t.Context(), `SELECT q.state,t.reserved,t.fulfilled FROM identity.issuance_requests q JOIN identity.issuance_terms t USING(org_id,authority_id) WHERE q.org_id=$1`, f.org.ID).Scan(&state, &reserved, &fulfilled))
+	require.Equal(t, "uncertain", state)
+	require.Equal(t, 2, reserved)
+	require.Zero(t, fulfilled)
+	require.NoError(t, f.pool.QueryRow(t.Context(), "SELECT count(*) FROM identity.issued_credentials WHERE org_id=$1", f.org.ID).Scan(&count))
+	require.Zero(t, count)
+}
+
+func TestVCIUnsignedBatchRecovery(t *testing.T) {
+	op, ddl := os.Getenv("TEST_DATABASE_URL_OPERATOR"), os.Getenv("TEST_DATABASE_URL_FAULT_DDL")
+	if op == "" || ddl == "" || os.Getenv("TEST_DATABASE_URL_RUNTIME") == "" {
+		t.Skip("isolated operator, owner and runtime required; not verified")
+	}
+	ctx := t.Context()
+	f := vciFixture(t)
+	offer, token := f.offer(t)
+	owner, err := pgx.Connect(ctx, ddl)
+	require.NoError(t, err)
+	defer owner.Close(ctx)
+	operator, err := pgx.Connect(ctx, op)
+	require.NoError(t, err)
+	defer operator.Close(ctx)
+	var login string
+	require.NoError(t, operator.QueryRow(ctx, "select current_user").Scan(&login))
+	var distinct bool
+	require.NoError(t, owner.QueryRow(ctx, "SELECT current_user<>$1 AND EXISTS(SELECT FROM identity.credential_offers WHERE id=$2)", login, offer.ID).Scan(&distinct))
+	require.True(t, distinct)
+	// Exercise the real pre-sign transaction, once rolled back and once
+	// interrupted immediately after commit. Neither path invokes a signer.
+	digest := sha256.Sum256([]byte(offer.ID.String()))
+	for _, commit := range []bool{false, true} {
+		repo, tx, e := f.h.repo.BeginIssuance(ctx)
+		require.NoError(t, e)
+		defer tx.Rollback(ctx)
+		hold, e := repo.ReserveResponse(ctx, f.org.ID, offer.ID, f.cfg.ID, "final_batch", digest[:], 2, nil)
+		require.NoError(t, e)
+		if !commit {
+			require.NoError(t, tx.Rollback(ctx))
+			var n int
+			require.NoError(t, owner.QueryRow(ctx, "select count(*) from identity.issuance_authorities where offer_id=$1", offer.ID).Scan(&n))
+			require.Zero(t, n)
+			continue
+		}
+		require.NoError(t, tx.Commit(ctx))
+		require.NoError(t, f.h.repo.FlagUncertain(ctx, hold))
+	}
+	var a, q uuid.UUID
+	require.NoError(t, owner.QueryRow(ctx, "select authority_id,request_id from identity.issuance_requests where org_id=$1 and state='uncertain'", f.org.ID).Scan(&a, &q))
+	evidence := sha256.Sum256([]byte("test stopped before signer dispatch " + q.String()))
+	resolve := func() error {
+		_, e := operator.Exec(ctx, "select identity.reconcile_proven_unsigned($1,$2,$3,$4)", f.org.ID, a, q, evidence[:])
+		return e
+	}
+	require.Error(t, resolve())
+	_, err = owner.Exec(ctx, "insert into identity.issuance_operators(org_id,principal) values($1,$2)", f.org.ID, login)
+	require.NoError(t, err)
+	defer owner.Exec(context.Background(), "delete from identity.issuance_operators where org_id=$1 and principal=$2", f.org.ID, login)
+	require.NoError(t, resolve())
+	require.Error(t, resolve())
+	nonce, err := f.h.issueCredentialNonce(ctx, f.org.Slug)
+	require.NoError(t, err)
+	proof := func() string {
+		return vciTestProof(t, vciTestHolder(t), "https://issuer.example/"+f.org.Slug, nonce, nil)
+	}
+	rec := f.request(t, f.h.Credential, token, map[string]any{"proofs": map[string]any{"jwt": []string{proof(), proof()}}})
 	require.Equal(t, 200, rec.Code, rec.Body.String())
+	var receipts, issued int
+	require.NoError(t, owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM identity.issuance_resolutions WHERE org_id=$1 AND request_id=$2 AND evidence_sha256=$3 AND operator_name=$4),(SELECT count(*) FROM identity.issued_credentials WHERE org_id=$1)`, f.org.ID, q, evidence[:], login).Scan(&receipts, &issued))
+	require.Equal(t, 1, receipts)
+	require.Equal(t, 2, issued)
 }
 
 func TestVCIConcurrentPreauthorizedTokenSingleUse(t *testing.T) {
@@ -469,4 +556,77 @@ func TestVCIAttestedProofKeyIndex(t *testing.T) {
 	raw = attestedProof(t, holder, attester, issuer, nonce, func(c map[string]any, _ jws.Headers) { c["attested_keys"] = []any{private} })
 	_, e = validateCredentialProofs(&credentialRequest{Proofs: &credentialProofs{JWT: []string{raw}}}, issuer, "dc+sd-jwt", time.Now())
 	require.Error(t, e)
+}
+
+// Pause only the reservation owner's second transaction. This is a pgx
+// observer in the test client, never a hook in the application.
+type approvalTrace struct {
+	locks   atomic.Int32
+	second  chan uint32
+	proceed chan struct{}
+}
+
+func (a *approvalTrace) TraceQueryStart(ctx context.Context, c *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(d.SQL, "SELECT status,expires_at FROM deferred_credentials") && a.locks.Add(1) == 2 {
+		a.second <- c.PgConn().PID()
+		select {
+		case <-a.proceed:
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
+	}
+	return ctx
+}
+func (*approvalTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestVCIDeferredOwnerProgress(t *testing.T) {
+	f := vciFixture(t)
+	ctx := t.Context()
+	_, err := f.pool.Exec(ctx, "UPDATE credential_configs SET deferred_issuance=true WHERE id=$1", f.cfg.ID)
+	require.NoError(t, err)
+	offer, token := f.offer(t)
+	nonce, err := f.h.issueCredentialNonce(ctx, f.org.Slug)
+	require.NoError(t, err)
+	raw := vciTestProof(t, vciTestHolder(t), "https://issuer.example/"+f.org.Slug, nonce, nil)
+	initial := f.executeCall(t, issuanceCall{Access: token, Proofs: []string{raw}})
+	require.Equal(t, 202, initial.HTTPStatus)
+	cfg := f.pool.Config()
+	trace := &approvalTrace{second: make(chan uint32, 1), proceed: make(chan struct{})}
+	cfg.ConnConfig.Tracer = trace
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	require.NoError(t, err)
+	defer pool.Close()
+	f.h.repo = repository.NewOID4WRepository(pool)
+	result := make(chan int, 1)
+	go func() { result <- approveWalletDeferred(t, f, initial.Transaction).Code }()
+	var pid uint32
+	select {
+	case pid = <-trace.second:
+	case code := <-result:
+		t.Fatalf("before reservation: HTTP %d", code)
+	case <-time.After(10 * time.Second):
+		t.Fatal("missing second transaction")
+	}
+	blocker, err := f.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer blocker.Rollback(ctx)
+	var state string
+	require.NoError(t, blocker.QueryRow(ctx, `SELECT q.state FROM identity.deferred_credentials d JOIN identity.issuance_requests q ON q.deferred_id=d.id WHERE d.offer_id=$1 AND d.org_id=$2 FOR UPDATE OF d`, offer.ID, f.org.ID).Scan(&state))
+	require.Equal(t, "reserved", state)
+	close(trace.proceed)
+	var blocked bool
+	deadline := time.Now().Add(3 * time.Second)
+	for !blocked && time.Now().Before(deadline) && len(result) == 0 {
+		require.NoError(t, blocker.QueryRow(ctx, "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1))", int(pid)).Scan(&blocked))
+		time.Sleep(10 * time.Millisecond)
+	}
+	require.NoError(t, blocker.Rollback(ctx))
+	code := <-result
+	var n int
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT q.state,count(s.issued_id) FROM identity.issuance_requests q JOIN identity.issuance_slots s USING(org_id,authority_id,request_id) WHERE q.org_id=$1 GROUP BY q.state`, f.org.ID).Scan(&state, &n))
+	t.Logf("reserved before competing lock, waited=%t HTTP=%d final=%s outputs=%d", blocked, code, state, n)
+	require.True(t, blocked)
+	require.Equal(t, 200, code)
+	require.Equal(t, "committed", state)
+	require.Equal(t, 1, n)
 }

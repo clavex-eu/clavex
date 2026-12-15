@@ -66,11 +66,22 @@ func (r *OID4WRepository) LockIssuanceOffer(ctx context.Context, id, orgID uuid.
 	return nil
 }
 
-func (r *OID4WRepository) LockDeferredIssuance(ctx context.Context, transactionID string, orgID uuid.UUID) error {
+func (r *OID4WRepository) LockDeferredIssuance(ctx context.Context, transactionID string, orgID uuid.UUID, reserved bool) error {
 	var status string
 	var expires time.Time
-	err := r.pool.QueryRow(ctx, `SELECT status,expires_at FROM deferred_credentials
-	 WHERE transaction_id=$1 AND org_id=$2 FOR UPDATE NOWAIT`, transactionID, orgID).Scan(&status, &expires)
+	// New contenders must not queue behind a signer. The durable owner,
+	// however, must get past a short-lived competing eligibility check
+	// between reservation commit and signing. Recheck state after waiting.
+	query := `SELECT status,expires_at FROM deferred_credentials
+	 WHERE transaction_id=$1 AND org_id=$2 FOR UPDATE`
+	if !reserved {
+		query += " NOWAIT"
+	} else {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
+	err := r.pool.QueryRow(ctx, query, transactionID, orgID).Scan(&status, &expires)
 	if err != nil {
 		return err
 	}
