@@ -280,7 +280,7 @@ func (h *AccountHandler) Logout(c echo.Context) error {
 		_ = h.store.DeleteSSOSession(ctx, cookie.Value)
 		c.SetCookie(&http.Cookie{
 			Name: ssoCookie, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 		})
 	}
 	return c.Redirect(http.StatusFound, "/"+orgSlug+"/account/login")
@@ -327,10 +327,30 @@ func (h *AccountHandler) UpdateProfile(c echo.Context) error {
 		return err
 	}
 
-	fn := nullableStr(strings.TrimSpace(c.FormValue("first_name")))
-	ln := nullableStr(strings.TrimSpace(c.FormValue("last_name")))
-
-	if _, err := h.users.Update(ctx, user.ID, fn, ln, nil, nil); err != nil {
+	if sess.OrgID != org.ID.String() || user.OrgID != org.ID {
+		return echo.ErrForbidden
+	}
+	invalid := func() error {
+		c.Response().Header().Set("Content-Type", "text/html; charset=utf-8")
+		c.Response().Header().Set("Cache-Control", "no-store")
+		c.Response().WriteHeader(http.StatusBadRequest)
+		return renderAccount(c, accountProfileTmpl, accountData{OrgName: org.Name, LogoURL: org.LogoURL, OrgSlug: sess.OrgSlug, User: user, ActiveTab: "profile", Error: profileFieldsMessage})
+	}
+	r := c.Request()
+	if r.ParseForm() != nil {
+		return invalid()
+	}
+	for field, values := range r.PostForm {
+		if (field != "first_name" && field != "last_name") || len(values) != 1 {
+			return invalid()
+		}
+	}
+	fn := nullableStr(strings.TrimSpace(r.PostForm.Get("first_name")))
+	ln := nullableStr(strings.TrimSpace(r.PostForm.Get("last_name")))
+	if fn == nil && ln == nil {
+		return invalid()
+	}
+	if _, err := h.users.UpdateProfile(ctx, user.ID, org.ID, fn, ln); err != nil {
 		log.Error().Err(err).Msg("account: profile update failed")
 		return renderAccount(c, accountProfileTmpl, accountData{
 			OrgName: org.Name, LogoURL: org.LogoURL, OrgSlug: sess.OrgSlug,
@@ -466,7 +486,9 @@ func (h *AccountHandler) RevokeAllSessions(c echo.Context) error {
 		return err
 	}
 	orgID, _ := uuid.Parse(sess.OrgID)
-	_ = h.tokens.RevokeAllByUser(ctx, orgID, user.ID)
+	if err := h.tokens.RevokeAllByUser(ctx, orgID, user.ID); err != nil {
+		return echo.ErrServiceUnavailable
+	}
 	return c.Redirect(http.StatusFound, "/"+sess.OrgSlug+"/account/sessions?flash=All+sessions+revoked")
 }
 

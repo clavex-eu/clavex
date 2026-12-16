@@ -14,6 +14,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
@@ -62,7 +63,7 @@ import (
 const ssoCookie = "clavex_sso"
 
 // bsCookie is the non-HttpOnly browser-state cookie used by the check_session_iframe
-// (OIDC Session Management 1.0 §3). Its value is the SSO session ID and must be
+// (OIDC Session Management 1.0 §3). Its value is a one-way, domain-separated digest of the SSO session ID and must be
 // readable by the JS running in the OP check-session iframe (no HttpOnly).
 // SameSite=None is required so the cookie is sent when the iframe is loaded
 // cross-origin from an RP page.
@@ -102,6 +103,8 @@ func setSSOCookie(c echo.Context, sessID string) {
 
 // setSSOCookieNamed sets the SSO cookie under an arbitrary name.
 // Used for isolated sessions (session_isolation=true clients).
+// SSO requires HTTPS, including when TLS terminates at a trusted ingress.
+// Never derive this protection from caller-controlled forwarding headers.
 func setSSOCookieNamed(c echo.Context, name, sessID string) {
 	c.SetCookie(&http.Cookie{
 		Name:     name,
@@ -109,17 +112,24 @@ func setSSOCookieNamed(c echo.Context, name, sessID string) {
 		Path:     "/",
 		MaxAge:   int(session.SSOSessionTTL.Seconds()),
 		HttpOnly: true,
+		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
-	// Also set the non-HttpOnly browser-state cookie read by the check_session_iframe.
+	setBrowserStateCookie(c, sessID)
+}
+
+// browserStateForSSO is not a bearer session credential. Exposing the session
+// handle in the JavaScript-readable iframe cookie would defeat HttpOnly.
+func browserStateForSSO(sessID string) string {
+	sum := sha256.Sum256([]byte("clavex-browser-state\x00" + sessID))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func setBrowserStateCookie(c echo.Context, sessID string) {
 	c.SetCookie(&http.Cookie{
-		Name:     bsCookie,
-		Value:    sessID,
-		Path:     "/",
+		Name: bsCookie, Value: browserStateForSSO(sessID), Path: "/",
 		MaxAge:   int(session.SSOSessionTTL.Seconds()),
-		HttpOnly: false,
-		Secure:   true,
-		SameSite: http.SameSiteNoneMode,
+		HttpOnly: false, Secure: true, SameSite: http.SameSiteNoneMode,
 	})
 }
 
@@ -507,17 +517,38 @@ func (h *OIDCHandler) IssuerFromRequest(c echo.Context, orgSlug string) string {
 	if h.cfg.HTTP.TLSCertFile != "" {
 		scheme = "https"
 	}
-	if fwdProto := c.Request().Header.Get("X-Forwarded-Proto"); fwdProto != "" {
-		scheme = fwdProto
-	}
-	host := c.Request().Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = c.Request().Host
-	}
+	scheme, host := h.requestOrigin(c.Request(), scheme)
 	if host == "" {
 		host = h.cfg.HTTP.BaseDomain
 	}
 	return fmt.Sprintf("%s://%s/%s", scheme, host, orgSlug)
+}
+
+// Only the immediate configured ingress may supply origin metadata.
+// The ingress must overwrite forwarded headers, never append client values.
+func (h *OIDCHandler) requestOrigin(r *http.Request, scheme string) (string, string) {
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err == nil {
+		for _, cidr := range h.cfg.HTTP.TrustedProxies {
+			prefix, e := netip.ParsePrefix(cidr)
+			if e != nil || !prefix.Contains(peer.Addr().Unmap()) {
+				continue
+			}
+			if fields := r.Header.Values("X-Forwarded-Proto"); len(fields) == 1 && (fields[0] == "https" || fields[0] == "http") {
+				scheme = fields[0]
+			}
+			if fields := r.Header.Values("X-Forwarded-Host"); len(fields) == 1 && fields[0] != "" && !strings.ContainsAny(fields[0], ",/?#@% ") {
+				if u, e := url.Parse(scheme + "://" + fields[0]); e == nil && u.Hostname() != "" && u.Host == fields[0] {
+					return scheme, u.Host
+				}
+			}
+			break
+		}
+	}
+	return scheme, r.Host
 }
 
 // htuFromEcho builds the DPoP htu (scheme://host/path) for the current request,
@@ -540,13 +571,7 @@ func (h *OIDCHandler) htuFromEcho(c echo.Context) string {
 	if r.TLS == nil {
 		scheme = "http"
 	}
-	if fwdProto := r.Header.Get("X-Forwarded-Proto"); fwdProto != "" {
-		scheme = fwdProto
-	}
-	host := r.Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = r.Host
-	}
+	scheme, host := h.requestOrigin(r, scheme)
 	return scheme + "://" + host + path
 }
 
@@ -1351,7 +1376,8 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 						return echo.ErrServiceUnavailable
 					}
 				}
-				sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), ssoSess.ID)
+				setBrowserStateCookie(c, ssoSess.ID)
+				sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), browserStateForSSO(ssoSess.ID))
 				return h.redirectWithCode(c, req.RedirectURI, code, req.State, orgSlug, req.ClientID, req.ResponseMode, hybridTok, sessState)
 			}
 		}
@@ -1417,7 +1443,8 @@ func (h *OIDCHandler) Authorize(c echo.Context) error {
 								return echo.ErrServiceUnavailable
 							}
 						}
-						sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), ssoSess.ID)
+						setBrowserStateCookie(c, ssoSess.ID)
+						sessState := oidc.ComputeSessionState(req.ClientID, oidc.RPOriginFromRedirectURI(req.RedirectURI), browserStateForSSO(ssoSess.ID))
 						return h.redirectWithCode(c, req.RedirectURI, code, req.State, orgSlug, req.ClientID, req.ResponseMode, hybridTok, sessState)
 					}
 				}
@@ -1985,7 +2012,7 @@ skipMFA:
 			return echo.ErrServiceUnavailable
 		}
 	}
-	sessState := oidc.ComputeSessionState(loginSess.ClientID, oidc.RPOriginFromRedirectURI(loginSess.RedirectURI), ssoSess.ID)
+	sessState := oidc.ComputeSessionState(loginSess.ClientID, oidc.RPOriginFromRedirectURI(loginSess.RedirectURI), browserStateForSSO(ssoSess.ID))
 	return h.redirectWithCode(c, loginSess.RedirectURI, code, loginSess.State, loginSess.OrgSlug, loginSess.ClientID, loginSess.ResponseMode, hybridTok, sessState)
 }
 
@@ -2790,7 +2817,7 @@ func (h *OIDCHandler) Logout(c echo.Context) error {
 		_ = h.store.DeleteSSOSession(ctx, cookie.Value)
 		c.SetCookie(&http.Cookie{
 			Name: ssoCookie, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 		})
 	}
 	c.SetCookie(&http.Cookie{

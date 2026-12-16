@@ -3,7 +3,10 @@ package handler
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -699,6 +702,8 @@ func (h *UserHandler) Me(c echo.Context) error {
 	return c.JSON(http.StatusOK, user)
 }
 
+const profileFieldsMessage = "Provide first_name or last_name as strings. Other profile fields are not supported."
+
 func (h *UserHandler) UpdateMe(c echo.Context) error {
 	claims := middleware.GetClaims(c)
 	if claims == nil {
@@ -708,11 +713,25 @@ func (h *UserHandler) UpdateMe(c echo.Context) error {
 	if err != nil {
 		return echo.ErrUnauthorized
 	}
-	var req updateUserRequest
-	if err := bindAndValidate(c, &req); err != nil {
-		return err
+	orgID, err := uuid.Parse(claims.OrgID)
+	if err != nil || orgID == uuid.Nil {
+		return echo.ErrUnauthorized
 	}
-	user, err := h.repo.Update(c.Request().Context(), id, req.FirstName, req.LastName, req.IsActive, nil)
+	media, _, err := mime.ParseMediaType(c.Request().Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		return echo.ErrUnsupportedMediaType
+	}
+	var fields map[string]*string
+	decoder := json.NewDecoder(c.Request().Body)
+	if decoder.Decode(&fields) != nil || decoder.Decode(new(any)) != io.EOF || len(fields) == 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, profileFieldsMessage)
+	}
+	for k, v := range fields {
+		if (k != "first_name" && k != "last_name") || v == nil {
+			return echo.NewHTTPError(http.StatusBadRequest, profileFieldsMessage)
+		}
+	}
+	user, err := h.repo.UpdateProfile(c.Request().Context(), id, orgID, fields["first_name"], fields["last_name"])
 	if err != nil {
 		return echo.ErrNotFound
 	}

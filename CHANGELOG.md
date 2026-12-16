@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.5 — Maintenance
+
+See [compatibility and upgrade notes](docs/release/3.0.5.md). Clavex 3.2.2 remains recommended.
+
 ## 3.0.3 — Security maintenance candidate
 
 - Update the server to Go 1.27.5 and x/net v0.64.0 for CVE-2026-97044,

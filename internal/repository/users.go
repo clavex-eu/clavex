@@ -853,3 +853,20 @@ func (r *UserRepository) GetPrimaryPhone(ctx context.Context, userID uuid.UUID) 
 	}
 	return phone, nil
 }
+
+// UpdateProfile writes only the signed-in user’s presentation fields.
+func (r *UserRepository) UpdateProfile(ctx context.Context, id, orgID uuid.UUID, firstName, lastName *string) (*models.User, error) {
+	u := &models.User{}
+	err := r.pool.QueryRow(ctx, `
+	UPDATE users SET
+		first_name   = COALESCE($2, first_name),
+		last_name    = COALESCE($3, last_name),
+		updated_at   = NOW()
+	WHERE id = $1 AND org_id = $4
+	RETURNING id, org_id, email, first_name, last_name, avatar_url, is_active, is_email_verified, mfa_required, required_actions, metadata, created_at, updated_at, last_login_at
+`, id, firstName, lastName, orgID).Scan(
+		&u.ID, &u.OrgID, &u.Email, &u.FirstName, &u.LastName, &u.AvatarURL,
+		&u.IsActive, &u.IsEmailVerified, &u.MFARequired, &u.RequiredActions, &u.Metadata, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
+	)
+	return u, err
+}
