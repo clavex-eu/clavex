@@ -20,14 +20,15 @@ Where available, include the component, version or commit, artifact digest, rele
 
 | Line | Maintenance |
 |---|---|
+| 3.2.x | Active. Recommended for new installations and upgrades. |
 | 3.1.x | Active. Eligible for bug fixes and security updates. |
 | 3.0.x | Security maintenance. Applicable security corrections are considered for backport. |
 | Earlier lines | Transition to end of life under the rule below. |
 | Development branches | Report issues privately. These branches are unsuitable for production deployment. |
 
-Install the latest patch on your maintained line. We assess backports by exposure, compatibility and whether a safe correction is feasible. Security support can mean a compatible correction, a supported mitigation or a documented and verified upgrade path. We do not promise a separate patch for every version or long-term support.
+Install the latest patch on your maintained line. See [server maintenance and upgrades](docs/release/maintenance.md) for the current choices. We assess backports by exposure, compatibility and whether a safe correction is feasible. Security support can mean a compatible correction, a supported mitigation or a documented and verified upgrade path. We do not promise a separate patch for every version or long-term support.
 
-**Transition on publication.** Every server release already published keeps its full six-month security window, through the end of the corresponding UTC date six calendar months after GitHub publication (the last day of the month if needed). Earlier lines retire release by release at that point. This does not shorten applicable contractual commitments. We continue handling reports received during support even after retirement. Development branches remain open for reports but are outside production support.
+**Transition on publication of the original policy.** Every server release already published at that transition keeps its full six-month security window, through the end of the corresponding UTC date six calendar months after GitHub publication (the last day of the month if needed). Earlier lines retire release by release at that point. This does not shorten applicable contractual commitments. We continue handling reports received during support even after retirement. Development branches remain open for reports but are outside production support.
 
 For future retirement of an active or security-maintained line, we will give at least **90 calendar days’ notice** in this policy and release notes, identifying the line, retirement date, replacement, upgrade prerequisites and handling of existing reports. This notice provision does not extend the earlier legacy windows. Separately versioned components follow independent maintenance schedules. Check their release notes and the [installation guide](https://docs.clavex.eu/quickstart/docker.html).
 
