@@ -1,13 +1,13 @@
 name: Release digest signing
 on:
   push:
-    branches: ['release/sign-only-3.2.2-ga']
+    branches: ['release/sign-only-3.1.2-ga']
 permissions:
   contents: read
   id-token: write
 jobs:
   sign:
-    if: github.repository == 'clavex-eu/clavex' && github.actor == 'fcraviolatti' && github.ref == 'refs/heads/release/sign-only-3.2.2-ga' && github.run_attempt == 1 && github.workflow_sha == github.sha
+    if: github.repository == 'clavex-eu/clavex' && github.actor == 'fcraviolatti' && github.ref == 'refs/heads/release/sign-only-3.1.2-ga' && github.run_attempt == 1 && github.workflow_sha == github.sha
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -15,19 +15,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Check exact 3.2.2 release allowlist and sign only verified bytes
+      - name: Check exact 3.1.2 release allowlist and sign only verified bytes
         shell: bash
         run: |
           set -euo pipefail
           cat > allowed <<'HASHES'
-          6bf1a30799ef7529ad06a98033bc5b1867140e4818207216dc261533fe234fd1  SHA256SUMS
-          f7ecf8f5abd7e83f8e0be7d84817b7f8e339503ed0025b2ae7bfb69e85779dff  qualification.intoto.json
-          e7b791b9cb06f7ff79d56a5cb7ef84db4771d0259dfa9b443af4a484b8363f3e  clavex-3.2.2-amd64.oci.json
-          667e233222c52ab5260a2b57e6eeaa4065a7054abdbd5ffe2e5c06eddd9db04d  clavex-3.2.2-arm64.oci.json
-          a264343009894c562a0b1c9f7c8797d6b2276a39cb6f134add3006d9340864e3  clavex-3.2.2-index.oci.json
+          ea3db6d4ff61e78a88e01234e3f1bd5cbaed2532abcf2eb3603eee4c10a5fa97  SHA256SUMS
+          53fdf4bdf3438b2a3a5042c64a6d484f9d76c54a4c4245f2b269f98ba81c013b  qualification.intoto.json
+          de49b454e875318310fce5901b39f90a2a3d44fd0e17f58e9bf14b6747a4d92a  clavex-3.1.2-amd64.oci.json
+          da75821cefb7c32670e1a2620681c7fc51e11e69e10396df15ee5a0fcf1af0a2  clavex-3.1.2-arm64.oci.json
+          c60d4980ceed79fd45843d2080e09e7298b107fa06278ba358a5038c6b449821  clavex-3.1.2-index.oci.json
           HASHES
           sha256sum --strict -c allowed
-          test "$(jq -r '.predicate.source.clavex' qualification.intoto.json)" = 'a401b1e52c3b133b4936b43ce8b2b29ec472ae2e'
+          test "$(jq -r '.predicate.source.clavex' qualification.intoto.json)" = 'c1d003dee7cd9c724b45dfeba7cd216f482d59d0'
           curl --proto '=https' -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
           echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
           chmod 700 cosign
@@ -36,7 +36,7 @@ jobs:
             test ! -L "$file"
             test "$(sha256sum "$file" | cut -d' ' -f1)" = "$hash"
             ./cosign sign-blob --yes --bundle "bundles/$file.sigstore.json" "$file" </dev/null
-            ./cosign verify-blob --bundle "bundles/$file.sigstore.json" --certificate-identity 'https://github.com/clavex-eu/clavex/.github/workflows/ga-sign.yml@refs/heads/release/sign-only-3.2.2-ga' --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+            ./cosign verify-blob --bundle "bundles/$file.sigstore.json" --certificate-identity 'https://github.com/clavex-eu/clavex/.github/workflows/ga-sign.yml@refs/heads/release/sign-only-3.1.2-ga' --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
           done <allowed
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -4,7 +4,7 @@
   "manifests": [
     {
       "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:e7b791b9cb06f7ff79d56a5cb7ef84db4771d0259dfa9b443af4a484b8363f3e",
+      "digest": "sha256:de49b454e875318310fce5901b39f90a2a3d44fd0e17f58e9bf14b6747a4d92a",
       "size": 4461,
       "platform": {
         "architecture": "amd64",
@@ -13,7 +13,7 @@
     },
     {
       "mediaType": "application/vnd.oci.image.manifest.v1+json",
-      "digest": "sha256:667e233222c52ab5260a2b57e6eeaa4065a7054abdbd5ffe2e5c06eddd9db04d",
+      "digest": "sha256:da75821cefb7c32670e1a2620681c7fc51e11e69e10396df15ee5a0fcf1af0a2",
       "size": 4461,
       "platform": {
         "architecture": "arm64",
