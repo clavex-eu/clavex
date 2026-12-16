@@ -15075,14 +15075,23 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
             "description": "Updated"
+          },
+          "400": {
+            "description": "Provide first_name or last_name. Unsupported fields reject the entire update."
+          },
+          "415": {
+            "description": "Use application/json."
           }
         },
         "summary": "Update current user profile",
@@ -21294,7 +21303,7 @@
                 }
               }
             },
-            "description": "Configure the organization AI credential first"
+            "description": "AI configuration missing or no supported audit selection could be executed."
           },
           "500": {
             "content": {
@@ -21339,6 +21348,9 @@
               }
             },
             "description": "Upstream AI request failed"
+          },
+          "503": {
+            "description": "The requested scoped audit read could not complete."
           }
         },
         "security": [
@@ -107694,7 +107706,9 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1
               }
             }
           },
@@ -107773,6 +107787,9 @@
               }
             },
             "description": "The operation could not be completed."
+          },
+          "400": {
+            "description": "Provide first_name or last_name. Unsupported fields reject the entire update."
           }
         },
         "security": [

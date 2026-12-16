@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.2 — Maintenance
+
+See [compatibility and upgrade notes](docs/release/3.1.2.md). Clavex 3.2.2 remains recommended.
+
 ## 3.0.1 — 2026-12-06
 
 ### Security

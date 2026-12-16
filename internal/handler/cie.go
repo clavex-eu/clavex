@@ -411,7 +411,10 @@ func exchangeCIECode(ctx context.Context, tokenURL, clientID, clientSecret, code
 	if clientSecret != "" {
 		form.Set("client_secret", clientSecret)
 	}
-	return exchangeUpstreamCode(ctx, tokenURL, clientID, clientSecret, code, redirectURI)
+	if len(codeVerifier) < 43 || len(codeVerifier) > 128 {
+		return nil, fmt.Errorf("cie: invalid PKCE state")
+	}
+	return postUpstreamTokenForm(ctx, tokenURL, form)
 }
 
 // fetchCIEUserInfo fetches userinfo claims from the CIE userinfo endpoint.

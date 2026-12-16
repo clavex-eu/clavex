@@ -222,23 +222,26 @@ func (l *OrgRateLimiter) getLimits(ctx context.Context, orgID uuid.UUID) *cached
 // set keyed on the request timestamp (nanoseconds as score).
 //
 // Algorithm:
-//   1. ZADD key NX <now_ns> <now_ns>   — record this request
-//   2. ZREMRANGEBYSCORE key 0 <cutoff> — evict entries older than windowSecs
-//   3. ZCARD key                       — count remaining entries
-//   4. EXPIRE key windowSecs           — auto-clean the key after inactivity
+//  1. ZADD key <now_ns> <uuid>   — record this request
+//  2. ZREMRANGEBYSCORE key 0 <cutoff> — evict entries older than windowSecs
+//  3. ZCARD key                       — count remaining entries
+//  4. Trim older entries beyond the configured budget.
+//  5. EXPIRE key windowSecs           — auto-clean the key after inactivity
 //
-// All four commands run in a single pipeline to minimise round-trips.
+// All commands run in one Redis transaction to minimise round-trips.
 // Unlike INCR+EXPIRE this approach cannot be burst-attacked at window reset.
 func (l *OrgRateLimiter) slidingWindow(ctx context.Context, key string, limit int) (bool, int, error) {
 	now := time.Now().UnixNano()
 	cutoff := float64(now - int64(windowSecs)*int64(time.Second))
 	score := float64(now)
-	member := strconv.FormatInt(now, 10)
+	member := uuid.NewString()
 
-	pipe := l.rdb.Pipeline()
+	pipe := l.rdb.TxPipeline()
 	pipe.ZAdd(ctx, key, redis.Z{Score: score, Member: member})
 	pipe.ZRemRangeByScore(ctx, key, "0", strconv.FormatFloat(cutoff, 'f', 0, 64))
 	cardCmd := pipe.ZCard(ctx, key)
+	// Only the newest limit entries can affect the next admission in this window.
+	pipe.ZRemRangeByRank(ctx, key, 0, -int64(limit)-1)
 	pipe.Expire(ctx, key, windowSecs*time.Second)
 
 	if _, err := pipe.Exec(ctx); err != nil {

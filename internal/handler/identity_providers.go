@@ -652,6 +652,10 @@ func exchangeUpstreamCode(ctx context.Context, tokenURL, clientID, clientSecret,
 		"client_id":     {clientID},
 		"client_secret": {clientSecret},
 	}
+	return postUpstreamTokenForm(ctx, tokenURL, form)
+}
+
+func postUpstreamTokenForm(ctx context.Context, tokenURL string, form url.Values) (map[string]interface{}, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, fmt.Errorf("build token request: %w", err)

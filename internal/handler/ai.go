@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
@@ -43,10 +42,7 @@ type AIHandler struct {
 	orgs   *repository.OrgRepository
 	audit  *repository.AuditRepository
 	arRepo *repository.AccessReviewRepository
-	users  *repository.UserRepository
-	groups *repository.GroupRepository
-	pam    *repository.PAMRepository
-	pool   *pgxpool.Pool // for audit copilot raw SQL execution
+	pool   *pgxpool.Pool // for audit copilot scoped read-only projections
 }
 
 // NewAIHandler creates an AIHandler.
@@ -55,9 +51,6 @@ func NewAIHandler(pool *pgxpool.Pool) *AIHandler {
 		orgs:   repository.NewOrgRepository(pool),
 		audit:  repository.NewAuditRepository(pool),
 		arRepo: repository.NewAccessReviewRepository(pool),
-		users:  repository.NewUserRepository(pool),
-		groups: repository.NewGroupRepository(pool),
-		pam:    repository.NewPAMRepository(pool),
 		pool:   pool,
 	}
 }
@@ -452,15 +445,15 @@ func (h *AIHandler) NLAuditQuery(c echo.Context) error {
 	}
 
 	var params struct {
-		Action       string  `json:"action"`
-		ActionPrefix bool    `json:"action_prefix"`
-		ResourceType string  `json:"resource_type"`
-		ResourceID   string  `json:"resource_id"`
-		ActorID      string  `json:"actor_id"`
-		Status       string  `json:"status"`
-		Since        string  `json:"since"`
-		Until        string  `json:"until"`
-		Limit        int     `json:"limit"`
+		Action       string `json:"action"`
+		ActionPrefix bool   `json:"action_prefix"`
+		ResourceType string `json:"resource_type"`
+		ResourceID   string `json:"resource_id"`
+		ActorID      string `json:"actor_id"`
+		Status       string `json:"status"`
+		Since        string `json:"since"`
+		Until        string `json:"until"`
+		Limit        int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(extractJSON(raw)), &params); err != nil {
 		return c.JSON(http.StatusOK, map[string]any{
@@ -594,9 +587,9 @@ func (h *AIHandler) SuggestAccessReview(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{"raw": raw})
 	}
 	return c.JSON(http.StatusOK, map[string]any{
-		"campaign_id":  req.CampaignID,
-		"item_count":   len(pending),
-		"suggestions":  suggestions,
+		"campaign_id": req.CampaignID,
+		"item_count":  len(pending),
+		"suggestions": suggestions,
 	})
 }
 
@@ -931,12 +924,9 @@ func (h *AIHandler) ExplainError(c echo.Context) error {
 // The prompt caching breakpoint is set on the static schema section so that the
 // per-request org context refreshes on each call while the schema stays cached.
 const auditCopilotSystemTpl = `You are an expert compliance and security analyst for an identity platform.
-You have a tool called run_audit_query that executes a read-only PostgreSQL SELECT query against the audit database.
-
-Use it to answer the user's compliance question. If the query fails, correct the SQL and try again (max 3 attempts total).
-After retrieving results, provide a concise compliance interpretation for a CISO or auditor: who did what, when, anomalies, risk level, and recommended action.
-
-── DATABASE SCHEMA ─────────────────────────────────────────────────────────────
+Use run_audit_query for compliance data. Supply structured parameters, never SQL.
+Use up to three requests to relate records via IDs. Only report results returned by the tool.
+DATABASE SCHEMA ─────────────────────────────────────────────────────────────
 
 PRIMARY TABLE: audit_logs
   id (bigserial), event_id (text), org_id (uuid), actor_email (text), action (text),
@@ -951,10 +941,10 @@ Key actions: user.login, user.login.failure, user.logout, user.created, user.del
   pam.session.started, pam.session.ended, pam.break_glass.activated
 
 RELATED TABLES (all scoped to org_id):
-  pam_access_requests: id, org_id, user_id (uuid), resource_type, resource_id, resource_name,
-    status (pending/approved/denied/expired), approved_by (uuid), created_at, updated_at
+  pam_access_requests: id, org_id, user_id (uuid), resource_type, resource_name,
+    status (pending/approved/denied/expired), approved_by (uuid), created_at, expires_at
   pam_sessions: id, org_id, user_id (uuid), request_id (→pam_access_requests.id),
-    started_at (timestamptz), ended_at (timestamptz), status
+    started_at (timestamptz), ended_at (timestamptz)
   users: id (uuid), org_id (uuid), email (text), display_name (text),
     is_active (bool), created_at (timestamptz), last_login_at (timestamptz)
   groups: id (uuid), org_id (uuid), name (text)
@@ -962,12 +952,11 @@ RELATED TABLES (all scoped to org_id):
   roles: id (uuid), org_id (uuid), name (text)
   user_roles: user_id (uuid), role_id (uuid), org_id (uuid)
 
-SQL RULES:
-  - Always filter by org_id = $1  ($1 is the org UUID, the only allowed parameter)
-  - SELECT only — no INSERT/UPDATE/DELETE/DROP/TRUNCATE/CREATE/ALTER/GRANT
-  - Default LIMIT 200 unless the user asks for a different count
+The server enforces the organization, read-only projections and a 200-row limit.
+Use count=true for totals and group_by for grouped counts. filters are exact text matches.
+Use since in RFC3339 for timestamped sources. Do not filter by org_id.
 
-── ORG CONTEXT ──────────────────────────────────────────────────────────────────
+ORG CONTEXT ──────────────────────────────────────────────────────────────────
 
 Current UTC time: %s
 
@@ -1021,7 +1010,7 @@ type AuditCopilotResult struct {
 
 // RunAuditCopilot is the core logic shared by AuditCopilot (HTTP handler) and the MCP tool.
 // It fetches org context, then runs a Claude tool-use loop (≤ maxSQLAttempts) to generate
-// and execute a validated read-only SQL query, returning structured results.
+// and execute a bounded read plan, returning structured results.
 func (h *AIHandler) RunAuditCopilot(
 	ctx context.Context,
 	orgID uuid.UUID,
@@ -1030,7 +1019,7 @@ func (h *AIHandler) RunAuditCopilot(
 ) (*AuditCopilotResult, error) {
 	const maxSQLAttempts = 3
 
-	// 1. Fetch org context in parallel.
+	// 1. Fetch org context with per-source limits.
 	orgCtx, err := h.fetchOrgContext(ctx, orgID)
 	if err != nil {
 		log.Error().Err(err).Str("org_id", orgID.String()).Msg("ai: audit-copilot fetch-context")
@@ -1049,16 +1038,14 @@ func (h *AIHandler) RunAuditCopilot(
 	auditTool := anthropic.ToolUnionParam{
 		OfTool: &anthropic.ToolParam{
 			Name:        "run_audit_query",
-			Description: param.NewOpt("Execute a read-only PostgreSQL SELECT against the audit database. Returns column names and result rows as JSON. The query MUST use $1 as the org_id parameter."),
-			InputSchema: anthropic.ToolInputSchemaParam{
-				Properties: map[string]any{
-					"sql": map[string]any{
-						"type":        "string",
-						"description": "A valid PostgreSQL SELECT statement. Must contain $1 (org_id filter). No DDL or DML permitted.",
-					},
-				},
-				Required: []string{"sql"},
-			},
+			Description: param.NewOpt("Read a scoped compliance dataset or count its records."),
+			InputSchema: anthropic.ToolInputSchemaParam{Properties: map[string]any{
+				"dataset":  map[string]any{"type": "string", "enum": []string{"audit_logs", "pam_access_requests", "pam_sessions", "users", "groups", "group_members", "roles", "user_roles"}},
+				"filters":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+				"count":    map[string]any{"type": "boolean"},
+				"group_by": map[string]any{"type": "string"},
+				"since":    map[string]any{"type": "string"},
+			}, Required: []string{"dataset"}},
 			CacheControl: anthropic.CacheControlEphemeralParam{Type: "ephemeral"},
 		},
 	}
@@ -1080,9 +1067,10 @@ func (h *AIHandler) RunAuditCopilot(
 		lastResults []map[string]any
 		attempts    int
 		finalText   string
+		readFailed  bool
 	)
 
-	for attempts < maxSQLAttempts {
+	for turn := 0; turn < maxSQLAttempts && attempts < maxSQLAttempts; turn++ {
 		msg, err := client.Messages.New(ctx, anthropic.MessageNewParams{
 			Model:     anthropic.ModelClaudeOpus4_7,
 			MaxTokens: 4096,
@@ -1129,35 +1117,24 @@ func (h *AIHandler) RunAuditCopilot(
 			case anthropic.ToolUseBlock:
 				assistantBlocks = append(assistantBlocks, anthropic.NewToolUseBlock(v.ID, v.Input, v.Name))
 
-				if v.Name != "run_audit_query" {
-					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "unknown tool", true))
+				if v.Name != "run_audit_query" || attempts >= maxSQLAttempts {
+					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "tool unavailable", true))
 					continue
 				}
 				attempts++
-
-				// Parse the SQL from tool input.
-				var toolInput struct {
-					SQL string `json:"sql"`
-				}
-				if jsonErr := json.Unmarshal(v.Input, &toolInput); jsonErr != nil {
-					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "invalid tool input: "+jsonErr.Error(), true))
+				plan, err := compileAuditPlan(v.Input, orgID)
+				if err != nil {
+					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "unsupported audit selection", true))
 					continue
 				}
-				lastSQL = strings.TrimSpace(toolInput.SQL)
-
-				// Validate SQL safety.
-				if valErr := validateAuditSQL(lastSQL); valErr != nil {
-					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "SQL validation error: "+valErr.Error(), true))
-					continue
-				}
-
-				// Execute query.
-				cols, rows, execErr := h.executeAuditSQL(ctx, lastSQL, orgID)
+				cols, rows, execErr := h.executeAuditPlan(ctx, plan)
 				if execErr != nil {
-					log.Warn().Err(execErr).Str("sql", lastSQL).Msg("ai: audit-copilot exec")
-					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "query execution error: "+execErr.Error(), true))
+					readFailed = true
+					log.Warn().Msg("ai: scoped audit read failed")
+					toolResults = append(toolResults, anthropic.NewToolResultBlock(v.ID, "audit read unavailable", true))
 					continue
 				}
+				lastSQL = plan.statement
 				lastColumns = cols
 				lastResults = rows
 
@@ -1178,6 +1155,13 @@ func (h *AIHandler) RunAuditCopilot(
 		)
 	}
 
+	// A failed selection is distinct from a successful read of zero rows.
+	if attempts > 0 && lastSQL == "" {
+		if readFailed {
+			return nil, echo.NewHTTPError(http.StatusServiceUnavailable, "Audit read unavailable")
+		}
+		return nil, echo.NewHTTPError(http.StatusUnprocessableEntity, "Unsupported audit selection")
+	}
 	// 6. If Claude never produced a text interpretation (e.g. hit max attempts), synthesise one.
 	if finalText == "" {
 		if len(lastResults) > 0 {
@@ -1200,131 +1184,35 @@ func (h *AIHandler) RunAuditCopilot(
 	}, nil
 }
 
-// orgContextSummary holds light-weight org entity data injected into the system prompt.
-type orgContextSummary struct {
-	Users    []map[string]any `json:"users,omitempty"`
-	Roles    []map[string]any `json:"roles,omitempty"`
-	Groups   []map[string]any `json:"groups,omitempty"`
-	PAMCreds []map[string]any `json:"pam_credentials,omitempty"`
-}
-
-// fetchOrgContext fetches users, roles, groups, and PAM credentials for an org in parallel.
-// Returns a compact JSON string for inclusion in the system prompt.
+// Read only the prompt fields, with database-side row limits. An unavailable
+// projection remains optional and does not widen access to another dataset.
 func (h *AIHandler) fetchOrgContext(ctx context.Context, orgID uuid.UUID) (string, error) {
-	var (
-		mu      sync.Mutex
-		summary orgContextSummary
-		wg      sync.WaitGroup
-	)
-
-	fetch := func(name string, fn func() error) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := fn(); err != nil {
-				log.Warn().Err(err).Str("fetch", name).Str("org_id", orgID.String()).Msg("ai: audit-copilot context fetch")
-			}
-		}()
+	if orgID == uuid.Nil {
+		return "{}", fmt.Errorf("organization required")
 	}
-
-	fetch("users", func() error {
-		users, err := h.users.ListByOrg(ctx, orgID)
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	summary := map[string][]map[string]any{}
+	for name, query := range map[string]string{
+		"users":           "SELECT id,email,is_active,last_login_at FROM identity.users WHERE org_id=$1 ORDER BY id LIMIT 200",
+		"roles":           "SELECT id,name FROM identity.roles WHERE org_id=$1 ORDER BY id LIMIT 200",
+		"groups":          `SELECT g.id,g.name,(SELECT count(*) FROM identity.group_members m JOIN identity.users u ON m.user_id=u.id WHERE m.group_id=g.id AND u.org_id=$1) AS member_count FROM identity.groups g WHERE g.org_id=$1 ORDER BY g.id LIMIT 200`,
+		"pam_credentials": "SELECT id,name,credential_type AS type,is_active,target_host FROM identity.pam_credentials WHERE org_id=$1 ORDER BY id LIMIT 50",
+	} {
+		_, rows, err := h.executeAuditPlan(ctx, auditPlan{query, []any{orgID}})
 		if err != nil {
-			return err
+			log.Warn().Str("dataset", name).Msg("ai: audit context unavailable")
+			continue
 		}
-		items := make([]map[string]any, 0, min(len(users), 200))
-		for _, u := range users {
-			if len(items) >= 200 {
-				break
-			}
-			entry := map[string]any{"id": u.ID.String(), "email": u.Email, "is_active": u.IsActive}
-			if u.LastLoginAt != nil {
-				entry["last_login_at"] = u.LastLoginAt.Format(time.RFC3339)
-			}
-			items = append(items, entry)
+		if len(rows) > 0 {
+			summary[name] = rows
 		}
-		mu.Lock()
-		summary.Users = items
-		mu.Unlock()
-		return nil
-	})
-
-	fetch("roles", func() error {
-		roles, err := h.users.ListRoles(ctx, orgID)
-		if err != nil {
-			return err
-		}
-		items := make([]map[string]any, 0, len(roles))
-		for _, r := range roles {
-			items = append(items, map[string]any{"id": r.ID.String(), "name": r.Name})
-		}
-		mu.Lock()
-		summary.Roles = items
-		mu.Unlock()
-		return nil
-	})
-
-	fetch("groups", func() error {
-		groups, err := h.groups.ListByOrg(ctx, orgID)
-		if err != nil {
-			return err
-		}
-		items := make([]map[string]any, 0, len(groups))
-		for _, g := range groups {
-			items = append(items, map[string]any{"id": g.ID.String(), "name": g.Name, "member_count": g.MemberCount})
-		}
-		mu.Lock()
-		summary.Groups = items
-		mu.Unlock()
-		return nil
-	})
-
-	fetch("pam_creds", func() error {
-		creds, err := h.pam.ListCredentials(ctx, orgID)
-		if err != nil {
-			return err
-		}
-		items := make([]map[string]any, 0, min(len(creds), 50))
-		for _, c := range creds {
-			if len(items) >= 50 {
-				break
-			}
-			entry := map[string]any{"id": c.ID.String(), "name": c.Name, "type": c.CredentialType, "is_active": c.IsActive}
-			if c.TargetHost != nil {
-				entry["target_host"] = *c.TargetHost
-			}
-			items = append(items, entry)
-		}
-		mu.Lock()
-		summary.PAMCreds = items
-		mu.Unlock()
-		return nil
-	})
-
-	wg.Wait()
-
+	}
 	b, err := json.Marshal(summary)
-	if err != nil {
-		return "{}", err
+	if err != nil || len(b) > 512*1024 {
+		return "{}", fmt.Errorf("audit context unavailable")
 	}
 	return string(b), nil
-}
-
-// validateAuditSQL checks that the generated SQL is a safe read-only SELECT.
-func validateAuditSQL(sql string) error {
-	upper := strings.ToUpper(strings.TrimSpace(sql))
-	if !strings.HasPrefix(upper, "SELECT") {
-		return fmt.Errorf("only SELECT queries are allowed")
-	}
-	for _, kw := range []string{"DROP ", "DELETE ", "UPDATE ", "INSERT ", "TRUNCATE ", "ALTER ", "CREATE ", "GRANT ", "REVOKE "} {
-		if strings.Contains(upper, kw) {
-			return fmt.Errorf("query contains forbidden keyword: %s", strings.TrimSpace(kw))
-		}
-	}
-	if !strings.Contains(upper, "$1") {
-		return fmt.Errorf("query must filter by org_id using $1 parameter")
-	}
-	return nil
 }
 
 // ── explain-conformance ───────────────────────────────────────────────────────
@@ -1405,15 +1293,19 @@ func (h *AIHandler) ExplainConformanceFailure(c echo.Context) error {
 	return c.JSON(http.StatusOK, result)
 }
 
-// executeAuditSQL runs a validated SELECT query in a read-only transaction scoped to org_id ($1).
-func (h *AIHandler) executeAuditSQL(ctx context.Context, sql string, orgID uuid.UUID) (columns []string, results []map[string]any, err error) {
+func (h *AIHandler) executeAuditPlan(ctx context.Context, plan auditPlan) (columns []string, results []map[string]any, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
 	tx, err := h.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	rows, err := tx.Query(ctx, sql, orgID)
+	if _, err = tx.Exec(ctx, "SET LOCAL statement_timeout = '3s'"); err != nil {
+		return nil, nil, err
+	}
+	rows, err := tx.Query(ctx, plan.statement, plan.args...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query: %w", err)
 	}
@@ -1425,6 +1317,7 @@ func (h *AIHandler) executeAuditSQL(ctx context.Context, sql string, orgID uuid.
 		columns[i] = string(fd.Name)
 	}
 
+	remaining := 512 * 1024
 	for rows.Next() {
 		vals, scanErr := rows.Values()
 		if scanErr != nil {
@@ -1441,6 +1334,11 @@ func (h *AIHandler) executeAuditSQL(ctx context.Context, sql string, orgID uuid.
 			}
 			row[col] = v
 		}
+		encoded, e := json.Marshal(row)
+		if e != nil || len(encoded) > remaining {
+			return nil, nil, fmt.Errorf("audit result exceeds response budget")
+		}
+		remaining -= len(encoded)
 		results = append(results, row)
 	}
 	return columns, results, rows.Err()
@@ -1544,9 +1442,9 @@ Example: "https://{issuer}/credentials/idoneita-sportiva/1"`
 //
 //	POST /api/v1/organizations/:org_id/ai/suggest-credential-schema
 //
-//nolint:misspell // Body: { "description": "voglio emettere un certificato di idoneità sportiva per atleti minorenni", "lang": "it" } 
-//
 // Response: full credential schema JSON ready to review, edit, and POST to /oid4vci/configs.
+//
+//nolint:misspell // Body: { "description": "voglio emettere un certificato di idoneità sportiva per atleti minorenni", "lang": "it" }
 func (h *AIHandler) SuggestCredentialSchema(c echo.Context) error {
 	orgID, err := uuidParam(c, "org_id")
 	if err != nil {
@@ -1583,4 +1481,3 @@ func (h *AIHandler) SuggestCredentialSchema(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, schema)
 }
-

@@ -15,6 +15,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"sort"
@@ -517,17 +518,38 @@ func (h *OIDCHandler) IssuerFromRequest(c echo.Context, orgSlug string) string {
 	if h.cfg.HTTP.TLSCertFile != "" {
 		scheme = "https"
 	}
-	if fwdProto := c.Request().Header.Get("X-Forwarded-Proto"); fwdProto != "" {
-		scheme = fwdProto
-	}
-	host := c.Request().Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = c.Request().Host
-	}
+	scheme, host := h.requestOrigin(c.Request(), scheme)
 	if host == "" {
 		host = h.cfg.HTTP.BaseDomain
 	}
 	return fmt.Sprintf("%s://%s/%s", scheme, host, orgSlug)
+}
+
+// Only the immediate configured ingress may supply origin metadata.
+// The ingress must overwrite forwarded headers, never append client values.
+func (h *OIDCHandler) requestOrigin(r *http.Request, scheme string) (string, string) {
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err == nil {
+		for _, cidr := range h.cfg.HTTP.TrustedProxies {
+			prefix, e := netip.ParsePrefix(cidr)
+			if e != nil || !prefix.Contains(peer.Addr().Unmap()) {
+				continue
+			}
+			if fields := r.Header.Values("X-Forwarded-Proto"); len(fields) == 1 && (fields[0] == "https" || fields[0] == "http") {
+				scheme = fields[0]
+			}
+			if fields := r.Header.Values("X-Forwarded-Host"); len(fields) == 1 && fields[0] != "" && !strings.ContainsAny(fields[0], ",/?#@% ") {
+				if u, e := url.Parse(scheme + "://" + fields[0]); e == nil && u.Hostname() != "" && u.Host == fields[0] {
+					return scheme, u.Host
+				}
+			}
+			break
+		}
+	}
+	return scheme, r.Host
 }
 
 // htuFromEcho builds the DPoP htu (scheme://host/path) for the current request,
@@ -550,13 +572,7 @@ func (h *OIDCHandler) htuFromEcho(c echo.Context) string {
 	if r.TLS == nil {
 		scheme = "http"
 	}
-	if fwdProto := r.Header.Get("X-Forwarded-Proto"); fwdProto != "" {
-		scheme = fwdProto
-	}
-	host := r.Header.Get("X-Forwarded-Host")
-	if host == "" {
-		host = r.Host
-	}
+	scheme, host := h.requestOrigin(r, scheme)
 	return scheme + "://" + host + path
 }
 
