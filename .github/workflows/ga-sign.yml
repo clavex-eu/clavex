@@ -27,6 +27,7 @@ jobs:
           a264343009894c562a0b1c9f7c8797d6b2276a39cb6f134add3006d9340864e3  clavex-3.2.2-index.oci.json
           HASHES
           sha256sum --strict -c allowed
+          test "$(jq -r '.predicate.source.clavex' qualification.intoto.json)" = 'a401b1e52c3b133b4936b43ce8b2b29ec472ae2e'
           curl --proto '=https' -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
           echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
           chmod 700 cosign
