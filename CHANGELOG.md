@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.2 maintenance candidate
+
+See [upgrade notes](docs/release/3.2.2.md) for self-service profile validation, scoped audit analysis, tenant traffic classes and CIE interoperability. Public schema remains 231.
+
 ## 3.2.0 candidate
 
 Review the [upgrade procedure](docs/release/3.2.0.md) before rollout.
