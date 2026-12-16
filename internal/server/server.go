@@ -551,6 +551,10 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		return repository.NewOrgRepository(pool).GetIDBySlug(ctx, slug)
 	}
 
+	// The shared per-IP window covers tenant endpoints regardless of method.
+	// Keep process health and instance-level monitoring outside the tenant budget.
+	tenantBudget := orgRateLimiter.OrgGlobalRateLimit("org_slug", orgResolver)
+
 	// ── Clavex Guard — Adaptive Lockout ──────────────────────────────────────
 	// Scales lockout duration with the real-time risk score: low-risk accounts
 	// get a 30 s timeout; high-risk (Tor + new country + many failures) get up
@@ -589,13 +593,13 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	// OID4VCI Final §12.2.2: suffix-form credential issuer metadata discovery.
 	// The spec requires {scheme}://{host}/.well-known/openid-credential-issuer{path}
 	// when the issuer identifier has a path component (e.g. /conformance).
-	e.GET("/.well-known/openid-credential-issuer/:org_slug", oid4vciH.IssuerMetadata)
+	e.GET("/.well-known/openid-credential-issuer/:org_slug", oid4vciH.IssuerMetadata, tenantBudget)
 
 	// RFC 8414 §3: suffix-form OAuth Authorization Server metadata discovery.
 	// When the AS issuer has a path component the metadata URL is:
 	//   {scheme}://{host}/.well-known/oauth-authorization-server{path}
 	// e.g. https://id.clavex.eu/.well-known/oauth-authorization-server/conformance
-	e.GET("/.well-known/oauth-authorization-server/:org_slug", oidcH.Discovery)
+	e.GET("/.well-known/oauth-authorization-server/:org_slug", oidcH.Discovery, tenantBudget)
 
 	// SD-JWT VC Type Metadata (draft-ietf-oauth-sd-jwt-vc §6): a credential's
 	// `vct` HTTPS URL must dereference to its Type Metadata document. VCTs are
@@ -610,7 +614,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 	// OIDC / OAuth2 endpoints (RFC 8414 well-known + standard flows)
 	// These are per-tenant: /{org_slug}/...
-	tenant := e.Group("/:org_slug", middleware.HTMLPageCSP())
+	tenant := e.Group("/:org_slug", middleware.HTMLPageCSP(), tenantBudget)
 	{
 		// Clavex Stream — real-time IAM event WebSocket feed for developers.
 		// Auth via Bearer JWT header or ?token=<jwt> query param.
@@ -943,7 +947,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	}
 
 	// ── OID4VP endpoints under /api/v1 (for frontend API client compatibility) ──
-	apiTenant := e.Group("/api/v1/:org_slug")
+	apiTenant := e.Group("/api/v1/:org_slug", tenantBudget)
 	{
 		apiTenant.POST("/wallet/request", oid4vpH.CreateRequest)
 		apiTenant.GET("/wallet/request/:req_id", oid4vpH.GetRequest)
@@ -1069,7 +1073,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		admin.GET("/spid/metadata", spidH.GetMetadataAdmin, middleware.RequireSuperAdmin())
 
 		// Per-org resources — scoped to caller's org (or superadmin)
-		orgScoped := admin.Group("/organizations/:org_id", middleware.RequireOrgAccess())
+		orgScoped := admin.Group("/organizations/:org_id", middleware.RequireOrgAccess(), orgRateLimiter.OrgEndpointRateLimit("class:admin", "org_id", nil))
 
 		// Social provider presets — returns canonical endpoints for all known provider types.
 		// Not org-scoped: the presets are global and do not depend on org configuration.

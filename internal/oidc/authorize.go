@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -465,7 +466,7 @@ func VerifyPKCE(challenge, verifier string) error {
 	}
 	sum := sha256.Sum256([]byte(verifier))
 	computed := base64.RawURLEncoding.EncodeToString(sum[:])
-	if computed != challenge {
+	if subtle.ConstantTimeCompare([]byte(computed), []byte(challenge)) != 1 {
 		return errors.New("code_verifier does not match code_challenge")
 	}
 	return nil

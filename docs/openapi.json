@@ -88,6 +88,44 @@
       }
     },
     "schemas": {
+      "WAGReceiverPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resources"
+        ],
+        "properties": {
+          "partition": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Exact signed tenant claim required when configured."
+          },
+          "resources": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 16,
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 32,
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            },
+            "description": "Exact HTTPS resource identifiers mapped to locally authorized scope tokens."
+          },
+          "suspended_subjects": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "pattern": "^wag:[a-f0-9]{64}$"
+            },
+            "uniqueItems": true
+          }
+        }
+      },
       "AccessReviewCampaign": {
         "properties": {
           "approved_items": {
@@ -5546,16 +5584,6 @@
           "authorization_endpoint": {
             "type": "string"
           },
-          "authorization_grant_profiles_supported": {
-            "description": "Returned only for an interoperable, enabled experimental WAG receiver using a configured tenant issuer and signing custody.",
-            "items": {
-              "enum": [
-                "urn:ietf:params:oauth:grant-profile:wag"
-              ],
-              "type": "string"
-            },
-            "type": "array"
-          },
           "dpop_signing_alg_values_supported": {
             "items": {
               "type": "string"
@@ -5612,6 +5640,16 @@
           },
           "userinfo_endpoint": {
             "type": "string"
+          },
+          "authorization_grant_profiles_supported": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "urn:ietf:params:oauth:grant-profile:wag"
+              ]
+            },
+            "description": "Returned only for an interoperable, enabled experimental WAG receiver using a configured tenant issuer and signing custody."
           }
         },
         "type": "object"
@@ -8061,6 +8099,12 @@
       },
       "Rel03LoginTemplatePreview": {
         "properties": {
+          "has_custom_template": {
+            "type": "boolean"
+          },
+          "preview": {
+            "type": "string"
+          },
           "can_publish": {
             "type": "boolean"
           },
@@ -8068,12 +8112,6 @@
             "type": "boolean"
           },
           "diagnostic": {
-            "type": "string"
-          },
-          "has_custom_template": {
-            "type": "boolean"
-          },
-          "preview": {
             "type": "string"
           }
         },
@@ -12143,44 +12181,6 @@
         ],
         "type": "object"
       },
-      "WAGReceiverPolicy": {
-        "additionalProperties": false,
-        "properties": {
-          "partition": {
-            "description": "Exact signed tenant claim required when configured.",
-            "maxLength": 512,
-            "type": "string"
-          },
-          "resources": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 32,
-              "minItems": 1,
-              "type": "array",
-              "uniqueItems": true
-            },
-            "description": "Exact HTTPS resource identifiers mapped to locally authorized scope tokens.",
-            "maxProperties": 16,
-            "minProperties": 1,
-            "type": "object"
-          },
-          "suspended_subjects": {
-            "items": {
-              "pattern": "^wag:[a-f0-9]{64}$",
-              "type": "string"
-            },
-            "maxItems": 64,
-            "type": "array",
-            "uniqueItems": true
-          }
-        },
-        "required": [
-          "resources"
-        ],
-        "type": "object"
-      },
       "WSFederationRP": {
         "properties": {
           "claims_mapping": {
@@ -13666,12 +13666,6 @@
       }
     },
     "securitySchemes": {
-      "CIBAHarness": {
-        "description": "Operator-provisioned harness credential, test deployments only.",
-        "in": "header",
-        "name": "X-Clavex-CIBA-Harness",
-        "type": "apiKey"
-      },
       "SPIFFEWITAttestation": {
         "description": "Experimental WIT only; explicit tenant/client policy, client_credentials and nonempty registered scope required.",
         "in": "header",
@@ -13816,6 +13810,12 @@
         "description": "Encoded issued credential whose digest matches a credential record in this tenant.",
         "scheme": "bearer",
         "type": "http"
+      },
+      "CIBAHarness": {
+        "description": "Operator-provisioned harness credential, test deployments only.",
+        "in": "header",
+        "name": "X-Clavex-CIBA-Harness",
+        "type": "apiKey"
       }
     }
   },
@@ -14284,66 +14284,6 @@
         "summary": "Revoke",
         "tags": [
           "PAM"
-        ]
-      }
-    },
-    "/access-review/decide": {
-      "get": {
-        "operationId": "previewLegacyReviewInvitation",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "decision",
-            "required": true,
-            "schema": {
-              "enum": [
-                "approved",
-                "revoked"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "comment",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Confirmation form and secure confirmation cookie"
-          },
-          "400": {
-            "description": "Invalid proposal"
-          },
-          "404": {
-            "description": "Unavailable invitation"
-          },
-          "500": {
-            "description": "Storage error"
-          }
-        },
-        "security": [],
-        "summary": "Preview an invitation without recording a decision.",
-        "tags": [
-          "Access Review"
         ]
       }
     },
@@ -14991,7 +14931,7 @@
           }
         },
         "security": [],
-        "summary": "Admin login — HttpOnly session cookie and metadata",
+        "summary": "Admin login \u2014 HttpOnly session cookie and metadata",
         "tags": [
           "Auth"
         ]
@@ -15061,7 +15001,7 @@
             "description": "Merged branding"
           }
         },
-        "summary": "Resolve effective branding cascade (client → org → default)",
+        "summary": "Resolve effective branding cascade (client \u2192 org \u2192 default)",
         "tags": [
           "Branding"
         ]
@@ -15150,14 +15090,23 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
             "description": "Updated"
+          },
+          "400": {
+            "description": "Provide first_name or last_name. Unsupported fields reject the entire update."
+          },
+          "415": {
+            "description": "Use application/json."
           }
         },
         "summary": "Update current user profile",
@@ -15266,7 +15215,7 @@
             "adminSession": []
           }
         ],
-        "summary": "List the authenticated user’s existing agent tokens",
+        "summary": "List the authenticated user\u2019s existing agent tokens",
         "tags": [
           "Public API compatibility"
         ],
@@ -15282,7 +15231,7 @@
     },
     "/api/v1/me/agent-tokens/{id}": {
       "delete": {
-        "description": "AgentTokenHandler.RevokeMine uses a UUID token id and the verified user subject. SQL RevokeByOwner enforces ownership, returning 404 for another user’s token. Successful revocation emits the existing audit/webhook event. No request body and no organization-admin permission.",
+        "description": "AgentTokenHandler.RevokeMine uses a UUID token id and the verified user subject. SQL RevokeByOwner enforces ownership, returning 404 for another user\u2019s token. Successful revocation emits the existing audit/webhook event. No request body and no organization-admin permission.",
         "operationId": "selfAgentTokenRevoke",
         "parameters": [
           {
@@ -15364,7 +15313,7 @@
     },
     "/api/v1/me/credentials": {
       "get": {
-        "description": "WalletHandler.ListCredentials derives both organization and user UUID from RequireUserJWT. Returns issuance/revocation metadata only; no raw SD-JWT, credential hash or another user’s records. No management permission or SPIFFE identity is admitted.",
+        "description": "WalletHandler.ListCredentials derives both organization and user UUID from RequireUserJWT. Returns issuance/revocation metadata only; no raw SD-JWT, credential hash or another user\u2019s records. No management permission or SPIFFE identity is admitted.",
         "operationId": "selfCredentialRecords",
         "responses": {
           "200": {
@@ -15964,7 +15913,7 @@
                 }
               }
             },
-            "description": "A 300×300 PNG encoding the pending TOTP provisioning URI.",
+            "description": "A 300\u00d7300 PNG encoding the pending TOTP provisioning URI.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -16163,7 +16112,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Delete the authenticated user’s MFA credential."
+            "description": "Delete the authenticated user\u2019s MFA credential."
           },
           "400": {
             "content": {
@@ -16284,7 +16233,7 @@
             "adminSession": []
           }
         ],
-        "summary": "Delete the authenticated user’s MFA credential",
+        "summary": "Delete the authenticated user\u2019s MFA credential",
         "tags": [
           "MFA"
         ]
@@ -16305,7 +16254,7 @@
                 }
               }
             },
-            "description": "List the authenticated user’s passkey summaries."
+            "description": "List the authenticated user\u2019s passkey summaries."
           },
           "401": {
             "content": {
@@ -16360,7 +16309,7 @@
             "adminSession": []
           }
         ],
-        "summary": "List the authenticated user’s passkey summaries",
+        "summary": "List the authenticated user\u2019s passkey summaries",
         "tags": [
           "Passkeys"
         ]
@@ -16488,7 +16437,7 @@
             "adminSession": []
           }
         ],
-        "summary": "Download the authenticated user’s passkey exchange document",
+        "summary": "Download the authenticated user\u2019s passkey exchange document",
         "tags": [
           "Passkeys"
         ]
@@ -16788,7 +16737,7 @@
             "adminSession": []
           }
         ],
-        "summary": "Change the authenticated user’s password",
+        "summary": "Change the authenticated user\u2019s password",
         "tags": [
           "Public API compatibility"
         ],
@@ -19996,7 +19945,7 @@
                 }
               }
             },
-            "description": "Idempotently create the organization’s built-in system roles"
+            "description": "Idempotently create the organization\u2019s built-in system roles"
           },
           "400": {
             "content": {
@@ -20050,7 +19999,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Idempotently create the organization’s built-in system roles",
+        "summary": "Idempotently create the organization\u2019s built-in system roles",
         "tags": [
           "Delegated administration"
         ]
@@ -20284,7 +20233,7 @@
                 }
               }
             },
-            "description": "Replace role fields within the caller’s permission set while preserving system role names"
+            "description": "Replace role fields within the caller\u2019s permission set while preserving system role names"
           },
           "400": {
             "content": {
@@ -20348,7 +20297,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Replace role fields within the caller’s permission set while preserving system role names",
+        "summary": "Replace role fields within the caller\u2019s permission set while preserving system role names",
         "tags": [
           "Delegated administration"
         ]
@@ -21369,7 +21318,7 @@
                 }
               }
             },
-            "description": "Configure the organization AI credential first"
+            "description": "AI configuration missing or no supported audit selection could be executed."
           },
           "500": {
             "content": {
@@ -21414,6 +21363,9 @@
               }
             },
             "description": "Upstream AI request failed"
+          },
+          "503": {
+            "description": "The requested scoped audit read could not complete."
           }
         },
         "security": [
@@ -26637,7 +26589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Self-contained audit Merkle proof bundle — save to disk and verify offline with: clavexctl audit verify --proof proof.json",
+                  "description": "Self-contained audit Merkle proof bundle \u2014 save to disk and verify offline with: clavexctl audit verify --proof proof.json",
                   "properties": {
                     "_clavex": {
                       "example": "audit-proof-bundle/v1",
@@ -29681,7 +29633,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the tenant’s branding settings, including default colors where no customization exists. Requires branding:read or branding:write.",
+        "summary": "Read the tenant\u2019s branding settings, including default colors where no customization exists. Requires branding:read or branding:write.",
         "tags": [
           "Branding"
         ],
@@ -30078,7 +30030,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the organization’s BundID SAML relying-party configuration",
+        "summary": "Read the organization\u2019s BundID SAML relying-party configuration",
         "tags": [
           "Identity Providers"
         ]
@@ -32792,7 +32744,7 @@
         "x-clavex-distribution": "shared-product"
       },
       "post": {
-        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. RequireOrgAccess checks path org_id against management claims (superadmin bypass), plus clients read/write permission where mounted; legacy unrestricted admins remain unrestricted. Name is required (1–80 characters); protocol defaults openid-connect. Duplicate/persistence conflict maps to 409.",
+        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. RequireOrgAccess checks path org_id against management claims (superadmin bypass), plus clients read/write permission where mounted; legacy unrestricted admins remain unrestricted. Name is required (1\u201380 characters); protocol defaults openid-connect. Duplicate/persistence conflict maps to 409.",
         "operationId": "clientScopeCreate",
         "parameters": [
           {
@@ -34963,7 +34915,7 @@
             "description": "User not found in organisation"
           }
         },
-        "summary": "GDPR Art.17 right to erasure — anonymise and purge user personal data",
+        "summary": "GDPR Art.17 right to erasure \u2014 anonymise and purge user personal data",
         "tags": [
           "Compliance"
         ]
@@ -40370,7 +40322,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the organization’s active Device CA rotation or idle state. Requires security:read or security:write.",
+        "summary": "Read the organization\u2019s active Device CA rotation or idle state. Requires security:read or security:write.",
         "tags": [
           "Device PKI"
         ],
@@ -42464,7 +42416,7 @@
     },
     "/api/v1/organizations/{org_id}/elevate": {
       "post": {
-        "description": "In addition to management authentication, supply an access token for the organization subject. The allowed methods filter that subject’s available credentials. Requires security:write for a scoped administrative actor.\n\nCanonical private behavior: Source contract reviewed against the canonical private handler and mounted middleware; unchanged historical evidence is reused only for equivalent behavior.",
+        "description": "In addition to management authentication, supply an access token for the organization subject. The allowed methods filter that subject\u2019s available credentials. Requires security:write for a scoped administrative actor.\n\nCanonical private behavior: Source contract reviewed against the canonical private handler and mounted middleware; unchanged historical evidence is reused only for equivalent behavior.",
         "operationId": "rel03ElevateHCreate",
         "parameters": [
           {
@@ -45332,7 +45284,7 @@
         "x-clavex-distribution": "shared-product"
       },
       "post": {
-        "description": "Actual Echo lookup selects the later orgScoped registration with :org_id. RequireAdminJWT accepts management HMAC bearer/session or X-API-Key; CSRF protects cookie mutations. RequireOrgAccess enforces URL tenant (installation superadmin bypass); delegated admins need security:read for GET or security:write for mutations, write also satisfies read; legacy unrestricted admins remain unrestricted. OrgAdmin wrapper copies org_id into id for the shared handler. Earlier adminOrgs/:id superadmin-only registration is shadowed at the same wire template, NOT a separately callable stricter operation. Both source guard chains remain in x-clavex-registration-variants; no equivalence or runtime policy change is asserted. Requires key length 1–64; upserts that tenant flag by key.",
+        "description": "Actual Echo lookup selects the later orgScoped registration with :org_id. RequireAdminJWT accepts management HMAC bearer/session or X-API-Key; CSRF protects cookie mutations. RequireOrgAccess enforces URL tenant (installation superadmin bypass); delegated admins need security:read for GET or security:write for mutations, write also satisfies read; legacy unrestricted admins remain unrestricted. OrgAdmin wrapper copies org_id into id for the shared handler. Earlier adminOrgs/:id superadmin-only registration is shadowed at the same wire template, NOT a separately callable stricter operation. Both source guard chains remain in x-clavex-registration-variants; no equivalence or runtime policy change is asserted. Requires key length 1\u201364; upserts that tenant flag by key.",
         "operationId": "tenantFlagUpsert",
         "parameters": [
           {
@@ -46472,7 +46424,7 @@
     },
     "/api/v1/organizations/{org_id}/federation/subordinates": {
       "delete": {
-        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Revoke the identified organization-scoped record; this does not delete another organization’s data.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Revoke the identified organization-scoped record; this does not delete another organization\u2019s data.",
         "operationId": "adminFederationSubordinateRevoke",
         "parameters": [
           {
@@ -47070,7 +47022,7 @@
     },
     "/api/v1/organizations/{org_id}/federation/trust-marks": {
       "delete": {
-        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Revoke the identified organization-scoped record; this does not delete another organization’s data.",
+        "description": "Authentication: RequireAdminJWT management authentication (accepted management bearer/session/API-key transports only), organization access, federation permission middleware and CSRF protection for cookie-authenticated unsafe methods. See mounted route metadata for exact middleware and permission scope. Organization UUID is read from the mounted org_id parameter. Revoke the identified organization-scoped record; this does not delete another organization\u2019s data.",
         "operationId": "adminFederationTrustMarkRevoke",
         "parameters": [
           {
@@ -47248,7 +47200,7 @@
     },
     "/api/v1/organizations/{org_id}/fga/check": {
       "post": {
-        "description": "The organization’s active model determines the result. A negative decision returns allowed=false. Requires clients:write for a scoped administrative actor.",
+        "description": "The organization\u2019s active model determines the result. A negative decision returns allowed=false. Requires clients:write for a scoped administrative actor.",
         "operationId": "rel03FgaHCheck",
         "parameters": [
           {
@@ -47527,7 +47479,7 @@
                 }
               }
             },
-            "description": "Read the organization’s active OpenFGA authorization model."
+            "description": "Read the organization\u2019s active OpenFGA authorization model."
           },
           "401": {
             "content": {
@@ -47673,7 +47625,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the organization’s active OpenFGA authorization model",
+        "summary": "Read the organization\u2019s active OpenFGA authorization model",
         "tags": [
           "FGA"
         ]
@@ -48389,7 +48341,7 @@
                 }
               }
             },
-            "description": "Provision the organization’s relationship authorization store."
+            "description": "Provision the organization\u2019s relationship authorization store."
           },
           "400": {
             "content": {
@@ -48535,7 +48487,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Provision the organization’s relationship authorization store",
+        "summary": "Provision the organization\u2019s relationship authorization store",
         "tags": [
           "FGA"
         ]
@@ -57194,9 +57146,6 @@
                       "id": {
                         "type": "string"
                       },
-                      "is_active": {
-                        "type": "boolean"
-                      },
                       "issuer": {
                         "type": "string"
                       },
@@ -57221,16 +57170,19 @@
                           "null"
                         ]
                       },
-                      "wag_enabled": {
-                        "default": false,
-                        "type": "boolean"
-                      },
                       "wag_policy": {
                         "$ref": "#/components/schemas/WAGReceiverPolicy"
                       },
+                      "wag_enabled": {
+                        "type": "boolean",
+                        "default": false
+                      },
                       "wag_revision": {
-                        "minimum": 1,
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "is_active": {
+                        "type": "boolean"
                       }
                     },
                     "type": "object"
@@ -57335,15 +57287,15 @@
                   "jwks_uri": {
                     "type": "string"
                   },
-                  "wag_enabled": {
-                    "default": false,
-                    "type": "boolean"
+                  "workload_policy": {
+                    "$ref": "#/components/schemas/WorkloadGrantPolicy"
                   },
                   "wag_policy": {
                     "$ref": "#/components/schemas/WAGReceiverPolicy"
                   },
-                  "workload_policy": {
-                    "$ref": "#/components/schemas/WorkloadGrantPolicy"
+                  "wag_enabled": {
+                    "type": "boolean",
+                    "default": false
                   }
                 },
                 "required": [
@@ -57382,9 +57334,6 @@
                     "id": {
                       "type": "string"
                     },
-                    "is_active": {
-                      "type": "boolean"
-                    },
                     "issuer": {
                       "type": "string"
                     },
@@ -57409,16 +57358,19 @@
                         "null"
                       ]
                     },
-                    "wag_enabled": {
-                      "default": false,
-                      "type": "boolean"
-                    },
                     "wag_policy": {
                       "$ref": "#/components/schemas/WAGReceiverPolicy"
                     },
+                    "wag_enabled": {
+                      "type": "boolean",
+                      "default": false
+                    },
                     "wag_revision": {
-                      "minimum": 1,
-                      "type": "integer"
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "is_active": {
+                      "type": "boolean"
                     }
                   },
                   "type": "object"
@@ -57590,41 +57542,22 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "expected_revision": {
-                    "minimum": 1,
-                    "type": "integer"
-                  },
-                  "jwks": {
-                    "type": "object"
-                  },
-                  "jwks_uri": {
-                    "format": "uri",
-                    "type": "string"
-                  },
-                  "wag_enabled": {
-                    "type": "boolean"
-                  },
-                  "wag_policy": {
-                    "$ref": "#/components/schemas/WAGReceiverPolicy"
-                  }
-                },
-                "required": [
-                  "expected_revision",
-                  "wag_policy",
-                  "wag_enabled"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
+          "400": {
+            "description": "Invalid input or OAuth/federation request"
+          },
+          "401": {
+            "description": "Missing/invalid management credentials"
+          },
+          "403": {
+            "description": "Wrong tenant, permission or CSRF"
+          },
+          "404": {
+            "description": "Feature/tenant/entity absent"
+          },
+          "503": {
+            "description": "Authoritative storage or licensing gate unavailable"
+          },
           "200": {
             "content": {
               "application/json": {
@@ -57651,9 +57584,6 @@
                     "id": {
                       "type": "string"
                     },
-                    "is_active": {
-                      "type": "boolean"
-                    },
                     "issuer": {
                       "type": "string"
                     },
@@ -57678,16 +57608,19 @@
                         "null"
                       ]
                     },
-                    "wag_enabled": {
-                      "default": false,
-                      "type": "boolean"
-                    },
                     "wag_policy": {
                       "$ref": "#/components/schemas/WAGReceiverPolicy"
                     },
+                    "wag_enabled": {
+                      "type": "boolean",
+                      "default": false
+                    },
                     "wag_revision": {
-                      "minimum": 1,
-                      "type": "integer"
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "is_active": {
+                      "type": "boolean"
                     }
                   },
                   "type": "object"
@@ -57696,23 +57629,8 @@
             },
             "description": "Updated policy and revision"
           },
-          "400": {
-            "description": "Invalid input or OAuth/federation request"
-          },
-          "401": {
-            "description": "Missing/invalid management credentials"
-          },
-          "403": {
-            "description": "Wrong tenant, permission or CSRF"
-          },
-          "404": {
-            "description": "Feature/tenant/entity absent"
-          },
           "409": {
             "description": "Registration revision changed or violates the WAG lifecycle contract"
-          },
-          "503": {
-            "description": "Authoritative storage or licensing gate unavailable"
           }
         },
         "security": [
@@ -57740,7 +57658,41 @@
           ],
           "notes": "Mounted organization and security permissions apply to WAG operations."
         },
-        "x-clavex-distribution": "shared-product"
+        "x-clavex-distribution": "shared-product",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expected_revision",
+                  "wag_policy",
+                  "wag_enabled"
+                ],
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "wag_policy": {
+                    "$ref": "#/components/schemas/WAGReceiverPolicy"
+                  },
+                  "wag_enabled": {
+                    "type": "boolean"
+                  },
+                  "jwks": {
+                    "type": "object"
+                  },
+                  "jwks_uri": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/organizations/{org_id}/key-rotation": {
@@ -57860,7 +57812,7 @@
     },
     "/api/v1/organizations/{org_id}/key-rotation/{kind}": {
       "put": {
-        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Tenant key administrator must be an admin of exactly org_id and must NOT be installation superadmin; security read/write permission is separately required. kind must be oidc or pqc; requires configured corresponding tenant rotator. scheduled interval must be 1–3650 days; zero otherwise defaults to 90. Imported OIDC keys cannot be scheduled. Writes org-scoped policy and emits audit; never changes process-global policy.\n\nCanonical private behavior: Inherited installation keys are not tenant-rotatable or schedulable. Explicit tenant overrides and custody purpose are required; missing override is 409. BYOK/security recovery semantics remain unchanged.",
+        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Tenant key administrator must be an admin of exactly org_id and must NOT be installation superadmin; security read/write permission is separately required. kind must be oidc or pqc; requires configured corresponding tenant rotator. scheduled interval must be 1\u20133650 days; zero otherwise defaults to 90. Imported OIDC keys cannot be scheduled. Writes org-scoped policy and emits audit; never changes process-global policy.\n\nCanonical private behavior: Inherited installation keys are not tenant-rotatable or schedulable. Explicit tenant overrides and custody purpose are required; missing override is 409. BYOK/security recovery semantics remain unchanged.",
         "operationId": "tenantRotationSetPolicy",
         "parameters": [
           {
@@ -58419,7 +58371,7 @@
                 }
               }
             },
-            "description": "Read the organization’s LDAP connection settings without bind credentials"
+            "description": "Read the organization\u2019s LDAP connection settings without bind credentials"
           },
           "400": {
             "content": {
@@ -58473,7 +58425,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the organization’s LDAP connection settings without bind credentials",
+        "summary": "Read the organization\u2019s LDAP connection settings without bind credentials",
         "tags": [
           "LDAP"
         ]
@@ -58519,7 +58471,7 @@
                 }
               }
             },
-            "description": "Replace an organization LDAP connection’s settings"
+            "description": "Replace an organization LDAP connection\u2019s settings"
           },
           "400": {
             "content": {
@@ -58583,7 +58535,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Replace an organization LDAP connection’s settings",
+        "summary": "Replace an organization LDAP connection\u2019s settings",
         "tags": [
           "LDAP"
         ]
@@ -62336,10 +62288,10 @@
                     ]
                   }
                 },
+                "type": "object",
                 "required": [
                   "html"
-                ],
-                "type": "object"
+                ]
               }
             }
           },
@@ -62501,193 +62453,6 @@
           }
         ],
         "summary": "Publish a validated login presentation",
-        "tags": [
-          "Branding"
-        ]
-      }
-    },
-    "/api/v1/organizations/{org_id}/login-template/preview": {
-      "post": {
-        "description": "Requires branding:write. Never includes authentication state or publishes source.",
-        "operationId": "previewLoginPresentation",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "org_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "properties": {
-                  "html": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "html"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "html": {
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Validated inert HTML fragment"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Invalid organization or request."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Authentication required."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Permission or organization scope denied."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Template exceeds the byte limit."
-          },
-          "422": {
-            "description": "Unsupported presentation construct"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "The settings could not be saved."
-          }
-        },
-        "security": [
-          {
-            "adminSession": []
-          },
-          {
-            "bearerAuth": []
-          },
-          {
-            "adminAPIKey": []
-          }
-        ],
-        "summary": "Validate and preview the tenant presentation fragment",
         "tags": [
           "Branding"
         ]
@@ -63333,7 +63098,7 @@
         ]
       },
       "put": {
-        "description": "Requires a Business or Enterprise entitlement. Omitted tags are preserved. The listing’s credential configuration association is unchanged.",
+        "description": "Requires a Business or Enterprise entitlement. Omitted tags are preserved. The listing\u2019s credential configuration association is unchanged.",
         "operationId": "marketplaceHUpdateListing",
         "parameters": [
           {
@@ -69223,12 +68988,6 @@
             "application/json": {
               "schema": {
                 "properties": {
-                  "issuance_capacity": {
-                    "description": "Explicit lifetime output allowance for an immediate offer. Omit for one response under the existing batch rules. Not available for deferred offers.",
-                    "maximum": 2147483647,
-                    "minimum": 1,
-                    "type": "integer"
-                  },
                   "payload": {
                     "additionalProperties": true,
                     "type": "object"
@@ -69262,6 +69021,12 @@
                   "vct": {
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "issuance_capacity": {
+                    "description": "Explicit lifetime output allowance for an immediate offer. Omit for one response under the existing batch rules. Not available for deferred offers.",
+                    "maximum": 2147483647,
+                    "minimum": 1,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -69560,7 +69325,7 @@
     },
     "/api/v1/organizations/{org_id}/oid4vci/offers/{offer_id}/send": {
       "post": {
-        "description": "The recipient defaults to the linked user’s email or phone. The offer must still be pending and unexpired. Tenant administration requires clients:write for delegated administrators.",
+        "description": "The recipient defaults to the linked user\u2019s email or phone. The offer must still be pending and unexpired. Tenant administration requires clients:write for delegated administrators.",
         "operationId": "oid4vciHSendOffer",
         "parameters": [
           {
@@ -76172,7 +75937,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Release the password policy’s external management marker."
+            "description": "Release the password policy\u2019s external management marker."
           },
           "400": {
             "content": {
@@ -76274,7 +76039,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Release the password policy’s external management marker",
+        "summary": "Release the password policy\u2019s external management marker",
         "tags": [
           "Security"
         ]
@@ -76729,7 +76494,7 @@
         ]
       },
       "put": {
-        "description": "Update positive requests-per-minute limits. Omit endpoint limits or supply null to clear the per-endpoint overrides. Requires security:write.",
+        "description": "Update positive requests-per-minute limits. Omit endpoint limits or supply null to clear the per-endpoint overrides. Requires security:write. Optional positive endpoint_limits keys class:discovery, class:auth and class:wallet set per-IP ceilings within the tenant total. class:admin applies independently on organization administration routes. Preserve other endpoint overrides when replacing the map.",
         "operationId": "rel03LoginhistoryhUpdateRateLimits",
         "parameters": [
           {
@@ -77040,7 +76805,7 @@
                 }
               }
             },
-            "description": "Read the organization’s login risk summary."
+            "description": "Read the organization\u2019s login risk summary."
           },
           "400": {
             "content": {
@@ -77142,7 +76907,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the organization’s login risk summary",
+        "summary": "Read the organization\u2019s login risk summary",
         "tags": [
           "Users"
         ]
@@ -79267,7 +79032,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "List the organization’s opaque SCIM credential metadata under identity_providers:read or identity_providers:write",
+        "summary": "List the organization\u2019s opaque SCIM credential metadata under identity_providers:read or identity_providers:write",
         "tags": [
           "SCIM"
         ]
@@ -80418,7 +80183,7 @@
                 }
               }
             },
-            "description": "List the organization’s active refresh sessions."
+            "description": "List the organization\u2019s active refresh sessions."
           },
           "400": {
             "content": {
@@ -80520,7 +80285,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "List the organization’s active refresh sessions",
+        "summary": "List the organization\u2019s active refresh sessions",
         "tags": [
           "Sessions"
         ]
@@ -82526,7 +82291,7 @@
     },
     "/api/v1/organizations/{org_id}/ssf/stream": {
       "delete": {
-        "description": "Requires security:write. Selects a stream by the calling bearer token’s client identifier or subject when present, otherwise by the organization identifier.",
+        "description": "Requires security:write. Selects a stream by the calling bearer token\u2019s client identifier or subject when present, otherwise by the organization identifier.",
         "operationId": "deleteTenantSSFStream",
         "parameters": [
           {
@@ -82541,7 +82306,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Delete the current client’s stream in this organization"
+            "description": "Delete the current client\u2019s stream in this organization"
           },
           "400": {
             "content": {
@@ -82605,13 +82370,13 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Delete the current client’s stream in this organization",
+        "summary": "Delete the current client\u2019s stream in this organization",
         "tags": [
           "Shared Signals"
         ]
       },
       "get": {
-        "description": "Requires security:read or security:write. Selects a stream by the calling bearer token’s client identifier or subject when present, otherwise by the organization identifier.",
+        "description": "Requires security:read or security:write. Selects a stream by the calling bearer token\u2019s client identifier or subject when present, otherwise by the organization identifier.",
         "operationId": "readTenantSSFStream",
         "parameters": [
           {
@@ -82633,7 +82398,7 @@
                 }
               }
             },
-            "description": "Read the current client’s stream configuration"
+            "description": "Read the current client\u2019s stream configuration"
           },
           "400": {
             "content": {
@@ -82697,13 +82462,13 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the current client’s stream configuration",
+        "summary": "Read the current client\u2019s stream configuration",
         "tags": [
           "Shared Signals"
         ]
       },
       "patch": {
-        "description": "Requires security:write. Selects a stream by the calling bearer token’s client identifier or subject when present, otherwise by the organization identifier.",
+        "description": "Requires security:write. Selects a stream by the calling bearer token\u2019s client identifier or subject when present, otherwise by the organization identifier.",
         "operationId": "updateTenantSSFStream",
         "parameters": [
           {
@@ -82754,7 +82519,7 @@
                 }
               }
             },
-            "description": "Change requested events, display description or delivery status for the current client’s stream"
+            "description": "Change requested events, display description or delivery status for the current client\u2019s stream"
           },
           "400": {
             "content": {
@@ -82818,13 +82583,13 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Change requested events, display description or delivery status for the current client’s stream",
+        "summary": "Change requested events, display description or delivery status for the current client\u2019s stream",
         "tags": [
           "Shared Signals"
         ]
       },
       "post": {
-        "description": "Requires security:write. Selects a stream by the calling bearer token’s client identifier or subject when present, otherwise by the organization identifier.",
+        "description": "Requires security:write. Selects a stream by the calling bearer token\u2019s client identifier or subject when present, otherwise by the organization identifier.",
         "operationId": "upsertTenantSSFStream",
         "parameters": [
           {
@@ -82969,7 +82734,7 @@
                 }
               }
             },
-            "description": "Create or replace the current client’s push or poll stream and enable it"
+            "description": "Create or replace the current client\u2019s push or poll stream and enable it"
           },
           "400": {
             "content": {
@@ -83033,7 +82798,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Create or replace the current client’s push or poll stream and enable it",
+        "summary": "Create or replace the current client\u2019s push or poll stream and enable it",
         "tags": [
           "Shared Signals"
         ]
@@ -83041,7 +82806,7 @@
     },
     "/api/v1/organizations/{org_id}/ssf/stream/status": {
       "get": {
-        "description": "Requires security:read or security:write. Selects a stream by the calling bearer token’s client identifier or subject when present, otherwise by the organization identifier.",
+        "description": "Requires security:read or security:write. Selects a stream by the calling bearer token\u2019s client identifier or subject when present, otherwise by the organization identifier.",
         "operationId": "getTenantSSFStreamStatus",
         "parameters": [
           {
@@ -83081,7 +82846,7 @@
                 }
               }
             },
-            "description": "Read the current client’s stream identifier and delivery status"
+            "description": "Read the current client\u2019s stream identifier and delivery status"
           },
           "400": {
             "content": {
@@ -83145,7 +82910,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Read the current client’s stream identifier and delivery status",
+        "summary": "Read the current client\u2019s stream identifier and delivery status",
         "tags": [
           "Shared Signals"
         ]
@@ -83153,7 +82918,7 @@
     },
     "/api/v1/organizations/{org_id}/ssf/stream/verify": {
       "post": {
-        "description": "Requires security:write. Selects a stream by the calling bearer token’s client identifier or subject when present, otherwise by the organization identifier.\n\nCanonical private behavior: The issuer is built from the stream's authoritative organization and tenant signer; missing/inactive organization or custody failure returns 503.",
+        "description": "Requires security:write. Selects a stream by the calling bearer token\u2019s client identifier or subject when present, otherwise by the organization identifier.\n\nCanonical private behavior: The issuer is built from the stream's authoritative organization and tenant signer; missing/inactive organization or custody failure returns 503.",
         "operationId": "verifyTenantSSFStream",
         "parameters": [
           {
@@ -83870,7 +83635,7 @@
                 }
               }
             },
-            "description": "Replace a user’s metadata attributes."
+            "description": "Replace a user\u2019s metadata attributes."
           },
           "400": {
             "content": {
@@ -83972,7 +83737,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Replace a user’s metadata attributes",
+        "summary": "Replace a user\u2019s metadata attributes",
         "tags": [
           "Users"
         ]
@@ -84298,7 +84063,7 @@
                 }
               }
             },
-            "description": "Replace a user’s required sign-in actions."
+            "description": "Replace a user\u2019s required sign-in actions."
           },
           "400": {
             "content": {
@@ -84422,7 +84187,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Replace a user’s required sign-in actions",
+        "summary": "Replace a user\u2019s required sign-in actions",
         "tags": [
           "Users"
         ]
@@ -84561,7 +84326,7 @@
                 }
               }
             },
-            "description": "List the user’s delegated role assignments in the organization"
+            "description": "List the user\u2019s delegated role assignments in the organization"
           },
           "400": {
             "content": {
@@ -84615,7 +84380,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "List the user’s delegated role assignments in the organization",
+        "summary": "List the user\u2019s delegated role assignments in the organization",
         "tags": [
           "Delegated administration"
         ]
@@ -85302,7 +85067,7 @@
             "description": "Deleted"
           }
         },
-        "summary": "Delete MFA credential (admin — for account recovery)",
+        "summary": "Delete MFA credential (admin \u2014 for account recovery)",
         "tags": [
           "MFA"
         ]
@@ -85440,7 +85205,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Revoke a user’s sessions except the selected session."
+            "description": "Revoke a user\u2019s sessions except the selected session."
           },
           "400": {
             "content": {
@@ -85542,7 +85307,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Revoke a user’s sessions except the selected session",
+        "summary": "Revoke a user\u2019s sessions except the selected session",
         "tags": [
           "Sessions"
         ]
@@ -88139,7 +87904,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "List the organization’s WS-Federation relying parties",
+        "summary": "List the organization\u2019s WS-Federation relying parties",
         "tags": [
           "WS-Federation"
         ],
@@ -88345,7 +88110,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Register a realm under the organization’s identity_providers:write permission and current entitlement",
+        "summary": "Register a realm under the organization\u2019s identity_providers:write permission and current entitlement",
         "tags": [
           "WS-Federation"
         ],
@@ -88962,7 +88727,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "Set a WS-Federation relying party’s status",
+        "summary": "Set a WS-Federation relying party\u2019s status",
         "tags": [
           "WS-Federation"
         ],
@@ -92444,7 +92209,7 @@
     },
     "/api/v1/superadmin/signing-keys/{kind}": {
       "put": {
-        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Installation superadmin required. kind oidc/pqc; policy manual/scheduled. Scheduled intervals 1–3650 days; zero otherwise defaults 90. Upserts global policy and emits audit. This does not authorize a superadmin to use tenant-key endpoints.",
+        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Installation superadmin required. kind oidc/pqc; policy manual/scheduled. Scheduled intervals 1\u20133650 days; zero otherwise defaults 90. Upserts global policy and emits audit. This does not authorize a superadmin to use tenant-key endpoints.",
         "operationId": "installationRotationSetPolicy",
         "parameters": [
           {
@@ -93804,17 +93569,6 @@
     },
     "/bc-authorize": {
       "post": {
-        "parameters": [
-          {
-            "description": "Optional only for activated test runs. Does not replace client authentication. Omit for ordinary CIBA.",
-            "in": "header",
-            "name": "X-Clavex-CIBA-Harness",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -93826,6 +93580,17 @@
         "summary": "Backchannel authorize",
         "tags": [
           "OIDC"
+        ],
+        "parameters": [
+          {
+            "description": "Optional only for activated test runs. Does not replace client authentication. Omit for ordinary CIBA.",
+            "in": "header",
+            "name": "X-Clavex-CIBA-Harness",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
         ]
       }
     },
@@ -94551,7 +94316,6 @@
     },
     "/ciba/automate": {
       "post": {
-        "description": "Disabled by default. Only pending test requests admitted by the same live activation, organization and client are eligible. POST query or form auth_req_id and action. Query values take precedence.",
         "responses": {
           "200": {
             "description": "OK"
@@ -94566,14 +94330,15 @@
             "description": "Storage or audit unavailable"
           }
         },
+        "summary": "Conformance CIBA automate",
+        "tags": [
+          "OIDC"
+        ],
+        "description": "Disabled by default. Only pending test requests admitted by the same live activation, organization and client are eligible. POST query or form auth_req_id and action. Query values take precedence.",
         "security": [
           {
             "CIBAHarness": []
           }
-        ],
-        "summary": "Conformance CIBA automate",
-        "tags": [
-          "OIDC"
         ]
       }
     },
@@ -107927,7 +107692,7 @@
             "accountSession": []
           }
         ],
-        "summary": "Change the signed-in user’s password",
+        "summary": "Change the signed-in user\u2019s password",
         "tags": [
           "Account"
         ]
@@ -107958,7 +107723,9 @@
                     "type": "string"
                   }
                 },
-                "type": "object"
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1
               }
             }
           },
@@ -108037,6 +107804,9 @@
               }
             },
             "description": "The operation could not be completed."
+          },
+          "400": {
+            "description": "Provide first_name or last_name. Unsupported fields reject the entire update."
           }
         },
         "security": [
@@ -108367,7 +108137,7 @@
             "accountSession": []
           }
         ],
-        "summary": "Remove one of the signed-in user’s trusted devices",
+        "summary": "Remove one of the signed-in user\u2019s trusted devices",
         "tags": [
           "Account"
         ]
@@ -108501,7 +108271,7 @@
             "accountSession": []
           }
         ],
-        "summary": "Delete one of the signed-in user’s MFA credentials",
+        "summary": "Delete one of the signed-in user\u2019s MFA credentials",
         "tags": [
           "Account"
         ]
@@ -109211,7 +108981,7 @@
                 }
               }
             },
-            "description": "A 300×300 PNG encoding the pending TOTP provisioning URI.",
+            "description": "A 300\u00d7300 PNG encoding the pending TOTP provisioning URI.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -109384,7 +109154,7 @@
                 }
               }
             },
-            "description": "Render the signed-in user’s sessions",
+            "description": "Render the signed-in user\u2019s sessions",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -109455,7 +109225,7 @@
             "accountSession": []
           }
         ],
-        "summary": "Render the signed-in user’s sessions",
+        "summary": "Render the signed-in user\u2019s sessions",
         "tags": [
           "Account"
         ]
@@ -109684,7 +109454,7 @@
             "accountSession": []
           }
         ],
-        "summary": "Revoke one of the signed-in user’s sessions",
+        "summary": "Revoke one of the signed-in user\u2019s sessions",
         "tags": [
           "Account"
         ]
@@ -110063,7 +109833,7 @@
           }
         },
         "security": [],
-        "summary": "Authorization endpoint (GET — renders login page)",
+        "summary": "Authorization endpoint (GET \u2014 renders login page)",
         "tags": [
           "OIDC"
         ]
@@ -110532,14 +110302,14 @@
           "400": {
             "description": "OAuth invalid_client/unauthorized_client/invalid_request/invalid_binding_message"
           },
-          "403": {
-            "description": "Test admission refused"
-          },
           "500": {
             "description": "Persistence unavailable"
           },
           "503": {
             "description": "A required authoritative repository, revocation operation, protocol validation dependency or tenant signing custody is unavailable; no success or credential is returned."
+          },
+          "403": {
+            "description": "Test admission refused"
           }
         },
         "security": [],
@@ -122144,7 +121914,7 @@
     },
     "/{org_slug}/passkey/login/begin": {
       "post": {
-        "description": "Returns CredentialRequestOptions with allowCredentials=[] and mediation=conditional. The browser shows its built-in passkey picker / autofill. Public endpoint — no auth needed.",
+        "description": "Returns CredentialRequestOptions with allowCredentials=[] and mediation=conditional. The browser shows its built-in passkey picker / autofill. Public endpoint \u2014 no auth needed.",
         "operationId": "passkeyLoginBegin",
         "parameters": [
           {
@@ -122164,7 +121934,7 @@
           }
         },
         "security": [],
-        "summary": "Begin passkey login (conditional UI / browser autofill — no session required)",
+        "summary": "Begin passkey login (conditional UI / browser autofill \u2014 no session required)",
         "tags": [
           "Passkeys"
         ]
@@ -122213,14 +121983,14 @@
                 }
               }
             },
-            "description": "Resolved user ID — caller creates a session"
+            "description": "Resolved user ID \u2014 caller creates a session"
           },
           "401": {
             "description": "Passkey verification failed"
           }
         },
         "security": [],
-        "summary": "Finish passkey login — user identity resolved from credential ID",
+        "summary": "Finish passkey login \u2014 user identity resolved from credential ID",
         "tags": [
           "Passkeys"
         ]
@@ -123233,7 +123003,7 @@
     },
     "/{org_slug}/revoke": {
       "post": {
-        "description": "Revocation requires an active registered client in the URL tenant and exactly its supported registration method: client_secret_basic (including the legacy default), client_secret_post, private_key_jwt, tls_client_auth, or public none. Form credentials and assertions are conditional alternatives to HTTP Basic or verified TLS, not anonymous authorization. Administrative cookies and bearer access tokens do not authenticate this endpoint. Mixed or repeated credential inputs are rejected.\n\nThe server verifies access-token signature, endpoint issuer and its issuer-owned OAuth client ownership profile independently of resource audience. The verified owner must equal the admitted client; tenant, reserved NHI namespaces and token classification remain enforced. A refresh token is looked up by hash and its stored tenant and client must match before mutation. Unknown, foreign, legacy-unowned or unsupported credentials produce indistinguishable empty 200 responses with no revocation effects.\n\nAn authenticated confidential owner may revoke its own bearer, DPoP-bound or mTLS-bound token without an additional token-bound proof. The registered client authentication remains mandatory. Public none identifies a registration but proves no key control: sender-constrained access and refresh tokens are deliberately no-effect for this unsupported public-client profile. Unbound public-client tokens retain existing ownership behavior. This is not an unconditional RFC7009 compliance claim for public sender-constrained clients. Attestation and SPIFFE client authentication are not revocation admission methods.\n\nToken use, refresh and resource access still enforce their sender constraints. Successful revocation requires the existing authoritative mutation to be confirmed; dependency failures are not acknowledged as success. Positive introspection caches never override current revocation authority; unknown revocation state denies active introspection and UserInfo. Connector/SSF notifications remain best-effort and are not an atomic distributed delivery guarantee.\n\nExisting delegation source authority is preserved: applicable source denial is durable in PostgreSQL before Redis propagation, including replicas with local delegation issuance disabled. Confirmed source revocation fences later delegation commits without recalling already-issued JWTs. Explicit refresh/session revocation terminates that source family’s delegation authority; ordinary refresh rotation does not. Access-token ownership additionally matches the signed immutable SQL registration creation stamp. A deleted/recreated client cannot revoke the previous incarnation. Legacy ownership tokens without this stamp have no effect.",
+        "description": "Revocation requires an active registered client in the URL tenant and exactly its supported registration method: client_secret_basic (including the legacy default), client_secret_post, private_key_jwt, tls_client_auth, or public none. Form credentials and assertions are conditional alternatives to HTTP Basic or verified TLS, not anonymous authorization. Administrative cookies and bearer access tokens do not authenticate this endpoint. Mixed or repeated credential inputs are rejected.\n\nThe server verifies access-token signature, endpoint issuer and its issuer-owned OAuth client ownership profile independently of resource audience. The verified owner must equal the admitted client; tenant, reserved NHI namespaces and token classification remain enforced. A refresh token is looked up by hash and its stored tenant and client must match before mutation. Unknown, foreign, legacy-unowned or unsupported credentials produce indistinguishable empty 200 responses with no revocation effects.\n\nAn authenticated confidential owner may revoke its own bearer, DPoP-bound or mTLS-bound token without an additional token-bound proof. The registered client authentication remains mandatory. Public none identifies a registration but proves no key control: sender-constrained access and refresh tokens are deliberately no-effect for this unsupported public-client profile. Unbound public-client tokens retain existing ownership behavior. This is not an unconditional RFC7009 compliance claim for public sender-constrained clients. Attestation and SPIFFE client authentication are not revocation admission methods.\n\nToken use, refresh and resource access still enforce their sender constraints. Successful revocation requires the existing authoritative mutation to be confirmed; dependency failures are not acknowledged as success. Positive introspection caches never override current revocation authority; unknown revocation state denies active introspection and UserInfo. Connector/SSF notifications remain best-effort and are not an atomic distributed delivery guarantee.\n\nExisting delegation source authority is preserved: applicable source denial is durable in PostgreSQL before Redis propagation, including replicas with local delegation issuance disabled. Confirmed source revocation fences later delegation commits without recalling already-issued JWTs. Explicit refresh/session revocation terminates that source family\u2019s delegation authority; ordinary refresh rotation does not. Access-token ownership additionally matches the signed immutable SQL registration creation stamp. A deleted/recreated client cannot revoke the previous incarnation. Legacy ownership tokens without this stamp have no effect.",
         "operationId": "oidcRevoke",
         "parameters": [
           {
@@ -123473,7 +123243,7 @@
           }
         },
         "security": [],
-        "summary": "Read the organization’s SAML Identity Provider metadata",
+        "summary": "Read the organization\u2019s SAML Identity Provider metadata",
         "tags": [
           "SAML"
         ]
@@ -123518,7 +123288,7 @@
           }
         },
         "security": [],
-        "summary": "Acknowledge the tenant’s SAML logout endpoint request",
+        "summary": "Acknowledge the tenant\u2019s SAML logout endpoint request",
         "tags": [
           "SAML"
         ]
@@ -125507,7 +125277,7 @@
           }
         },
         "security": [],
-        "summary": "Return the shared installation’s signed SPID metadata.",
+        "summary": "Return the shared installation\u2019s signed SPID metadata.",
         "tags": [
           "SPID"
         ],
@@ -128097,7 +127867,7 @@
           }
         },
         "security": [],
-        "summary": "Read the organization’s passive endpoint and public signing certificate",
+        "summary": "Read the organization\u2019s passive endpoint and public signing certificate",
         "tags": [
           "WS-Federation"
         ],
@@ -129416,6 +129186,253 @@
         "summary": "Create challenge",
         "tags": [
           "Wallet Step Up"
+        ]
+      }
+    },
+    "/access-review/decide": {
+      "get": {
+        "operationId": "previewLegacyReviewInvitation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision",
+            "required": true,
+            "schema": {
+              "enum": [
+                "approved",
+                "revoked"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "comment",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Confirmation form and secure confirmation cookie"
+          },
+          "400": {
+            "description": "Invalid proposal"
+          },
+          "404": {
+            "description": "Unavailable invitation"
+          },
+          "500": {
+            "description": "Storage error"
+          }
+        },
+        "security": [],
+        "summary": "Preview an invitation without recording a decision.",
+        "tags": [
+          "Access Review"
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/login-template/preview": {
+      "post": {
+        "description": "Requires branding:write. Never includes authentication state or publishes source.",
+        "operationId": "previewLoginPresentation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "html": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "html"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "html": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validated inert HTML fragment"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Invalid organization or request."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Authentication required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Permission or organization scope denied."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Template exceeds the byte limit."
+          },
+          "422": {
+            "description": "Unsupported presentation construct"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The settings could not be saved."
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "summary": "Validate and preview the tenant presentation fragment",
+        "tags": [
+          "Branding"
         ]
       }
     }
