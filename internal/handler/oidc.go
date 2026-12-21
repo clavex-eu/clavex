@@ -217,6 +217,7 @@ type OIDCHandler struct {
 	breach            *breach.Checker
 	deviceCodes       *repository.DeviceCodeRepository
 	jwtBearerIssuers  *repository.JWTBearerTrustedIssuerRepository
+	cibaAutomation    cibaAutomation
 	cibaRequests      *repository.CIBARepository
 	cibaNotifyCfg     *repository.CIBANotificationRepository
 	cibaPushTokens    *repository.CIBAPushTokenRepository
@@ -2313,26 +2314,36 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		return c.JSON(http.StatusOK, ts)
 
 	case "client_credentials":
-		if strings.HasPrefix(c.FormValue("client_id"), "sa_") && c.FormValue("client_assertion_type") == spiffe.AssertionType {
-			return tokenError(c, "invalid_client", "SPIFFE requires a registered OAuth client")
+		org, err := h.orgs.GetBySlug(ctx, orgSlug)
+		if err != nil || !org.IsActive {
+			return tokenError(c, "invalid_client", "tenant unavailable")
 		}
-		// Check if this is a service account (client_id prefix "sa_").
 		ccClientID := c.FormValue("client_id")
-		if h.serviceAccounts != nil && strings.HasPrefix(ccClientID, "sa_") {
-			ccSecret := c.FormValue("client_secret")
-			if ccSecret == "" {
-				_, ccSecret, _ = c.Request().BasicAuth()
+		if basicID, _, ok := c.Request().BasicAuth(); ok {
+			if ccClientID != "" && ccClientID != basicID {
+				return tokenError(c, "invalid_client", "conflicting client_id")
 			}
-			sa, err := h.serviceAccounts.VerifySecret(ctx, ccClientID, ccSecret)
+			ccClientID = basicID
+		}
+		if h.serviceAccounts != nil && strings.HasPrefix(ccClientID, "sa_") {
+			if c.FormValue("client_assertion_type") != "" || c.FormValue("client_assertion") != "" {
+				return tokenError(c, "invalid_client", "service account assertion authentication is not supported")
+			}
+			ccSecret := c.FormValue("client_secret")
+			if _, basicSecret, ok := c.Request().BasicAuth(); ok {
+				ccSecret = basicSecret
+			}
+			sa, err := h.serviceAccounts.VerifySecretForOrg(ctx, org.ID, ccClientID, ccSecret)
 			if err != nil {
 				return tokenError(c, "invalid_client", "invalid service account credentials")
+			}
+			if err := h.applyOrgOverrides(ctx, tc, org, nil); err != nil {
+				return echo.ErrServiceUnavailable
 			}
 			scope := c.FormValue("scope")
 			if scope == "" {
 				scope = strings.Join(sa.Scopes, " ")
 			} else {
-				// RFC 6749 §3.3: constrain the requested scope to the service
-				// account's granted scopes (empty sa.Scopes ⇒ allow-all).
 				scope = oidc.FilterScope(scope, sa.Scopes)
 			}
 			te, err := oidc.ExchangeClientCredentials(ctx, "sa:"+sa.ID.String(), scope, tc, dpop, mtls)
@@ -2347,30 +2358,26 @@ func (h *OIDCHandler) Token(c echo.Context) error {
 		if err != nil {
 			return tokenError(c, "invalid_client", echoMsg(err))
 		}
-		// Apply per-org/per-client TTL overrides for client_credentials, and
-		// constrain the requested scope to the client's registered scopes
-		// (RFC 6749 §3.3; empty client.Scopes ⇒ allow-all).
-		ccScope := c.FormValue("scope")
-		if ccCl, ccClErr := h.clients.GetByClientID(ctx, clientID); ccClErr == nil {
-			var ccOrg *models.Organization
-			if o, oErr := h.orgs.GetBySlug(ctx, orgSlug); oErr == nil {
-				ccOrg = o
-			}
-			if err := h.applyOrgOverrides(ctx, tc, ccOrg, ccCl); err != nil {
-				return echo.ErrServiceUnavailable
-			}
-			credential, _ := c.Request().Context().Value(oauthCredentialKey{}).(*oauthCredential)
-			if credential != nil || spiffeMethod(ccCl.TokenEndpointAuthMethod) {
-				if ccOrg == nil || !ccOrg.IsActive || !ccCl.IsActive || ccCl.OrgID != ccOrg.ID || !spiffeMethod(ccCl.TokenEndpointAuthMethod) || !oauthCredentialAdmitted(c, ccOrg.ID, clientID) || (credential.kind == jwtSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.Method) || (credential.kind == x509SVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.X509Method) || (credential.kind == witSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.WITMethod) {
-					return tokenError(c, "invalid_client", "SPIFFE positive admission required")
-				}
-				// Authentication only: existing RFC8705/DPoP token binding is a separate profile.
-				mtls = nil
-				dpop = nil
-			}
-			ccScope = oidc.FilterScope(ccScope, ccCl.Scopes)
-		} else if c.Request().Context().Value(oauthCredentialKey{}) != nil {
+		ccOrg := org
+		ccCl, err := h.clients.GetForOrg(ctx, clientID, org.ID)
+		if err != nil || !clientCredentialsAllowed(ccCl) {
+			return tokenError(c, "unauthorized_client", "client is not authorised for client_credentials")
+		}
+		if err := h.applyOrgOverrides(ctx, tc, ccOrg, ccCl); err != nil {
 			return echo.ErrServiceUnavailable
+		}
+		credential, _ := c.Request().Context().Value(oauthCredentialKey{}).(*oauthCredential)
+		if credential != nil || spiffeMethod(ccCl.TokenEndpointAuthMethod) {
+			if ccOrg == nil || !ccOrg.IsActive || !ccCl.IsActive || ccCl.OrgID != ccOrg.ID || !spiffeMethod(ccCl.TokenEndpointAuthMethod) || !oauthCredentialAdmitted(c, ccOrg.ID, clientID) || (credential.kind == jwtSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.Method) || (credential.kind == x509SVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.X509Method) || (credential.kind == witSVIDCredential && ccCl.TokenEndpointAuthMethod != spiffe.WITMethod) {
+				return tokenError(c, "invalid_client", "SPIFFE positive admission required")
+			}
+			// Authentication only: existing RFC8705/DPoP token binding is a separate profile.
+			mtls = nil
+			dpop = nil
+		}
+		ccScope := oidc.FilterScope(c.FormValue("scope"), ccCl.Scopes)
+		if spiffeMethod(ccCl.TokenEndpointAuthMethod) && ccScope == "" {
+			return tokenError(c, "invalid_scope", "an explicit registered scope is required for SPIFFE client authentication")
 		}
 		te, err := oidc.ExchangeClientCredentials(ctx, clientID, ccScope, tc, dpop, mtls)
 		if err != nil {
@@ -2948,7 +2955,7 @@ func (h *OIDCHandler) authenticateClientCredentials(c echo.Context) (string, str
 	// tls_client_auth (RFC 8705 §2): client sends client_id in the request body
 	// and authenticates by presenting a TLS client certificate. The server verifies
 	// that the certificate's Subject DN or SAN matches what the client registered.
-	if r := c.Request(); r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+	if r := c.Request(); r.TLS != nil && len(r.TLS.PeerCertificates) > 0 && len(r.TLS.VerifiedChains) > 0 {
 		clientID := c.FormValue("client_id")
 		if clientID != "" {
 			client, err := h.clients.GetByClientID(r.Context(), clientID)
@@ -4738,7 +4745,7 @@ func (h *OIDCHandler) UpdatePasswordSubmit(c echo.Context) error {
 	}
 
 	loginSess, err := h.store.GetLoginSession(ctx, sessID)
-	if err != nil || loginSess.UserID == "" {
+	if err != nil || loginSess == nil || loginSess.UserID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid or expired session")
 	}
 
@@ -4767,7 +4774,11 @@ func (h *OIDCHandler) UpdatePasswordSubmit(c echo.Context) error {
 		}
 	}
 
-	if err := h.users.SetPassword(ctx, userID, password); err != nil {
+	org, err := h.orgs.GetBySlug(ctx, orgSlug)
+	if err != nil || org.ID != user.OrgID {
+		return renderErr("Invalid organization.")
+	}
+	if err := h.users.ReplacePassword(ctx, org.ID, userID, password, h.store); err != nil {
 		return renderErr("Failed to update password. Please try again.")
 	}
 
@@ -4951,4 +4962,28 @@ func (h *OIDCHandler) loadIDPButtons(ctx context.Context, orgID uuid.UUID, orgSl
 	}
 
 	return out
+}
+
+func clientCredentialsAllowed(cl *models.OIDCClient) bool {
+	if cl == nil || !cl.IsActive {
+		return false
+	}
+	allowed := false
+	for _, grant := range cl.GrantTypes {
+		if grant == "client_credentials" {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return false
+	}
+	switch cl.TokenEndpointAuthMethod {
+	case "private_key_jwt", "tls_client_auth", "attest_jwt_client_auth", "spiffe_jwt", "spiffe_x509", "spiffe_wit":
+		return true // authenticateClient already verified the required proof
+	case "", "client_secret_basic", "client_secret_post":
+		return cl.ClientSecretHash != nil && *cl.ClientSecretHash != ""
+	default:
+		return false
+	}
 }

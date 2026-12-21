@@ -350,6 +350,23 @@ func (r *UserRepository) SetEmailVerified(ctx context.Context, id uuid.UUID) err
 // is always reflected in the entity_events log even if the server crashes
 // immediately after — closing the audit gap vs. the audit_logs approach.
 func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, plaintext string) error {
+	return r.writePassword(ctx, id, plaintext, uuid.Nil, nil)
+}
+
+// BrowserRevoker invalidates browser handles before committing a password reset.
+type BrowserRevoker interface {
+	BeginBrowserRevocation(context.Context, uuid.UUID, uuid.UUID) (func(), error)
+}
+
+// ReplacePassword revokes existing browser and refresh authority for one tenant user.
+func (r *UserRepository) ReplacePassword(ctx context.Context, org, id uuid.UUID, plaintext string, store BrowserRevoker) error {
+	if store == nil || org == uuid.Nil || id == uuid.Nil {
+		return errors.New("missing password replacement authority")
+	}
+	return r.writePassword(ctx, id, plaintext, org, store)
+}
+
+func (r *UserRepository) writePassword(ctx context.Context, id uuid.UUID, plaintext string, expected uuid.UUID, store BrowserRevoker) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(plaintext), 12)
 	if err != nil {
 		return err
@@ -370,6 +387,19 @@ func (r *UserRepository) SetPassword(ctx context.Context, id uuid.UUID, plaintex
 		return err
 	}
 
+	if store != nil {
+		if orgID != expected {
+			return ErrNotFound
+		}
+		if err := revokeUserRefreshTx(ctx, tx, orgID, id); err != nil {
+			return err
+		}
+		finish, err := store.BeginBrowserRevocation(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		defer finish()
+	}
 	evRepo := NewEntityEventsRepository(r.pool)
 	if err = evRepo.AppendTx(ctx, tx, AppendParams{
 		OrgID:      orgID,
@@ -404,8 +434,16 @@ func (r *UserRepository) CreateRole(ctx context.Context, orgID uuid.UUID, name s
 	}
 	defer tx.Rollback(ctx)
 
+	role, err := r.createRoleTx(ctx, tx, orgID, name, description)
+	if err != nil {
+		return nil, err
+	}
+	return role, tx.Commit(ctx)
+}
+
+func (r *UserRepository) createRoleTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, name string, description *string) (*models.Role, error) {
 	role := &models.Role{}
-	if err = tx.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO roles (org_id, name, description)
 		VALUES ($1, $2, $3)
 		RETURNING id, org_id, name, description, is_system, created_at
@@ -416,7 +454,7 @@ func (r *UserRepository) CreateRole(ctx context.Context, orgID uuid.UUID, name s
 	}
 
 	evRepo := NewEntityEventsRepository(r.pool)
-	if err = evRepo.AppendTx(ctx, tx, AppendParams{
+	if err := evRepo.AppendTx(ctx, tx, AppendParams{
 		OrgID:      orgID,
 		EntityType: "role",
 		EntityID:   role.ID.String(),
@@ -427,7 +465,7 @@ func (r *UserRepository) CreateRole(ctx context.Context, orgID uuid.UUID, name s
 		return nil, err
 	}
 
-	return role, tx.Commit(ctx)
+	return role, nil
 }
 
 func (r *UserRepository) ListRoles(ctx context.Context, orgID uuid.UUID) ([]*models.Role, error) {
@@ -536,7 +574,14 @@ func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.U
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx,
+	if err = r.unassignRoleTx(ctx, tx, userID, roleID, false); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *UserRepository) unassignRoleTx(ctx context.Context, tx pgx.Tx, userID, roleID uuid.UUID, onlyChanges bool) error {
+	tag, err := tx.Exec(ctx,
 		`DELETE FROM user_roles WHERE user_id=$1 AND role_id=$2`,
 		userID, roleID,
 	)
@@ -544,6 +589,9 @@ func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.U
 		return err
 	}
 
+	if onlyChanges && tag.RowsAffected() == 0 {
+		return nil
+	}
 	var orgID uuid.UUID
 	if err = tx.QueryRow(ctx,
 		`SELECT org_id FROM users WHERE id=$1`, userID,
@@ -563,7 +611,7 @@ func (r *UserRepository) UnassignRole(ctx context.Context, userID, roleID uuid.U
 		return err
 	}
 
-	return tx.Commit(ctx)
+	return nil
 }
 
 // ListRolesByUser returns all roles directly assigned to a specific user.

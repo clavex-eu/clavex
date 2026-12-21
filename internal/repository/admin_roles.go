@@ -199,12 +199,31 @@ func (r *AdminRoleRepository) Delete(ctx context.Context, orgID, roleID uuid.UUI
 // Assign grants an admin role to a user within an org.
 // An entity event (admin.role_assigned) is written atomically in the same transaction.
 func (r *AdminRoleRepository) Assign(ctx context.Context, orgID, userID, roleID uuid.UUID, createdBy *uuid.UUID) error {
+	return r.assign(ctx, orgID, userID, roleID, createdBy, nil)
+}
+
+// AssignChecked binds an administrative decision to the exact permissions reviewed.
+func (r *AdminRoleRepository) AssignChecked(ctx context.Context, orgID, userID, roleID uuid.UUID, createdBy *uuid.UUID, expected []string) error {
+	if expected == nil {
+		expected = []string{}
+	}
+	return r.assign(ctx, orgID, userID, roleID, createdBy, expected)
+}
+
+func (r *AdminRoleRepository) assign(ctx context.Context, orgID, userID, roleID uuid.UUID, createdBy *uuid.UUID, expected []string) error {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
+	if expected != nil {
+		var checked uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT a.id FROM admin_roles a JOIN users u ON u.org_id=a.org_id
+ WHERE a.org_id=$1 AND u.id=$2 AND a.id=$3 AND a.permissions=$4 FOR SHARE OF a,u`, orgID, userID, roleID, expected).Scan(&checked); err != nil {
+			return err
+		}
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO admin_role_assignments (org_id, user_id, role_id, created_by)
 		VALUES ($1, $2, $3, $4)

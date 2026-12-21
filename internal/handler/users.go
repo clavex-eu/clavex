@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -20,13 +21,14 @@ import (
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/risk"
-	"github.com/clavex-eu/clavex/internal/shield"
 	"github.com/clavex-eu/clavex/internal/scimpush"
 	"github.com/clavex-eu/clavex/internal/session"
+	"github.com/clavex-eu/clavex/internal/shield"
 	"github.com/clavex-eu/clavex/internal/ssf"
 	"github.com/clavex-eu/clavex/internal/webhook"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/redis/go-redis/v9"
@@ -93,12 +95,12 @@ type AsyncActionRunner interface {
 
 func NewUserHandler(pool *pgxpool.Pool, rdb redis.UniversalClient, dispatcher *webhook.Dispatcher) *UserHandler {
 	return &UserHandler{
-		repo:       repository.NewUserRepository(pool),
-		orgs:       repository.NewOrgRepository(pool),
-		smtp:       repository.NewSMTPRepository(pool),
-		pwPolicy:   repository.NewPasswordPolicyRepository(pool),
-		store:      session.NewStore(rdb),
-		dispatcher: dispatcher,
+		repo:         repository.NewUserRepository(pool),
+		orgs:         repository.NewOrgRepository(pool),
+		smtp:         repository.NewSMTPRepository(pool),
+		pwPolicy:     repository.NewPasswordPolicyRepository(pool),
+		store:        session.NewStore(rdb),
+		dispatcher:   dispatcher,
 		scimPusher:   scimpush.New(repository.NewScimPushRepository(pool)),
 		breach:       breach.New(),
 		breachRepo:   repository.NewBreachRepository(pool),
@@ -159,6 +161,16 @@ func (h *UserHandler) Create(c echo.Context) error {
 	var req createUserRequest
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
+	}
+	// Resolve all requested roles before creating the account.
+	for _, raw := range req.RoleIDs {
+		id, e := uuid.Parse(raw)
+		if e != nil {
+			return echo.ErrBadRequest
+		}
+		if e = h.authorizeRoleGrant(c, orgID, id); e != nil {
+			return e
+		}
 	}
 	// Email policy check: enforce org-level blocklist/allowlist before creating the user.
 	if blocklist, allowlist, pErr := h.orgs.GetEmailPolicy(c.Request().Context(), orgID); pErr == nil {
@@ -286,7 +298,7 @@ func (h *UserHandler) Update(c echo.Context) error {
 		return echo.ErrNotFound
 	}
 	if req.Password != nil && *req.Password != "" {
-		if err := h.repo.SetPassword(c.Request().Context(), id, *req.Password); err != nil {
+		if err := h.repo.ReplacePassword(c.Request().Context(), orgID, id, *req.Password, h.store); err != nil {
 			return echo.ErrInternalServerError
 		}
 	}
@@ -583,6 +595,9 @@ func (h *UserHandler) CreateRole(c echo.Context) error {
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
 	}
+	if !mayManageRole(c, req.Name) {
+		return echo.ErrForbidden
+	}
 	role, err := h.repo.CreateRole(c.Request().Context(), orgID, req.Name, req.Description)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusConflict, "role already exists")
@@ -630,6 +645,31 @@ func (h *UserHandler) DeleteRole(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+func mayManageRole(c echo.Context, name string) bool {
+	if name != "admin" && name != "super_admin" {
+		return true
+	}
+	a := middleware.GetClaims(c)
+	if a == nil || !a.IsAdmin || !middleware.IsHumanManagement(c) {
+		return false
+	}
+	return a.IsSuperAdmin || (name == "admin" && a.Permissions == nil)
+}
+
+func (h *UserHandler) authorizeRoleGrant(c echo.Context, orgID, roleID uuid.UUID) error {
+	role, err := h.repo.GetRoleByID(c.Request().Context(), roleID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return echo.ErrInternalServerError
+	}
+	if role == nil || role.OrgID != orgID {
+		return echo.ErrNotFound
+	}
+	if !mayManageRole(c, role.Name) {
+		return echo.ErrForbidden
+	}
+	return nil
+}
+
 func (h *UserHandler) AssignRole(c echo.Context) error {
 	orgID, err := uuidParam(c, "org_id")
 	if err != nil {
@@ -649,7 +689,7 @@ func (h *UserHandler) AssignRole(c echo.Context) error {
 	if _, err := h.repo.GetForOrg(ctx, userID, orgID); err != nil {
 		return echo.ErrNotFound
 	}
-	if err := h.assertRoleInOrg(ctx, roleID, orgID); err != nil {
+	if err := h.authorizeRoleGrant(c, orgID, roleID); err != nil {
 		return err
 	}
 	if err := h.repo.AssignRole(ctx, userID, roleID); err != nil {

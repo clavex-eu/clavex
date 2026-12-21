@@ -53,12 +53,6 @@ const (
 	// cibaMaxBindingMessage is the maximum length for the binding_message
 	// parameter. FAPI2 CIBA §5.2.3.1 allows up to 128 characters.
 	cibaMaxBindingMessage = 128
-
-	// cibaConformanceOrgSlug is the dedicated org seeded for OIDF conformance
-	// runs. CIBA poll mode has no real authentication device in that setting,
-	// so the suite drives approval/denial out-of-band via the automated CIBA
-	// approval endpoint (ConformanceCIBAAutomate), gated to this org alone.
-	cibaConformanceOrgSlug = "conformance"
 )
 
 // ── BackchannelAuthorize ─────────────────────────────────────────────────────
@@ -223,7 +217,7 @@ func (h *OIDCHandler) BackchannelAuthorize(c echo.Context) error {
 	}
 
 	// ── 6. Persist CIBA request ───────────────────────────────────────────────
-	authReqID, err := h.cibaRequests.Create(ctx, repository.CIBACreateParams{
+	authReqID, err := h.createCIBARequest(ctx, c, repository.CIBACreateParams{
 		OrgID:          org.ID,
 		ClientID:       clientID,
 		UserID:         resolvedUserID,
@@ -234,17 +228,16 @@ func (h *OIDCHandler) BackchannelAuthorize(c echo.Context) error {
 		Interval:       5, // CIBA Core §7.3 minimum
 	})
 	if err != nil {
-		log.Error().Err(err).Str("client_id", clientID).Msg("ciba: create request")
+		if err == echo.ErrForbidden || err == echo.ErrServiceUnavailable {
+			return err
+		}
+		log.Error().Str("client_id", clientID).Msg("ciba: create request failed")
 		return echo.ErrInternalServerError
 	}
 
-	span.SetAttributes(attribute.String("ciba.auth_req_id", authReqID))
 	log.Info().
-		Str("auth_req_id", authReqID).
 		Str("client_id", clientID).
 		Str("org", orgSlug).
-		Str("login_hint", loginHint).
-		Str("binding_message", bindingMessage).
 		Msg("ciba: backchannel auth request accepted")
 
 	// ── 8. If a DCQL query was provided, create a linked OID4VP session ───────
@@ -263,20 +256,19 @@ func (h *OIDCHandler) BackchannelAuthorize(c echo.Context) error {
 			baseURL := h.cfg.Auth.IssuerBase
 			vpRequestID, vpNonce, vpErr := h.createCIBALinkedVPSession(ctx, org, authReqID, orgSlug, dcqlQuery)
 			if vpErr != nil {
-				log.Warn().Err(vpErr).Str("auth_req_id", authReqID).Msg("ciba: failed to create linked VP session — falling back to simple CIBA")
+				log.Warn().Err(vpErr).Msg("ciba: failed to create linked VP session — falling back to simple CIBA")
 			} else {
 				_ = vpNonce // embedded in the VP session; wallet retrieves it via request_uri
 				requestURI := baseURL + "/" + orgSlug + "/wallet/request/" + vpRequestID
 				vpRequestURI = "openid4vp://?request_uri=" + requestURI
 				span.SetAttributes(attribute.String("ciba.vp_request_id", vpRequestID))
 				log.Info().
-					Str("auth_req_id", authReqID).
 					Str("vp_request_id", vpRequestID).
 					Str("acr_values", params["acr_values"]).
 					Msg("ciba: linked VP session created for OID4VP SCA")
 			}
 		} else {
-			log.Warn().Err(parseErr).Str("auth_req_id", authReqID).Msg("ciba: invalid dcql_query JSON — ignoring VP-enhanced SCA")
+			log.Warn().Err(parseErr).Msg("ciba: invalid dcql_query JSON — ignoring VP-enhanced SCA")
 		}
 	}
 
@@ -296,56 +288,6 @@ func (h *OIDCHandler) BackchannelAuthorize(c echo.Context) error {
 		resp["vp_request_uri"] = vpRequestURI
 	}
 	return c.JSON(http.StatusOK, resp)
-}
-
-// ── Conformance automated approval ─────────────────────────────────────────────
-
-// ConformanceCIBAAutomate approves or denies a pending CIBA request without any
-// device interaction. It exists solely to drive the OIDF conformance suite,
-// which calls a configured automated_ciba_approval_url with the auth_req_id and
-// an action of "allow" or "deny" (poll mode has no device to tap).
-//
-// SECURITY: this endpoint performs NO user authentication, so it is restricted
-// to the dedicated conformance org slug and returns 404 for any other tenant.
-// It must never be reachable for a real org — an unauthenticated caller could
-// otherwise approve another user's backchannel authentication.
-func (h *OIDCHandler) ConformanceCIBAAutomate(c echo.Context) error {
-	if c.Param("org_slug") != cibaConformanceOrgSlug {
-		return c.NoContent(http.StatusNotFound)
-	}
-
-	authReqID := c.QueryParam("auth_req_id")
-	if authReqID == "" {
-		authReqID = c.FormValue("auth_req_id")
-	}
-	if authReqID == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "auth_req_id is required"})
-	}
-
-	action := c.QueryParam("action")
-	if action == "" {
-		action = c.FormValue("action")
-	}
-
-	ctx := c.Request().Context()
-	var (
-		err    error
-		status string
-	)
-	switch action {
-	case "allow", "approve":
-		err, status = h.cibaRequests.Approve(ctx, authReqID), "approved"
-	case "deny", "reject":
-		err, status = h.cibaRequests.Deny(ctx, authReqID), "denied"
-	default:
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "action must be allow or deny"})
-	}
-	if err != nil {
-		log.Warn().Err(err).Str("auth_req_id", authReqID).Str("action", action).Msg("ciba: conformance automate failed")
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to update request"})
-	}
-	log.Info().Str("auth_req_id", authReqID).Str("action", action).Msg("ciba: conformance automate")
-	return c.JSON(http.StatusOK, map[string]string{"status": status})
 }
 
 // ── Polling grant ─────────────────────────────────────────────────────────────
@@ -372,6 +314,19 @@ func (h *OIDCHandler) cibaGrant(c echo.Context) error {
 	}
 	if cr.ClientID != clientID {
 		return tokenError(c, "invalid_grant", "auth_req_id was not issued to this client")
+	}
+	if strings.HasPrefix(authReqID, "test.") {
+		gate := &h.cibaAutomation
+		gate.mu.RLock()
+		defer gate.mu.RUnlock()
+		a := gate.active
+		if a == nil || !a.permits(cr.OrgID, clientID) || !strings.HasPrefix(authReqID, repository.CIBATestPrefix(a.run)) {
+			return tokenError(c, "invalid_grant", "test request unavailable")
+		}
+		org, err := h.orgs.GetBySlug(ctx, orgSlug)
+		if err != nil || org.ID != a.org || !org.IsActive {
+			return tokenError(c, "invalid_grant", "test request unavailable")
+		}
 	}
 	if time.Now().After(cr.ExpiresAt) {
 		return tokenError(c, "expired_token", "auth_req_id has expired")
@@ -801,7 +756,7 @@ func (h *OIDCHandler) sendCIBANotification(
 		notifier = notifier.WithPush(pushSender)
 	}
 	if err := notifier.Notify(ctx, params); err != nil {
-		log.Warn().Err(err).Str("auth_req_id", authReqID).Msg("ciba-notify: notification failed")
+		log.Warn().Err(err).Msg("ciba-notify: notification failed")
 	}
 }
 

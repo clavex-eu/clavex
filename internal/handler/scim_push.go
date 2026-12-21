@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -128,6 +129,9 @@ func (h *ScimPushHandler) Update(c echo.Context) error {
 		EnabledEvents: req.EnabledEvents,
 		IsActive:      req.IsActive,
 	})
+	if errors.Is(err, repository.ErrCredentialRebind) {
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrCredentialRebind.Error())
+	}
 	if err != nil {
 		span.SetStatus(otelcodes.Error, "not found")
 		return echo.ErrNotFound

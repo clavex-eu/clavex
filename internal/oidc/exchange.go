@@ -406,13 +406,6 @@ func ExchangeRefreshToken(
 		}
 	}
 
-	// Revoke old token before issuing new one
-	if tc.CommitOpenIDRefresh == nil {
-		if err := tokens.ConsumeForRotation(ctx, rt.ID); err != nil {
-			return nil, fmt.Errorf("revoke old refresh token: %w", err)
-		}
-	}
-
 	// Prepare new access token
 	var uc *UserClaims
 	if rt.UserID != nil {
@@ -482,12 +475,7 @@ func ExchangeRefreshToken(
 		newMTLSX5TS256 = mtls.X5TS256
 	}
 	var newRefreshToken string
-	persist := func(ctx context.Context) error {
-		if tc.CommitOpenIDRefresh != nil {
-			if err := tokens.ConsumeForRotation(ctx, rt.ID); err != nil {
-				return err
-			}
-		}
+	writeSuccessor := func(ctx context.Context) error {
 		newRefreshToken, err = IssueRefreshToken(ctx, tokens, repository.CreateRefreshTokenParams{
 			OrgID:          rt.OrgID,
 			ClientID:       clientID,
@@ -510,6 +498,13 @@ func ExchangeRefreshToken(
 			}
 		}
 		return nil
+	}
+	persist := func(ctx context.Context) error {
+		err := tokens.Rotate(ctx, rt, writeSuccessor)
+		if errors.Is(err, repository.ErrRotationUnavailable) {
+			return &TokenError{Code: "invalid_grant", Description: "refresh token no longer active"}
+		}
+		return err
 	}
 	if tc.CommitOpenIDRefresh != nil {
 		if err := tc.CommitOpenIDRefresh(ctx, persist); err != nil {

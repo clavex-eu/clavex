@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -143,6 +144,7 @@ func (h *LDAPHandler) Update(c echo.Context) error {
 		return err
 	}
 	conn, err := h.repo.Update(c.Request().Context(), id, repository.UpdateLDAPParams{
+		OrgID:      orgID,
 		Name:       req.Name,
 		Host:       req.Host,
 		Port:       req.Port,
@@ -153,6 +155,9 @@ func (h *LDAPHandler) Update(c echo.Context) error {
 		UserFilter: req.UserFilter,
 		IsActive:   req.IsActive,
 	})
+	if errors.Is(err, repository.ErrCredentialRebind) {
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrCredentialRebind.Error())
+	}
 	if err != nil {
 		return echo.ErrNotFound
 	}

@@ -14,6 +14,7 @@ package worker
 import (
 	"context"
 	"fmt"
+	"html"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/mailer"
@@ -222,7 +223,7 @@ func autoRevoke(
 	if len(items) == 0 {
 		return
 	}
-	userRepo := repository.NewUserRepository(pool)
+	var completed []*models.AccessReviewItem
 	orgRepo := repository.NewOrgRepository(pool)
 
 	// Cache org slugs so we don't hit the DB once per item.
@@ -236,19 +237,11 @@ func autoRevoke(
 	}
 
 	for _, item := range items {
-		// 1. Revoke the role assignment.
-		if err := userRepo.UnassignRole(ctx, item.UserID, item.RoleID); err != nil {
-			log.Error().Err(err).
-				Str("item_id", item.ID.String()).
-				Msg("access-review-worker: unassign role failed")
+		if err := repo.AutoRevokeItem(ctx, item.ID); err != nil {
+			log.Error().Str("item_id", item.ID.String()).Msg("access-review-worker: auto-revocation not committed")
 			continue
 		}
-		// 2. Mark item as auto_revoked (conditional UPDATE — idempotent).
-		if err := repo.AutoRevokeItem(ctx, item.ID); err != nil {
-			log.Error().Err(err).
-				Str("item_id", item.ID.String()).
-				Msg("access-review-worker: mark auto_revoked failed")
-		}
+		completed = append(completed, item)
 		// 3. Dispatch CAEP credential-change (revoke) SET so registered
 		// resource servers invalidate any access token for this user
 		// immediately (zero-trust enforcement per CAEP spec §3.3).
@@ -266,7 +259,7 @@ func autoRevoke(
 
 	// 4. Notify affected users by org via email.
 	byOrg := map[uuid.UUID][]*models.AccessReviewItem{}
-	for _, item := range items {
+	for _, item := range completed {
 		byOrg[item.OrgID] = append(byOrg[item.OrgID], item)
 	}
 	for orgID, batch := range byOrg {
@@ -282,7 +275,7 @@ func autoRevoke(
 			)
 		}
 	}
-	log.Info().Int("count", len(items)).Msg("access-review-worker: auto-revocations processed")
+	log.Info().Int("count", len(completed)).Msg("access-review-worker: auto-revocations processed")
 }
 
 // ── Email templates ───────────────────────────────────────────────────────────
@@ -302,7 +295,7 @@ func buildReminderEmailHTML(items []*models.AccessReviewItem, baseURL string) st
 		    <a href="%s" style="background:#dc2626;color:#fff;padding:5px 12px;border-radius:4px;text-decoration:none">Revoke</a>
 		  </td>
 		</tr>`,
-			item.UserName, item.UserEmail, item.RoleName,
+			html.EscapeString(item.UserName), html.EscapeString(item.UserEmail), html.EscapeString(item.RoleName),
 			approveURL, revokeURL,
 		)
 	}
@@ -343,7 +336,7 @@ func buildDecisionConfirmationEmailHTML(item *models.AccessReviewItem) string {
   <tr><td style="padding:8px;color:#6b7280">Decision</td><td style="padding:8px"><span style="color:%s;font-weight:bold">%s</span></td></tr>
 </table>
 </body></html>`,
-		item.UserName, item.UserEmail, item.RoleName, color, action,
+		html.EscapeString(item.UserName), html.EscapeString(item.UserEmail), html.EscapeString(item.RoleName), color, action,
 	)
 }
 

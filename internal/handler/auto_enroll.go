@@ -18,11 +18,12 @@ import (
 //	GET  /api/v1/organizations/:org_id/auto-enroll
 //	PUT  /api/v1/organizations/:org_id/auto-enroll
 type AutoEnrollHandler struct {
-	orgs *repository.OrgRepository
+	orgs  *repository.OrgRepository
+	users *repository.UserRepository
 }
 
 func NewAutoEnrollHandler(pool *pgxpool.Pool) *AutoEnrollHandler {
-	return &AutoEnrollHandler{orgs: repository.NewOrgRepository(pool)}
+	return &AutoEnrollHandler{orgs: repository.NewOrgRepository(pool), users: repository.NewUserRepository(pool)}
 }
 
 type autoEnrollConfig struct {
@@ -56,6 +57,18 @@ func (h *AutoEnrollHandler) Put(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 	}
 
+	if req.RoleID != nil {
+		role, err := h.users.GetRoleByID(c.Request().Context(), *req.RoleID)
+		if err != nil {
+			return echo.ErrInternalServerError
+		}
+		if role == nil || role.OrgID != orgID {
+			return echo.ErrNotFound
+		}
+		if role.Name == "admin" || role.Name == "super_admin" {
+			return echo.ErrForbidden
+		}
+	}
 	// Normalise domains.
 	seen := make(map[string]bool)
 	clean := make([]string, 0, len(req.Domains))
@@ -97,6 +110,10 @@ func applyAutoEnrollRole(ctx context.Context, orgs *repository.OrgRepository, us
 	emailDomain := strings.ToLower(parts[1])
 	for _, d := range domains {
 		if strings.ToLower(d) == emailDomain {
+			role, err := users.GetRoleByID(ctx, *roleID)
+			if err != nil || role == nil || role.OrgID != orgID || role.Name == "admin" || role.Name == "super_admin" {
+				return
+			}
 			if err := users.AssignRole(ctx, user.ID, *roleID); err != nil {
 				log.Error().Err(err).
 					Str("user_id", user.ID.String()).

@@ -389,7 +389,16 @@ type RedisConfig struct {
 	MinIdleConn int `mapstructure:"min_idle_conn"` // default: 2
 }
 
+// CIBAConformanceConfig is deployment authority, never tenant-editable metadata.
+type CIBAConformanceConfig struct {
+	Enabled       bool     `mapstructure:"enabled"`
+	OrgID         string   `mapstructure:"org_id"`
+	ClientIDs     []string `mapstructure:"client_ids"`
+	HarnessSHA256 string   `mapstructure:"harness_sha256"`
+	ExpiresAt     string   `mapstructure:"expires_at"`
+}
 type AuthConfig struct {
+	CIBAConformance CIBAConformanceConfig `mapstructure:"ciba_conformance"`
 	// DelegationGateFile pins the installation lineage outside the database restore domain.
 	DelegationGateFile string `mapstructure:"delegation_gate_file"`
 	// Optional bounded SPIFFE JWT/X509 client policy. Empty means disabled.

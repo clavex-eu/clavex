@@ -179,6 +179,23 @@ func (r *ServiceAccountRepository) VerifySecret(ctx context.Context, clientID, s
 	return sa, nil
 }
 
+// VerifySecretForOrg authenticates only a service account in the endpoint tenant.
+// The tenant predicate is part of the lookup, not a caller-controlled claim.
+func (r *ServiceAccountRepository) VerifySecretForOrg(ctx context.Context, orgID uuid.UUID, clientID, secret string) (*models.ServiceAccount, error) {
+	sa, err := r.scan(r.pool.QueryRow(ctx, `SELECT `+saCols+`
+  FROM service_accounts WHERE org_id = $1 AND client_id = $2`, orgID, clientID))
+	if err != nil {
+		return nil, err
+	}
+	if !sa.IsActive {
+		return nil, ErrNotFound
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(sa.ClientSecretHash), []byte(secret)); err != nil {
+		return nil, fmt.Errorf("invalid credentials")
+	}
+	return sa, nil
+}
+
 // TouchLastUsed updates last_used_at asynchronously (best-effort).
 func (r *ServiceAccountRepository) TouchLastUsed(ctx context.Context, id uuid.UUID) {
 	_, _ = r.pool.Exec(ctx, `UPDATE service_accounts SET last_used_at=now() WHERE id=$1`, id)

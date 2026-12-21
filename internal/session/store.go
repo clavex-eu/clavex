@@ -563,17 +563,26 @@ func (s *Store) ConsumeEmailVerifyToken(ctx context.Context, token string) (user
 // AccountSession is a short-lived session for the user self-service portal.
 // It is stored in Redis and referenced by an HTTP-only cookie on the browser.
 type AccountSession struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"user_id"`
-	OrgID     string    `json:"org_id"`
-	OrgSlug   string    `json:"org_slug"`
-	CreatedAt time.Time `json:"created_at"`
+	Generation string    `json:"generation,omitempty"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	OrgID      string    `json:"org_id"`
+	OrgSlug    string    `json:"org_slug"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 const AccountSessionTTL = time.Hour
 
 // SaveAccountSession stores an AccountSession for 1 hour.
 func (s *Store) SaveAccountSession(ctx context.Context, sess *AccountSession) error {
+	generation, err := s.browserGeneration(ctx, sess.OrgID, sess.UserID)
+	if err != nil {
+		return err
+	}
+	if sess.Generation != "" && sess.Generation != generation {
+		return errors.New("browser session revoked")
+	}
+	sess.Generation = generation
 	b, err := json.Marshal(sess)
 	if err != nil {
 		return fmt.Errorf("marshal account session: %w", err)
@@ -595,6 +604,9 @@ func (s *Store) GetAccountSession(ctx context.Context, id string) (*AccountSessi
 	if err := json.Unmarshal(b, &sess); err != nil {
 		return nil, fmt.Errorf("unmarshal account session: %w", err)
 	}
+	if current, err := s.currentBrowser(ctx, sess.OrgID, sess.UserID, sess.Generation); err != nil || !current {
+		return nil, err
+	}
 	return &sess, nil
 }
 
@@ -609,12 +621,13 @@ func (s *Store) DeleteAccountSession(ctx context.Context, id string) error {
 // interactive login.  It is referenced by an HTTP-only cookie and lets the
 // server satisfy prompt=none authorization requests without re-prompting.
 type SSOSession struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"user_id"`
-	OrgID     string    `json:"org_id"`
-	OrgSlug   string    `json:"org_slug"`
-	AuthTime  int64     `json:"auth_time"` // Unix timestamp of the original authentication
-	CreatedAt time.Time `json:"created_at"`
+	Generation string    `json:"generation,omitempty"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	OrgID      string    `json:"org_id"`
+	OrgSlug    string    `json:"org_slug"`
+	AuthTime   int64     `json:"auth_time"` // Unix timestamp of the original authentication
+	CreatedAt  time.Time `json:"created_at"`
 	// ClientID is non-empty only for isolated sessions (client.SessionIsolation=true).
 	// When set, the session must only be used for the matching client.
 	ClientID string `json:"client_id,omitempty"`
@@ -624,6 +637,14 @@ const SSOSessionTTL = 12 * time.Hour
 
 // SaveSSOSession stores an SSOSession for SSOSessionTTL.
 func (s *Store) SaveSSOSession(ctx context.Context, sess *SSOSession) error {
+	generation, err := s.browserGeneration(ctx, sess.OrgID, sess.UserID)
+	if err != nil {
+		return err
+	}
+	if sess.Generation != "" && sess.Generation != generation {
+		return errors.New("browser session revoked")
+	}
+	sess.Generation = generation
 	b, err := json.Marshal(sess)
 	if err != nil {
 		return fmt.Errorf("marshal sso session: %w", err)
@@ -644,6 +665,9 @@ func (s *Store) GetSSOSession(ctx context.Context, id string) (*SSOSession, erro
 	var sess SSOSession
 	if err := json.Unmarshal(b, &sess); err != nil {
 		return nil, fmt.Errorf("unmarshal sso session: %w", err)
+	}
+	if current, err := s.currentBrowser(ctx, sess.OrgID, sess.UserID, sess.Generation); err != nil || !current {
+		return nil, err
 	}
 	return &sess, nil
 }

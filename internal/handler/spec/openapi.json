@@ -14655,12 +14655,59 @@
     },
     "/access-review/decide": {
       "get": {
+        "operationId": "previewLegacyReviewInvitation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "decision",
+            "required": true,
+            "schema": {
+              "enum": [
+                "approved",
+                "revoked"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "comment",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Confirmation form and secure confirmation cookie"
+          },
+          "400": {
+            "description": "Invalid proposal"
+          },
+          "404": {
+            "description": "Unavailable invitation"
+          },
+          "500": {
+            "description": "Storage error"
           }
         },
-        "summary": "Decide",
+        "security": [],
+        "summary": "Preview an invitation without recording a decision.",
         "tags": [
           "Access Review"
         ]
@@ -18661,11 +18708,26 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "400": {
+            "description": "Invalid action"
+          },
+          "404": {
+            "description": "Unavailable or unauthorized test request"
+          },
+          "503": {
+            "description": "Storage or audit unavailable"
           }
         },
         "summary": "Conformance CIBA automate",
         "tags": [
           "OIDC"
+        ],
+        "description": "Disabled by default. Only pending test requests admitted by the same live activation, organization and client are eligible. POST query or form auth_req_id and action. Query values take precedence.",
+        "security": [
+          {
+            "CIBAHarness": []
+          }
         ]
       }
     },
@@ -34254,7 +34316,7 @@
       "post": {
         "operationId": "orgProvision",
         "summary": "Provision a tenant atomically",
-        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Installation superadmin required. ProvisionOrg transaction creates organization, admin, rate limits and optional SMTP/client. temp_password is generated if absent and returned once. plan is the existing provisioning DTO value (community/enterprise/cloud), not proof of a signed license or changed pricing. Organization/grace enforcement remains periodic; no immediate second-organization rejection is promised.",
+        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Installation superadmin required. ProvisionOrg transaction creates organization, admin, rate limits and optional SMTP/client. temp_password is generated if absent and returned once. plan is the existing provisioning DTO value (community/enterprise/cloud), not proof of a signed license or changed pricing. Organization/grace enforcement remains periodic; no immediate second-organization rejection is promised. Only a verified human installation Super Admin appoints the newly created user to the local admin role in this transaction. Automated provisioning does not grant that role. A conflicting request does not reassign existing users.",
         "tags": [
           "Management contracts"
         ],
@@ -41602,6 +41664,9 @@
           },
           "404": {
             "description": "Provider absent or foreign"
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported. Existing federation registration constraints also apply."
           }
         },
         "x-clavex-route-registration": {
@@ -56982,44 +57047,39 @@
     },
     "/{org_slug}/access-review/decide": {
       "get": {
-        "operationId": "recordAccessReviewDecision",
-        "summary": "Use the one-time token sent to the reviewer to approve or revoke an item.",
-        "tags": [
-          "Access Review"
-        ],
-        "security": [],
+        "operationId": "previewReviewInvitation",
         "parameters": [
           {
-            "name": "org_slug",
             "in": "path",
+            "name": "org_slug",
             "required": true,
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "token",
             "in": "query",
+            "name": "token",
+            "required": true,
             "schema": {
               "type": "string"
-            },
-            "required": true
+            }
           },
           {
-            "name": "decision",
             "in": "query",
+            "name": "decision",
+            "required": true,
             "schema": {
-              "type": "string",
               "enum": [
                 "approved",
                 "revoked"
-              ]
-            },
-            "required": true
+              ],
+              "type": "string"
+            }
           },
           {
-            "name": "comment",
             "in": "query",
+            "name": "comment",
             "schema": {
               "type": "string"
             }
@@ -57027,130 +57087,99 @@
         ],
         "responses": {
           "200": {
-            "description": "Recorded decision",
             "content": {
-              "application/json": {
+              "text/html": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string"
-                    },
-                    "decision": {
-                      "type": "string",
-                      "enum": [
-                        "pending",
-                        "approved",
-                        "revoked",
-                        "auto_revoked"
-                      ]
-                    },
-                    "user": {
-                      "type": "string"
-                    },
-                    "role": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "message",
-                    "decision",
-                    "user",
-                    "role"
-                  ]
+                  "type": "string"
                 }
               }
-            }
+            },
+            "description": "Confirmation form and secure confirmation cookie"
           },
           "400": {
-            "description": "Missing token or unsupported decision",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ]
-                }
-              }
-            }
+            "description": "Invalid proposal"
           },
           "404": {
-            "description": "Token not found or no longer usable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ]
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Item already decided",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ]
-                }
-              }
-            }
+            "description": "Unavailable invitation"
           },
           "500": {
-            "description": "Unable to record decision",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error",
-                    "message"
-                  ]
-                }
-              }
+            "description": "Storage error"
+          }
+        },
+        "security": [],
+        "summary": "Preview an invitation without recording a decision.",
+        "tags": [
+          "Access Review"
+        ]
+      },
+      "post": {
+        "operationId": "recordAccessReviewDecision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_slug",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
-        }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "properties": {
+                  "comment": {
+                    "maxLength": 1024,
+                    "type": "string"
+                  },
+                  "confirm": {
+                    "enum": [
+                      "approved",
+                      "revoked"
+                    ],
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token",
+                  "confirm",
+                  "nonce"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Decision committed, text confirmation or JSON"
+          },
+          "400": {
+            "description": "Invalid form"
+          },
+          "403": {
+            "description": "Confirmation refused"
+          },
+          "404": {
+            "description": "Invitation unavailable"
+          },
+          "500": {
+            "description": "Storage error, check state before retrying"
+          }
+        },
+        "security": [],
+        "summary": "Confirm a review invitation using the form and matching secure cookie.",
+        "tags": [
+          "Access Review"
+        ]
       }
     },
     "/api/v1/organizations/{org_id}/account-center": {
@@ -84585,9 +84614,12 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Required tenant policy or audit service unavailable."
           }
         },
-        "description": "The signed token is returned at issuance. A requested audience must be accepted by the organization policy. Requires users:write for a scoped administrative actor.",
+        "description": "Requires users:write and agent_delegation:write under tenant scope and audience policy. Resource checks still apply.",
         "parameters": [
           {
             "name": "org_id",
@@ -102247,132 +102279,106 @@
     },
     "/{org_slug}/ciba/automate": {
       "post": {
+        "description": "Disabled by default. Only pending test requests admitted by the same live activation, organization and client are eligible. POST query or form auth_req_id and action. Query values take precedence.",
         "operationId": "automateConformanceCIBA",
-        "summary": "Approve or deny a CIBA request in the dedicated conformance organization",
-        "tags": [
-          "CIBA"
-        ],
         "parameters": [
           {
-            "name": "org_slug",
             "in": "path",
+            "name": "org_slug",
             "required": true,
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "auth_req_id",
             "in": "query",
+            "name": "auth_req_id",
             "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "action",
             "in": "query",
+            "name": "action",
             "required": false,
             "schema": {
-              "type": "string",
               "enum": [
                 "allow",
                 "approve",
                 "deny",
                 "reject"
-              ]
+              ],
+              "type": "string"
             }
           }
         ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Recorded decision",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "approved",
-                        "denied"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "status"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Missing request ID or unsupported action",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Route unavailable for this organization"
-          },
-          "500": {
-            "description": "Request update failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ]
-                }
-              }
-            }
-          }
-        },
         "requestBody": {
-          "required": false,
           "content": {
             "application/x-www-form-urlencoded": {
               "schema": {
-                "type": "object",
                 "properties": {
-                  "auth_req_id": {
-                    "type": "string"
-                  },
                   "action": {
-                    "type": "string",
                     "enum": [
                       "allow",
                       "approve",
                       "deny",
                       "reject"
-                    ]
+                    ],
+                    "type": "string"
+                  },
+                  "auth_req_id": {
+                    "type": "string"
                   }
-                }
+                },
+                "type": "object"
               }
             }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "approved",
+                        "denied"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Recorded decision"
+          },
+          "400": {
+            "description": "Invalid action"
+          },
+          "404": {
+            "description": "Unavailable or unauthorized test request"
+          },
+          "503": {
+            "description": "Storage or audit unavailable"
           }
         },
-        "description": "Only the dedicated conformance organization is accepted. Supply auth_req_id and action in the query or form body. Nonempty query values take precedence."
+        "security": [
+          {
+            "CIBAHarness": []
+          }
+        ],
+        "summary": "Approve or deny a CIBA request in the dedicated conformance organization",
+        "tags": [
+          "CIBA"
+        ]
       }
     },
     "/{org_slug}/authorize/oid4vp-challenge": {
@@ -103971,6 +103977,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "requestBody": {
@@ -104569,6 +104578,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "requestBody": {
@@ -113426,6 +113438,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "parameters": [
@@ -113879,6 +113894,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "parameters": [
