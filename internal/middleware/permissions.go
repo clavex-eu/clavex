@@ -28,6 +28,7 @@ import "strings"
 
 const (
 	PermUsersRead       = "users:read"
+	PermAgentDelegate   = "agent_delegation:write"
 	PermUsersWrite      = "users:write"
 	PermRolesRead       = "roles:read"
 	PermRolesWrite      = "roles:write"
@@ -64,6 +65,7 @@ var AllPermissions = permissionCatalog()
 func permissionCatalog() []PermissionInfo {
 	permissions := []PermissionInfo{
 		{Token: PermUsersRead, Resource: "users", Action: "read", Description: "View users, login history, anomaly signals, and risk scores."},
+		{Token: PermAgentDelegate, Resource: "agent_delegation", Action: "write", Description: "Approve tenant Agent Token scopes and audiences."},
 		{Token: PermUsersWrite, Resource: "users", Action: "write", Description: "Create, update, and delete users; reset passwords; bulk import; impersonate."},
 		{Token: PermRolesRead, Resource: "roles", Action: "read", Description: "List org roles and their members."},
 		{Token: PermRolesWrite, Resource: "roles", Action: "write", Description: "Create and delete roles; assign and unassign roles from users."},

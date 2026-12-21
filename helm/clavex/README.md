@@ -70,3 +70,16 @@ content from the same origin, not inline JavaScript; existing CSP must permit
 `script-src 'self'` and explicitly allow any separate API in `connect-src`.
 No wildcard CORS or CSP relaxation is introduced. Changing the environment
 requires only a container start with the same image, not a rebuild.
+### Runtime credentials and upgrades
+
+Prefer an independently managed namespace Secret via `existingSecret`. Supply the
+same environment variable names used by the server, migration and seed jobs.
+Keep sensitive inline settings empty. An inline AbuseIPDB key still creates
+a supplemental Secret and the external Secret takes precedence for duplicate keys.
+Reserve the name `<fullname>-runtime` for the chart when using inline credentials.
+
+Inline credentials now render into a Kubernetes Secret. They remain in Helm
+release state. Restrict access to Secrets and release history and enable encryption
+at rest. Review prior ConfigMaps, retained revisions and rollback plans with
+the custodian before upgrading. An upgrade does not rotate credentials or
+erase old copies. Restart consumers after external Secret changes.

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/clavex-eu/clavex/internal/repository"
@@ -19,14 +20,14 @@ func NewEnrichmentHandler(pool *pgxpool.Pool) *EnrichmentHandler {
 }
 
 type enrichmentConfigResponse struct {
-	URL    *string `json:"url"`
-	HasSecret bool `json:"has_secret"`
+	URL       *string `json:"url"`
+	HasSecret bool    `json:"has_secret"`
 }
 
 type setEnrichmentConfigRequest struct {
 	// URL is the HTTPS endpoint to POST to during token issuance.
 	// Set to null or empty string to disable the hook.
-	URL    *string `json:"url"`
+	URL *string `json:"url"`
 	// Secret is sent as "Authorization: Bearer <secret>" to the endpoint.
 	// Omit or set to null to leave the existing secret unchanged.
 	// Set to "" (empty string) to clear the secret.
@@ -71,33 +72,24 @@ func (h *EnrichmentHandler) Put(c echo.Context) error {
 		urlPtr = &u
 	}
 
-	// If the caller omits secret entirely, read the existing value and keep it.
-	var secretPtr *string
-	if body.Secret != nil {
-		if *body.Secret == "" {
-			secretPtr = nil // clear the secret
-		} else {
-			s := *body.Secret
-			secretPtr = &s
-		}
+	hasSecret := false
+	if body.Secret == nil {
+		hasSecret, err = h.orgs.PreserveEnrichmentCredential(c.Request().Context(), orgID, urlPtr)
 	} else {
-		// secret field absent: preserve whatever is stored.
-		org, err := h.orgs.GetByID(c.Request().Context(), orgID)
-		if err != nil {
-			return echo.ErrInternalServerError
+		var replacement *string
+		if *body.Secret != "" {
+			replacement = body.Secret
+			hasSecret = true
 		}
-		secretPtr = org.ClaimsEnrichmentSecret
+		err = h.orgs.SetEnrichmentConfig(c.Request().Context(), orgID, urlPtr, replacement)
 	}
-
-	if err := h.orgs.SetEnrichmentConfig(c.Request().Context(), orgID, urlPtr, secretPtr); err != nil {
+	if errors.Is(err, repository.ErrCredentialRebind) {
+		return echo.NewHTTPError(http.StatusConflict, err.Error())
+	}
+	if err != nil {
 		return echo.ErrInternalServerError
 	}
-
-	resp := enrichmentConfigResponse{
-		URL:       urlPtr,
-		HasSecret: secretPtr != nil && *secretPtr != "",
-	}
-	return c.JSON(http.StatusOK, resp)
+	return c.JSON(http.StatusOK, enrichmentConfigResponse{URL: urlPtr, HasSecret: hasSecret})
 }
 
 // DELETE /api/v1/organizations/:org_id/enrichment-hook

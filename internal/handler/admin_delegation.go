@@ -44,6 +44,9 @@ func (h *AdminDelegationHandler) Create(c echo.Context) error {
 		return err
 	}
 	// Validate permission tokens against the canonical list.
+	if protectedGrant(c, req.Permissions) {
+		return echo.ErrForbidden
+	}
 	if err := validatePermissions(req.Permissions); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
@@ -128,6 +131,9 @@ func (h *AdminDelegationHandler) Update(c echo.Context) error {
 	var req updateAdminRoleRequest
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
+	}
+	if protectedGrant(c, req.Permissions) {
+		return echo.ErrForbidden
 	}
 	if err := validatePermissions(req.Permissions); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -221,6 +227,13 @@ func (h *AdminDelegationHandler) AssignUserRole(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid role_id")
 	}
+	role, err := h.repo.GetByID(c.Request().Context(), orgID, roleID)
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	if protectedGrant(c, role.Permissions) || len(middleware.PermissionsNotHeld(middleware.GetClaims(c), role.Permissions)) != 0 {
+		return echo.ErrForbidden
+	}
 	// Record who created the assignment.
 	var createdBy *uuid.UUID
 	if claims := middleware.GetClaims(c); claims != nil {
@@ -228,7 +241,10 @@ func (h *AdminDelegationHandler) AssignUserRole(c echo.Context) error {
 			createdBy = &id
 		}
 	}
-	if err := h.repo.Assign(c.Request().Context(), orgID, userID, roleID, createdBy); err != nil {
+	if err := h.repo.AssignChecked(c.Request().Context(), orgID, userID, roleID, createdBy, role.Permissions); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.ErrNotFound
+		}
 		return echo.ErrInternalServerError
 	}
 	return c.NoContent(http.StatusNoContent)

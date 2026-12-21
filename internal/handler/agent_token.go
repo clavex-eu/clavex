@@ -6,7 +6,7 @@ package handler
 //   - token_type = "agent"
 //   - agent_id   = free-form identifier for the AI agent (e.g. "claude-mcp-v1")
 //   - delegated_by = user_id of the human whose permissions are delegated
-//   - scope      = space-separated OAuth 2.0 scopes (subset of user's grants)
+//   - scope      = space-separated OAuth 2.0 scopes (approved by a tenant delegate)
 //
 // The token is signed with the same PS256 RSA key as OIDC tokens and can be
 // verified at /{org_slug}/.well-known/jwks.json.  It is revocable independently
@@ -22,6 +22,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/audit"
@@ -83,7 +84,7 @@ type issueAgentTokenRequest struct {
 	// AgentName is a human-readable label shown in the audit log and dashboard.
 	AgentName string `json:"agent_name" validate:"required,max=255"`
 	// Scope is a space-separated list of OAuth 2.0 scopes the agent is allowed
-	// to use.  Must be a subset of the scopes the user has been granted.
+	// to use.  Requires explicit administrative delegation under tenant policy.
 	// MCP standard scopes: mcp:read  mcp:write  mcp:tools:*
 	Scope string `json:"scope"`
 	// TTLS is the token lifetime in seconds.  Defaults to 86400 (24 h).
@@ -136,7 +137,7 @@ func audiencePermitted(requested, issuer string, allowed []string) bool {
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
 // Issue handles POST /api/v1/organizations/:org_id/agent-tokens.
-// Requires: "users" or "clients" resource permission (both agents and admins).
+// Agent grants require explicit delegation authority and tenant scope approval.
 func (h *AgentTokenHandler) Issue(c echo.Context) error {
 	ctx := c.Request().Context()
 
@@ -157,7 +158,7 @@ func (h *AgentTokenHandler) Issue(c echo.Context) error {
 
 	// Verify user exists and belongs to this org.
 	user, err := h.userRepo.GetByID(ctx, userID)
-	if err != nil || user == nil || user.OrgID != orgID {
+	if err != nil || user == nil || !user.IsActive || user.OrgID != orgID {
 		return echo.NewHTTPError(http.StatusNotFound, "user not found in org")
 	}
 
@@ -182,7 +183,11 @@ func (h *AgentTokenHandler) Issue(c echo.Context) error {
 	audience := issuer
 	var audienceClaim *string
 	if req.Audience != nil && *req.Audience != "" {
-		if !audiencePermitted(*req.Audience, issuer, org.AgentTokenAllowedAudiences) {
+		allowed, lookupErr := h.orgRepo.GetAgentTokenAllowedAudiences(ctx, orgID)
+		if lookupErr != nil {
+			return echo.ErrServiceUnavailable
+		}
+		if !audiencePermitted(*req.Audience, issuer, allowed) {
 			return echo.NewHTTPError(http.StatusBadRequest, "invalid_target: requested audience is not permitted for this org")
 		}
 		audience = *req.Audience
@@ -192,6 +197,9 @@ func (h *AgentTokenHandler) Issue(c echo.Context) error {
 	jti := uuid.NewString()
 
 	// Build and sign the JWT.
+	if err := authorizeDelegation(c, h.pool, org, "agent", userID.String()+"/"+req.AgentID, audience, strings.Fields(req.Scope)); err != nil {
+		return err
+	}
 	builder := jwtlib.NewBuilder().
 		Issuer(issuer).
 		Subject(userID.String()).

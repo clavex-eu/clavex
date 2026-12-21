@@ -15,6 +15,7 @@ import (
 	"crypto/rsa"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/clavex-eu/clavex/internal/audit"
 	"github.com/clavex-eu/clavex/internal/config"
@@ -144,6 +145,9 @@ func (h *PAMSSHCARotationHandler) RequireAgentScope(scope string) echo.Middlewar
 				return echo.NewHTTPError(http.StatusUnauthorized, "agent token revoked")
 			}
 
+			if !approvedAgentResource(tok, rec, orgID, scope) {
+				return echo.ErrForbidden
+			}
 			c.Set(ctxAgentID, getClaim(tok, "agent_id"))
 			c.Set(ctxDelegatedBy, getClaim(tok, "delegated_by"))
 			return next(c)
@@ -374,4 +378,14 @@ func (h *PAMSSHCARotationHandler) emitAgent(c echo.Context, ctx context.Context,
 			"via":          "agent_token",
 		},
 	})
+}
+
+// Local agent resources require the issuer audience as well as a matching
+// active enrollment. External audience grants cannot be used at the issuer.
+func approvedAgentResource(tok jwtlib.Token, rec *models.AgentToken, org uuid.UUID, scope string) bool {
+	aud := tok.Audience()
+	return tok.Issuer() != "" && len(aud) == 1 && aud[0] == tok.Issuer() &&
+		(rec.Audience == nil || *rec.Audience == tok.Issuer()) && rec.OrgID == org &&
+		rec.UserID.String() == tok.Subject() && getClaim(tok, "delegated_by") == tok.Subject() &&
+		rec.AgentID == getClaim(tok, "agent_id") && scopeContains(rec.Scope, scope) && rec.ExpiresAt.After(time.Now())
 }

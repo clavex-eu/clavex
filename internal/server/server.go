@@ -677,8 +677,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// CIBA backchannel authentication endpoint (CIBA Core 1.0 — poll mode)
 		tenant.POST("/bc-authorize", oidcH.BackchannelAuthorize)
 
-		// Automated CIBA approval endpoint — OIDF conformance only (gated to the
-		// conformance org slug inside the handler; 404 for any real tenant).
+		// Deployment-bound test automation. Disabled by default.
 		tenant.POST("/ciba/automate", oidcH.ConformanceCIBAAutomate)
 
 		// Authorization flow
@@ -910,7 +909,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 
 		// Access Review one-time decision links — token-authenticated, no session required.
 		// Reviewers click these links from their email to approve or revoke access.
+		e.GET("/access-review/decide", accessReviewH.Decide)
 		tenant.GET("/access-review/decide", accessReviewH.Decide)
+		tenant.POST("/access-review/decide", accessReviewH.ConfirmReview)
 
 		// Cookie-authenticated routes
 		acct := tenant.Group("/account", accountH.RequireAccountSession)
@@ -1122,9 +1123,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		adminUsers.POST("/:user_id/identity/import", identityImportH.ImportIdentity)
 
 		// User sessions (scoped to user)
-		adminUsers.GET("/:user_id/sessions", sessions.ListUserSessions)
-		adminUsers.DELETE("/:user_id/sessions", sessions.RevokeAllUserSessions)
-		adminUsers.DELETE("/:user_id/sessions/others", sessions.RevokeAllUserSessionsExcept)
+		adminUsers.GET("/:user_id/sessions", sessions.ListUserSessions, middleware.RequireResourcePermission("sessions"))
+		adminUsers.DELETE("/:user_id/sessions", sessions.RevokeAllUserSessions, middleware.RequireResourcePermission("sessions"))
+		adminUsers.DELETE("/:user_id/sessions/others", sessions.RevokeAllUserSessionsExcept, middleware.RequireResourcePermission("sessions"))
 		// Login history + anomaly signals (per user)
 		adminUsers.GET("/:user_id/login-history", loginHistoryH.ListUserLoginHistory)
 		adminUsers.GET("/:user_id/anomaly-signals", loginHistoryH.GetAnomalySignals)
@@ -1282,7 +1283,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		registerReservedOrganization(orgScoped, pool)
 
 		// LDAP connections
-		adminLDAP := orgScoped.Group("/ldap")
+		adminLDAP := orgScoped.Group("/ldap", middleware.RequireResourcePermission("identity_providers"))
 		adminLDAP.POST("", ldap.Create)
 		adminLDAP.GET("", ldap.List)
 		adminLDAP.GET("/:id", ldap.Get)
@@ -2343,6 +2344,10 @@ func hasBearerAuth(r *http.Request) bool {
 
 func (s *Server) Start() error {
 	ctx := s.background.lifecycle.Context()
+	if err := s.oidcH.StartCIBAConformance(ctx); err != nil {
+		return err
+	}
+	defer s.oidcH.StopCIBAConformance()
 	defer s.background.lifecycle.Cancel()
 
 	entityReviewBaseURL := s.cfg.Auth.IssuerBase
@@ -2401,6 +2406,9 @@ func (s *Server) serveHTTP() error {
 
 // Shutdown gracefully drains in-flight requests and audit workers.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.oidcH != nil {
+		s.oidcH.StopCIBAConformance()
+	}
 	s.background.lifecycle.Cancel()
 	if s.domainResolverClose != nil {
 		defer s.domainResolverClose()

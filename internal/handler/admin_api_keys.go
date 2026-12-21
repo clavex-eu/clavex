@@ -28,7 +28,7 @@ type createAPIKeyRequest struct {
 	Scope       string   `json:"scope"      validate:"omitempty,oneof=read-only read-write provision-only"`
 	OrgID       *string  `json:"org_id,omitempty"`      // optional; scopes the key to a single org (UUID)
 	Permissions []string `json:"permissions,omitempty"` // optional fine-grained restriction, e.g. "clients:write"
-	ExpiresAt   *string  `json:"expires_at"`             // optional ISO-8601 timestamp
+	ExpiresAt   *string  `json:"expires_at"`            // optional ISO-8601 timestamp
 }
 
 type createAPIKeyResponse struct {
@@ -63,6 +63,9 @@ func (h *AdminAPIKeyHandler) Create(c echo.Context) error {
 		}
 	}
 
+	if protectedGrant(c, req.Permissions) {
+		return echo.ErrForbidden
+	}
 	k, rawKey, err := h.repo.Create(c.Request().Context(), req.Name, req.Scope, orgID, req.Permissions, createdBy, req.ExpiresAt)
 	if err != nil {
 		return echo.ErrInternalServerError
@@ -173,6 +176,9 @@ func (h *AdminAPIKeyHandler) CreateOrgScoped(c echo.Context) error {
 		createdBy = &id
 	}
 
+	if protectedGrant(c, req.Permissions) {
+		return echo.ErrForbidden
+	}
 	k, rawKey, err := h.repo.Create(c.Request().Context(), req.Name, req.Scope, &orgID, req.Permissions, createdBy, req.ExpiresAt)
 	if err != nil {
 		return echo.ErrInternalServerError

@@ -218,6 +218,7 @@ type OIDCHandler struct {
 	breach           *breach.Checker
 	deviceCodes      *repository.DeviceCodeRepository
 	jwtBearerIssuers *repository.JWTBearerTrustedIssuerRepository
+	cibaAutomation   cibaAutomation
 	cibaRequests     *repository.CIBARepository
 	cibaNotifyCfg    *repository.CIBANotificationRepository
 	cibaPushTokens   *repository.CIBAPushTokenRepository
@@ -4816,7 +4817,7 @@ func (h *OIDCHandler) UpdatePasswordSubmit(c echo.Context) error {
 	}
 
 	loginSess, err := h.store.GetLoginSession(ctx, sessID)
-	if err != nil || loginSess.UserID == "" {
+	if err != nil || loginSess == nil || loginSess.UserID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid or expired session")
 	}
 
@@ -4845,7 +4846,11 @@ func (h *OIDCHandler) UpdatePasswordSubmit(c echo.Context) error {
 		}
 	}
 
-	if err := h.users.SetPassword(ctx, userID, password); err != nil {
+	org, err := h.orgs.GetBySlug(ctx, orgSlug)
+	if err != nil || org.ID != user.OrgID {
+		return renderErr("Invalid organization.")
+	}
+	if err := h.users.ReplacePassword(ctx, org.ID, userID, password, h.store); err != nil {
 		return renderErr("Failed to update password. Please try again.")
 	}
 
