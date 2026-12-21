@@ -100,7 +100,11 @@ func (p *Pusher) deliverNext(ctx context.Context, pool *pgxpool.Pool) (bool, err
 	var worked bool
 	var outcome string
 	var age time.Duration
-	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	err = runDeliveryTx(ctx, tx, func(tx pgx.Tx) error {
 		var owns bool
 		err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock($1)", senderLock).Scan(&owns)
 		if err != nil || !owns {
@@ -123,6 +127,27 @@ func (p *Pusher) deliverNext(ctx context.Context, pool *pgxpool.Pool) (bool, err
 		deliveryAge.Observe(age.Seconds())
 	}
 	return worked, err
+}
+
+// runDeliveryTx owns tx. A cancelled send must wait for rollback before
+// returning: the next sender needs the transaction-scoped fleet lock.
+// The cleanup deadline does not extend the HTTP or commit budget.
+func runDeliveryTx(ctx context.Context, tx pgx.Tx, send func(pgx.Tx) error) (err error) {
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		if rollbackErr := tx.Rollback(cleanup); rollbackErr != nil && !errors.Is(rollbackErr, pgx.ErrTxClosed) {
+			log.Warn().Msg("SCIM transaction rollback not confirmed")
+			err = errors.Join(err, rollbackErr)
+		}
+	}()
+	if err = send(tx); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (p *Pusher) deliver(ctx context.Context, tx pgx.Tx, pending repository.SCIMPending) (string, error) {
