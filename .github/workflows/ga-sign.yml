@@ -1,0 +1,46 @@
+name: Release digest signing
+on:
+  push:
+    branches: ['release/sign-only-3.2.3-ga']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  sign:
+    if: github.repository == 'clavex-eu/clavex' && github.actor == 'fcraviolatti' && github.ref == 'refs/heads/release/sign-only-3.2.3-ga' && github.run_attempt == 1 && github.workflow_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check exact 3.2.3 release allowlist and sign only verified bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > allowed <<'HASHES'
+          187022d00dac365270f7b059429d5e3f3a5cc5eb3ebca419c9f1c7a30374a350  SHA256SUMS
+          728260b013e760303405a90b8eadf1f15d74ae5a5bbcaa7f3aecbefc53d2188c  qualification.intoto.json
+          6ca5fc420b32ff1944f81eca1f282e4fb70474a592148d23f3d861ca006bdc3a  clavex-3.2.3-amd64.oci.json
+          456fa80672fcdbcb0a731dd5d7e7bf8b0d530ad86f0d1dde62128f69123293bc  clavex-3.2.3-arm64.oci.json
+          2e452fd0e12d1d955d003eb421cab1b9ba2ad747e21e57208dd551b618425b18  clavex-3.2.3-index.oci.json
+          HASHES
+          sha256sum --strict -c allowed
+          test "$(jq -r '.predicate.source.clavex' qualification.intoto.json)" = '8237a585cc0f180a839071ad0049a8e5c820c623'
+          curl --proto '=https' -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
+          echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
+          chmod 700 cosign
+          mkdir bundles
+          while read -r hash file; do
+            test ! -L "$file"
+            test "$(sha256sum "$file" | cut -d' ' -f1)" = "$hash"
+            ./cosign sign-blob --yes --bundle "bundles/$file.sigstore.json" "$file" </dev/null
+            ./cosign verify-blob --bundle "bundles/$file.sigstore.json" --certificate-identity 'https://github.com/clavex-eu/clavex/.github/workflows/ga-sign.yml@refs/heads/release/sign-only-3.2.3-ga' --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+          done <allowed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verified-bundles
+          path: bundles/*.sigstore.json
+          if-no-files-found: error
+          retention-days: 7
