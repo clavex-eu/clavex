@@ -23,7 +23,7 @@ The separate [29 October OID4VP and pre-authorized OID4VCI evaluation](docs/revi
 
 > Built in Go. Operate the identity plane under your control, with explicit tenant boundaries, trusted counterparties and signing custody. External identity providers, delivery services and selected integrations retain their own operational dependencies.
 
-Current stable: **[3.1.1](https://github.com/clavex-eu/clavex/releases/tag/v3.1.1)** · [Introducing Clavex 3.0](https://clavex.eu/blog/introducing-clavex-3-beyond-human-identity.html) · [Italiano](https://clavex.eu/blog/clavex-3-oltre-identita-umana.html) · [3.1 capability and evidence guide](https://docs.clavex.eu/reference/verification.html#release-310)
+**[Clavex 3.2.3](https://github.com/clavex-eu/clavex/releases/tag/v3.2.3)** is the recommended stable release. [Choose a maintenance line](docs/release/maintenance.md) · 3.1.3 active · 3.0.6 security maintenance.
 
 ---
 
@@ -37,11 +37,11 @@ Current stable: **[3.1.1](https://github.com/clavex-eu/clavex/releases/tag/v3.1.
 
 ## Quick Start
 
-Start with the [controlled self-hosted installation guide](https://docs.clavex.eu/quickstart/docker.html). Download the reviewed [3.1.1 installer](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/install-3.1.1.sh) or [corrected Compose asset](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/docker-compose.minimal.3.1.1.yml) and verify the [distribution checksums](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/SHA256SUMS) before use. Review scripts before execution; configure PostgreSQL, Redis, public issuer/TLS and persistent key custody for your environment.
+Verify the [signed checksum manifest](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/SHA256SUMS) before using the [installer](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/install.sh) or [Compose file](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/docker-compose.minimal.yml). Review scripts before execution. Configure PostgreSQL, Redis, TLS, the public issuer and persistent key custody.
 
-Official images are `ghcr.io/clavex-eu/clavex:3.1.1` and `ghcr.io/clavex-eu/clavex-frontend:3.1.0`. The console uses same-origin API URLs by default and supports an explicit runtime API origin as documented; no rebuild is required for a different hostname.
+Official images are `ghcr.io/clavex-eu/clavex:3.2.3` and `ghcr.io/clavex-eu/clavex-frontend:3.2.1`. The console uses same-origin API URLs by default.
 
-Before upgrading, drain old replicas and migration/source writers. Snapshot PostgreSQL, configuration and key custody together. Plan a maintenance window for migration 224, provision `pg_trgm`, use one migration owner and retain restricted runtime and journal privileges. Drain or reconcile pre-220 private-network SCIM deliveries. Verify clean schema 225 before restoring writers. See the [3.1 upgrade and recovery guidance](https://docs.clavex.eu/releases/3.1.0.html#upgrade).
+For the update from 3.2.2, follow the [upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/UPGRADE.md). Drain writers and back up the database, configuration and keys. Verify clean schema 231 before restoring traffic. For earlier lines, review their separate migration requirements.
 
 Integrating an application? Follow the [OIDC and PKCE guide](https://docs.clavex.eu/quickstart/oidc.html). Existing application scaffolds are separate from server installation and still require an appropriately registered client.
 
@@ -242,12 +242,12 @@ Published companion components retain their own versioning and licences:
 
 | Component | Version | Source / distribution |
 |---|---|---|
-| Server / console | 3.1.1 / 3.1.0 | [Stable release](https://github.com/clavex-eu/clavex/releases/tag/v3.1.1) |
+| Server / console | 3.2.3 / 3.2.1 | Recommended stable |
 | Go SDK | 0.5.0 | [clavex-sdk-go](https://github.com/clavex-eu/clavex-sdk-go) |
 | Node SDK | 2.0.0 | [@clavex/sdk](https://www.npmjs.com/package/@clavex/sdk) |
 | React SDK | 1.1.1 | [@clavex/react](https://www.npmjs.com/package/@clavex/react) |
 | Terraform provider | 0.4.0 | [Registry](https://registry.terraform.io/providers/clavex-eu/clavex/latest) · [source](https://github.com/clavex-eu/terraform-provider-clavex) |
-| Helm chart | 0.2.1 | [Chart; override images for 3.1.1](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/clavex-0.2.1.tgz) |
+| Helm chart | 0.3.2-rc.323 | [Release candidate](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/clavex-0.3.2-rc.323.tgz) |
 | Kubernetes Operator | 0.2.0 | [clavex-operator](https://github.com/clavex-eu/clavex-operator) |
 | Examples | Repository-specific | [clavex-examples](https://github.com/clavex-eu/clavex-examples); inspect each example's requirements and licence |
 
@@ -294,7 +294,7 @@ Use the official versioned backend and frontend images listed above with the doc
 
 A Helm chart is in `helm/clavex/`. For managed deployments contact [sales@clavex.eu](mailto:sales@clavex.eu).
 
-[Helm 0.2.1](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/clavex-0.2.1.tgz) retains its 3.0.1 image defaults. Apply the [digest-pinned 3.1.1 values](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/helm-images-3.1.1.yaml) and set `frontend.enabled=true` to deploy the console. Use the published [Compose](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/docker-compose.minimal.3.1.1.yml) and [Bash installer](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/install-3.1.1.sh) ([checksums](https://github.com/clavex-eu/clavex/releases/download/v3.1.1/SHA256SUMS)). The release files bind the qualified image digests. Check the release provenance for the original build revisions and their correspondence to the tagged source.
+Use the [Helm image overlay](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/helm-images-3.2.3.yaml) with the matching RC chart. Keep the console at 3.2.1 when enabling it. Check the release provenance for the build revision and its correspondence to the tagged source.
 
 The distroless backend has no in-container healthcheck executable. Probe `/healthz` (liveness) and `/readyz` (database readiness) from the host or monitoring system, for example `curl --fail http://127.0.0.1:8080/readyz` where the service is bound locally. Compose container state alone is not readiness. The installer retains its host-side liveness wait; Helm uses Kubernetes HTTP probes. No shell or HTTP client is added to the backend image.
 

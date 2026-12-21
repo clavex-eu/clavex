@@ -1,18 +1,18 @@
 # Choosing a Clavex server release
 
-[Clavex 3.2.2](https://github.com/clavex-eu/clavex/releases/tag/v3.2.2) is the recommended release for new deployments and upgrades. The server image channels latest and stable continue to select 3.2.2. Use a versioned digest for a controlled rollout.
+[Clavex 3.2.3](https://github.com/clavex-eu/clavex/releases/tag/v3.2.3) is the recommended stable release for new deployments. GitHub Latest and the server image channels latest and stable select this version. Pin the verified digest for deployment. Clavex 4.0 is in development and has no published release.
 
-| Server release | Use | Public schema | Upgrade notes |
-|---|---|---|---|
-| 3.2.2 | Active, recommended | 231 | [Current installation and upgrade guide](https://github.com/clavex-eu/clavex/blob/v3.2.2/docs/release/3.2.2.md) |
-| [3.1.2](https://github.com/clavex-eu/clavex/releases/tag/v3.1.2) | Active line, for deployments remaining on 3.1.x | 225 | [From 3.1.1](https://github.com/clavex-eu/clavex/blob/v3.1.2/docs/release/3.1.2.md) |
-| [3.0.5](https://github.com/clavex-eu/clavex/releases/tag/v3.0.5) | Security maintenance for deployments remaining on 3.0.x | 217 | [From 3.0.4](https://github.com/clavex-eu/clavex/blob/v3.0.5/docs/release/3.0.5.md) |
+| Server release | Support | Public schema | Upgrade guide | Helm chart (RC) |
+|---|---|---|---|---|
+| [3.2.3](https://github.com/clavex-eu/clavex/releases/tag/v3.2.3) | Active, recommended | 231 | [From 3.2.2](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/UPGRADE.md) | 0.3.2-rc.323 |
+| [3.1.3](https://github.com/clavex-eu/clavex/releases/tag/v3.1.3) | Active | 225 | [From 3.1.2](https://github.com/clavex-eu/clavex/releases/download/v3.1.3/UPGRADE.md) | 0.2.2-rc.313 |
+| [3.0.6](https://github.com/clavex-eu/clavex/releases/tag/v3.0.6) | Security maintenance | 217 | [From 3.0.5](https://github.com/clavex-eu/clavex/releases/tag/v3.0.6) | 0.2.2-rc.306 |
 
 ## Staying on a maintenance line
 
 1. Download the matching server, migrator and verification instructions from that release. Verify the signed checksums, statement and OCI manifest bundles. Match the architecture and source revision.
-2. Check the existing public schema, database health and migration history against that line. Take a consistent backup and protect the configuration and signing keys. Drain workers. The two patch upgrades above require no new migration. Use the existing migration authority separately from the runtime role.
-3. For Helm chart 0.2.1, apply the release's helm-images file to pin the matching backend and retained frontend. Do not mix the 3.2.x chart and its migration tooling into a maintenance installation. Use the signed checksum manifest to verify the matching Compose file and installer before use. For container installations, provision the signing key so that only the operator and the non-root service identity have the required access. Keep the existing key during upgrades.
+2. Check the existing public schema, database health and migration history against that line. Take a consistent backup and protect the configuration and signing keys. Drain workers. The patch upgrades listed above require no new migration. Use the existing migration authority separately from the runtime role.
+3. For the matching Helm release candidate, apply the release's helm-images file to pin the matching backend and retained frontend. Do not mix the 3.2.x chart and its migration tooling into a maintenance installation. Use the signed checksum manifest to verify the matching Compose file and installer before use. For container installations, provision the signing key so that only the operator and the non-root service identity have the required access. Keep the existing key during upgrades.
 4. Check configured issuer and proxy ranges, HTTPS sign-in, session continuity, profile editing and analytics. Verify maintenance, licensing and retention tasks independently of readiness. In case of failure drain the candidate workers and restore the preceding matching binary and configuration on the unchanged schema.
 
 Self-service updates accept first_name and last_name only. Administrative edits stay in the administrative workflow. Audit analysis uses bounded read models for the current tenant. Keep ingress protections in place during Redis outages. External CIE provider interoperability requires separate qualification.
