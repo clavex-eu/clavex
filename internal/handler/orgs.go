@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/clavex-eu/clavex/internal/middleware"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
@@ -183,6 +184,20 @@ func (h *OrgHandler) Provision(c echo.Context) error {
 		TempPassword: req.TempPassword,
 	}
 
+	// RequireSuperAdmin admits installation keys as well. Only a verified
+	// human can appoint the initial tenant administrator.
+	claims := middleware.GetClaims(c)
+	if claims == nil || !claims.IsSuperAdmin {
+		return echo.ErrForbidden
+	}
+	if middleware.IsHumanManagement(c) {
+		actor, err := uuid.Parse(claims.Subject)
+		if err != nil || actor == uuid.Nil {
+			return echo.ErrForbidden
+		}
+		params.InitialAdminActor = actor
+	}
+
 	if req.SMTP != nil {
 		params.SMTP = &repository.ProvisionSMTP{
 			Host:        req.SMTP.Host,
@@ -205,8 +220,11 @@ func (h *OrgHandler) Provision(c echo.Context) error {
 
 	result, err := repository.ProvisionOrg(c.Request().Context(), h.pool, params)
 	if err != nil {
-		// Slug conflict is the most common cause
-		return echo.NewHTTPError(http.StatusConflict, err.Error())
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return echo.NewHTTPError(http.StatusConflict, "organization provisioning conflict")
+		}
+		return echo.ErrInternalServerError
 	}
 	return c.JSON(http.StatusCreated, result)
 }

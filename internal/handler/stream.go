@@ -96,6 +96,9 @@ func (h *StreamHandler) Connect(c echo.Context) error {
 
 	if rawToken := extractBearerOrQuery(c); rawToken != "" {
 		if claims, err := h.parseAdminJWT(rawToken); err == nil {
+			if !canReadAuditStream(claims.Permissions) && !claims.IsSuperAdmin {
+				return echo.ErrForbidden
+			}
 			principalOrgID = claims.OrgID
 			principalSuperAdmin = claims.IsSuperAdmin
 			goto authed
@@ -105,6 +108,9 @@ func (h *StreamHandler) Connect(c echo.Context) error {
 	if apiKey := extractAPIKey(c); apiKey != "" && h.apiKeys != nil {
 		auth, err := h.apiKeys.VerifyKey(c.Request().Context(), apiKey)
 		if err == nil && auth != nil {
+			if !canReadAuditStream(auth.Permissions) {
+				return echo.ErrForbidden
+			}
 			principalSuperAdmin = auth.OrgID == nil // nil org_id = superadmin key
 			if auth.OrgID != nil {
 				principalOrgID = auth.OrgID.String()
@@ -138,9 +144,9 @@ authed:
 	defer ws.Close()
 
 	// ── Optional server-side filters ─────────────────────────────────────────
-	filterAction       := c.QueryParam("action")
+	filterAction := c.QueryParam("action")
 	filterResourceType := c.QueryParam("resource_type")
-	filterStatus       := c.QueryParam("status")
+	filterStatus := c.QueryParam("status")
 
 	// ── Replay: send last N events before subscribing to live stream ──────────
 	if h.audit != nil {
@@ -154,11 +160,11 @@ authed:
 			}
 			if replayN > 0 {
 				page, err := h.audit.List(c.Request().Context(), repository.AuditFilter{
-					OrgID:  org.ID,
-					Action: filterAction,
+					OrgID:        org.ID,
+					Action:       filterAction,
 					ResourceType: filterResourceType,
-					Status: filterStatus,
-					Limit:  replayN,
+					Status:       filterStatus,
+					Limit:        replayN,
 				})
 				if err == nil {
 					for _, ae := range page.Events {
@@ -289,8 +295,12 @@ func (h *StreamHandler) parseAdminJWT(raw string) (*middlewareClaims, error) {
 	return claims, nil
 }
 
-// middlewareClaims mirrors middleware.Claims to avoid an import cycle.
+func canReadAuditStream(perms []string) bool {
+	return len(mw.PermissionsNotHeld(&mw.Claims{Permissions: perms}, []string{mw.PermAuditRead})) == 0
+}
+
 type middlewareClaims struct {
+	Permissions []string `json:"permissions"`
 	jwt.RegisteredClaims
 	OrgID        string   `json:"org_id"`
 	IsAdmin      bool     `json:"is_admin"`

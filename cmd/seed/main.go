@@ -12,8 +12,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"os"
 
 	"github.com/clavex-eu/clavex/internal/config"
@@ -78,7 +80,10 @@ func main() {
 
 	// ── Organization ─────────────────────────────────────────────────────────
 	org, err := orgRepo.GetBySlug(ctx, *orgSlug)
-	if err != nil {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		log.Fatal().Err(err).Msg("organization lookup failed")
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
 		org, err = orgRepo.Create(ctx, *orgName, *orgSlug, nil)
 		if err != nil {
 			log.Fatal().Err(err).Str("slug", *orgSlug).Msg("create org failed")
@@ -89,9 +94,20 @@ func main() {
 	}
 
 	// ── Admin user ────────────────────────────────────────────────────────────
+	roleName := "admin"
+	roleDesc := "Full administrative access"
+	if *superAdmin {
+		roleName = "super_admin"
+		roleDesc = "Full superadmin access across all organizations"
+	}
+
 	firstName := "Admin"
 	user, err := userRepo.GetByEmail(ctx, org.ID, *email)
-	if err != nil {
+	created := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !created {
+		log.Fatal().Err(err).Msg("user lookup failed")
+	}
+	if created {
 		user, err = userRepo.Create(ctx, org.ID, *email, &firstName, nil)
 		if err != nil {
 			log.Fatal().Err(err).Str("email", *email).Msg("create user failed")
@@ -101,39 +117,51 @@ func main() {
 		}
 		log.Info().Str("email", user.Email).Str("id", user.ID.String()).Msg("admin user created")
 	} else {
-		log.Info().Str("email", user.Email).Msg("user already exists — skipping")
-	}
-
-	// ── Admin role ────────────────────────────────────────────────────────────
-	roleName := "admin"
-	roleDesc := "Full administrative access"
-	if *superAdmin {
-		roleName = "super_admin"
-		roleDesc = "Full superadmin access across all organizations"
-	}
-
-	roles, _ := userRepo.ListRoles(ctx, org.ID)
-	var adminRoleID uuid.UUID
-	for _, r := range roles {
-		if r.Name == roleName {
-			adminRoleID = r.ID
-			break
-		}
-	}
-	if adminRoleID == uuid.Nil {
-		role, err := userRepo.CreateRole(ctx, org.ID, roleName, &roleDesc)
+		// A seed rerun may verify a direct assignment, never add or restore one.
+		existing, err := userRepo.ListRolesByUser(ctx, user.ID)
 		if err != nil {
-			log.Fatal().Err(err).Msg("create role failed")
+			log.Fatal().Err(err).Msg("bootstrap role lookup failed")
 		}
-		adminRoleID = role.ID
-		log.Info().Str("role", role.Name).Msg("role created")
+		assigned := false
+		for _, r := range existing {
+			if r.OrgID == org.ID && r.Name == roleName {
+				assigned = true
+				break
+			}
+		}
+		if !assigned {
+			log.Fatal().Msg("seed refused: existing user lacks requested direct role; use authorized administration")
+		}
+		*password = "(unchanged)"
+		log.Info().Msg("existing bootstrap assignment verified")
 	}
 
-	// Assign role (no-op if already assigned due to ON CONFLICT DO NOTHING).
-	if err := userRepo.AssignRole(ctx, user.ID, adminRoleID); err == nil {
-		log.Info().Str("role", roleName).Msg("role assigned to user")
-	}
+	if created {
+		roles, err := userRepo.ListRoles(ctx, org.ID)
+		if err != nil {
+			log.Fatal().Err(err).Msg("role lookup failed")
+		}
+		var adminRoleID uuid.UUID
+		for _, r := range roles {
+			if r.Name == roleName {
+				adminRoleID = r.ID
+				break
+			}
+		}
+		if adminRoleID == uuid.Nil {
+			role, err := userRepo.CreateRole(ctx, org.ID, roleName, &roleDesc)
+			if err != nil {
+				log.Fatal().Err(err).Msg("create role failed")
+			}
+			adminRoleID = role.ID
+			log.Info().Str("role", role.Name).Msg("role created")
+		}
 
+		if err := userRepo.AssignRole(ctx, user.ID, adminRoleID); err != nil {
+			log.Fatal().Err(err).Msg("bootstrap role assignment failed")
+		}
+		log.Info().Str("role", roleName).Msg("role assigned to new user")
+	}
 	// ── Demo OIDC clients ────────────────────────────────────────────────────
 	clients, _ := clientRepo.ListByOrg(ctx, org.ID)
 	hasPublic := false

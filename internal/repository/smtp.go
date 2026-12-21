@@ -2,10 +2,12 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -75,6 +77,9 @@ func (r *SMTPRepository) Upsert(ctx context.Context, s *models.SMTPSettings, raw
 				host=EXCLUDED.host, port=EXCLUDED.port, username=EXCLUDED.username,
 				from_address=EXCLUDED.from_address, from_name=EXCLUDED.from_name,
 				use_tls=EXCLUDED.use_tls, is_active=EXCLUDED.is_active, updated_at=NOW()
+ WHERE COALESCE(org_smtp_settings.password,'')='' OR
+ (org_smtp_settings.host=EXCLUDED.host AND org_smtp_settings.port=EXCLUDED.port
+ AND org_smtp_settings.use_tls=EXCLUDED.use_tls AND org_smtp_settings.username IS NOT DISTINCT FROM EXCLUDED.username)
 			RETURNING ` + smtpColumns
 		args = []interface{}{s.OrgID, s.Host, s.Port, s.Username,
 			s.FromAddress, s.FromName, s.UseTLS, s.IsActive}
@@ -84,6 +89,9 @@ func (r *SMTPRepository) Upsert(ctx context.Context, s *models.SMTPSettings, raw
 		&out.OrgID, &out.Host, &out.Port, &out.Username,
 		&out.FromAddress, &out.FromName, &out.UseTLS, &out.IsActive, &out.UpdatedAt,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrCredentialRebind
+	}
 	if err != nil {
 		return nil, fmt.Errorf("upsert smtp settings: %w", err)
 	}

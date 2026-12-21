@@ -100,8 +100,8 @@ func (h *AuthHandler) Login(c echo.Context) error {
 	if isAdmin && !isSuperAdmin {
 		perms, permErr := h.adminRoles.GetPermissionsForUser(ctx, user.ID, org.ID)
 		if permErr != nil {
-			// Non-fatal: log and fall through to full-access (safe degradation).
-			c.Logger().Warnf("admin login: could not load delegated permissions for user %s: %v", user.ID, permErr)
+			// An unavailable lookup is not evidence of unrestricted legacy authority.
+			return echo.ErrServiceUnavailable
 		} else {
 			permissions = perms // nil = full access; []string = delegated
 		}

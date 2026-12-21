@@ -4817,7 +4817,7 @@ func (h *OIDCHandler) UpdatePasswordSubmit(c echo.Context) error {
 	}
 
 	loginSess, err := h.store.GetLoginSession(ctx, sessID)
-	if err != nil || loginSess.UserID == "" {
+	if err != nil || loginSess == nil || loginSess.UserID == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid or expired session")
 	}
 

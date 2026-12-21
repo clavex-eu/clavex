@@ -15,6 +15,10 @@ import (
 
 // ProvisionParams is the input for the atomic org bootstrap endpoint.
 type ProvisionParams struct {
+	// Populated only by the verified installation administrator path. Zero
+	// preserves provisioning without a role for non-human callers.
+	InitialAdminActor uuid.UUID `json:"-"`
+
 	// Required
 	Name       string
 	Slug       string
@@ -237,6 +241,27 @@ func ProvisionOrg(ctx context.Context, pool *pgxpool.Pool, p ProvisionParams) (*
 		result.ClientSecret = rawSecret
 	}
 
+	if p.InitialAdminActor != uuid.Nil {
+		// Both IDs come exclusively from this transaction's INSERT ... RETURNING.
+		users := NewUserRepository(pool)
+		role, err := users.createRoleTx(ctx, tx, org.ID, "admin", nil)
+		if err != nil {
+			return nil, fmt.Errorf("create tenant admin role: %w", err)
+		}
+		if err = users.assignRole(ctx, tx, user.ID, role.ID); err != nil {
+			return nil, fmt.Errorf("assign tenant admin: %w", err)
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO audit.audit_logs
+  (event_id,spec_version,event_source,event_type,org_id,action,resource_type,resource_id,status,metadata)
+  VALUES ($1,'1.0','clavex','clavex.organization.initial_admin_assigned',$2,
+    'organization.initial_admin_assigned','user',$3,'success',$4)`,
+			uuid.NewString(), org.ID, user.ID.String(), map[string]string{
+				"actor": p.InitialAdminActor.String(), "actor_kind": "installation_admin", "role": "admin", "role_id": role.ID.String(),
+			})
+		if err != nil {
+			return nil, fmt.Errorf("audit tenant admin: %w", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
 	}

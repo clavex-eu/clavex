@@ -4,12 +4,10 @@ Self-hosted Identity & Access Management — OIDC, OAuth 2.0, SAML 2.0, SCIM 2.0
 FAPI 2.0, and the eIDAS 2.0 / EU Digital Identity Wallet stack.
 
 ```bash
-helm template clavex ./helm/clavex -f my-values.yaml
+helm upgrade --install clavex https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz -f my-values.yaml
 ```
 
-Before upgrading, [drain all old workers and migrate once](../../docs/release/3.2.0.md). Do not rely on rolling replacement.
-
-Candidate chart 0.3.1 defaults backend and frontend tags to appVersion **3.2.1**.
+Chart 0.2.1 defaults backend and frontend tags to appVersion **3.0.1**.
 
 See [`values.yaml`](values.yaml) for the full, commented configuration surface.
 
@@ -94,3 +92,16 @@ COMMIT;
 Use a dedicated verifier login with USAGE on audit and audit_integrity_control, SELECT on audit.integrity_checkpoints and SELECT, INSERT, UPDATE on audit_integrity_control.verified_heads only. The trusted verifier calls merkle.RecordVerifiedRetention with independently retained pins and trusted key history. Never derive trust from the snapshot itself. Restrict verifier access to the approved verification process. Never give either login access to change retention policy, holds or evidence source rows. Remove operator mappings before retiring a login.
 
 Schedule SELECT audit.maintain_retention(:'tenant'::uuid) using a direct authorized login at READ COMMITTED without SET ROLE. This removes up to 500 eligible records per transaction. Legacy expiry uses organization policy. V2 additionally requires independently verified evidence and consumes the fence on successful deletion. Retain the new fence externally and reverify before another batch. Review audit_integrity_control.retention_runs for caller and committed counts. On a refusal check holds, signatures, recovery pins and pending sealing before retrying. Never bypass these controls. A pending legacy backlog is a maintenance alert independent of application readiness. Provision V2 sealing privileges separately where activated.
+### Runtime credentials and upgrades
+
+Prefer an independently managed namespace Secret via `existingSecret`. Supply the
+same environment variable names used by the server, migration and seed jobs.
+Keep sensitive inline settings empty. An inline AbuseIPDB key still creates
+a supplemental Secret and the external Secret takes precedence for duplicate keys.
+Reserve the name `<fullname>-runtime` for the chart when using inline credentials.
+
+Inline credentials now render into a Kubernetes Secret. They remain in Helm
+release state. Restrict access to Secrets and release history and enable encryption
+at rest. Review prior ConfigMaps, retained revisions and rollback plans with
+the custodian before upgrading. An upgrade does not rotate credentials or
+erase old copies. Restart consumers after external Secret changes.

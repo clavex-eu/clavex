@@ -145,6 +145,7 @@ func (r *IDPRepository) AppleBrokerMaterial(ctx context.Context, registration *m
 
 // UpdateParams holds all fields for an identity provider update.
 type UpdateIDPParams struct {
+	OrgID             uuid.UUID
 	ID                uuid.UUID
 	Name              string
 	ProviderType      string
@@ -171,10 +172,28 @@ func (r *IDPRepository) Update(ctx context.Context, p UpdateIDPParams) (*models.
 	if p.RoleClaimMappings == nil {
 		p.RoleClaimMappings = map[string]string{}
 	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var reuse bool
+	err = tx.QueryRow(ctx, `SELECT
+ ((provider_type,client_id,authorization_url,token_url,userinfo_url) IS DISTINCT FROM ($3,$4,$5,$6,$7)
+ AND (($8 AND COALESCE(client_secret,'')<>'') OR ($9 AND COALESCE(apple_private_key,'')<>'')))
+ OR ($9 AND COALESCE(apple_private_key,'')<>'' AND
+ (apple_team_id,apple_key_id) IS DISTINCT FROM ($10,$11))
+ FROM identity_providers WHERE id=$1 AND org_id=$2 FOR UPDATE`, p.ID, p.OrgID, p.ProviderType, p.ClientID, p.AuthURL, p.TokenURL, p.UserinfoURL, p.ClientSecret == "", p.ApplePrivateKey == nil, p.AppleTeamID, p.AppleKeyID).Scan(&reuse)
+	if err != nil {
+		return nil, err
+	}
+	if reuse {
+		return nil, ErrCredentialRebind
+	}
 	var row interface{ Scan(...any) error }
 	if p.ClientSecret != "" && p.ApplePrivateKey != nil {
 		// Update secret AND Apple private key
-		row = r.pool.QueryRow(ctx, `
+		row = tx.QueryRow(ctx, `
 			UPDATE identity_providers SET
 				name=$2, provider_type=$3, client_id=$4, client_secret=$5,
 				authorization_url=$6, token_url=$7, userinfo_url=$8, scopes=$9,
@@ -190,7 +209,7 @@ func (r *IDPRepository) Update(ctx context.Context, p UpdateIDPParams) (*models.
 			p.AppleTeamID, p.AppleKeyID, p.ApplePrivateKey,
 		)
 	} else if p.ClientSecret != "" {
-		row = r.pool.QueryRow(ctx, `
+		row = tx.QueryRow(ctx, `
 			UPDATE identity_providers SET
 				name=$2, provider_type=$3, client_id=$4, client_secret=$5,
 				authorization_url=$6, token_url=$7, userinfo_url=$8, scopes=$9,
@@ -206,7 +225,7 @@ func (r *IDPRepository) Update(ctx context.Context, p UpdateIDPParams) (*models.
 			p.AppleTeamID, p.AppleKeyID,
 		)
 	} else if p.ApplePrivateKey != nil {
-		row = r.pool.QueryRow(ctx, `
+		row = tx.QueryRow(ctx, `
 			UPDATE identity_providers SET
 				name=$2, provider_type=$3, client_id=$4,
 				authorization_url=$5, token_url=$6, userinfo_url=$7, scopes=$8,
@@ -222,7 +241,7 @@ func (r *IDPRepository) Update(ctx context.Context, p UpdateIDPParams) (*models.
 			p.AppleTeamID, p.AppleKeyID, p.ApplePrivateKey,
 		)
 	} else {
-		row = r.pool.QueryRow(ctx, `
+		row = tx.QueryRow(ctx, `
 			UPDATE identity_providers SET
 				name=$2, provider_type=$3, client_id=$4,
 				authorization_url=$5, token_url=$6, userinfo_url=$7, scopes=$8,
@@ -241,6 +260,9 @@ func (r *IDPRepository) Update(ctx context.Context, p UpdateIDPParams) (*models.
 	updated, err := scanIDP(row)
 	if err != nil {
 		return nil, fmt.Errorf("update idp: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	return updated, nil
 }

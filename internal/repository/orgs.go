@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/clavex-eu/clavex/internal/models"
@@ -143,6 +144,23 @@ func (r *OrgRepository) GetIDBySlug(ctx context.Context, slug string) (uuid.UUID
 	var id uuid.UUID
 	err := queryForContext(ctx, r.pool).QueryRow(ctx, `SELECT id FROM organizations WHERE slug = $1`, slug).Scan(&id)
 	return id, err
+}
+
+// ErrCredentialRebind indicates that retaining an existing credential would
+// associate it with a different recipient.
+var ErrCredentialRebind = errors.New("destination changed: supply replacement credentials or explicitly clear them where supported")
+
+// PreserveEnrichmentCredential changes the URL without copying the credential out
+// of PostgreSQL. Re-evaluate the binding when a concurrent update commits.
+func (r *OrgRepository) PreserveEnrichmentCredential(ctx context.Context, orgID uuid.UUID, url *string) (bool, error) {
+	var present bool
+	err := r.pool.QueryRow(ctx, `UPDATE organizations SET claims_enrichment_url=$2,updated_at=NOW()
+ WHERE id=$1 AND (COALESCE(claims_enrichment_secret,'')='' OR claims_enrichment_url IS NOT DISTINCT FROM $2)
+ RETURNING COALESCE(claims_enrichment_secret,'')<>''`, orgID, url).Scan(&present)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrCredentialRebind
+	}
+	return present, err
 }
 
 // SetEnrichmentConfig updates the per-org claims-enrichment hook.

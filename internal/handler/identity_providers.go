@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -297,6 +298,7 @@ func (h *IDPHandler) Update(c echo.Context) error {
 		req.RoleClaimMappings = map[string]string{}
 	}
 	p := repository.UpdateIDPParams{
+		OrgID:             orgID,
 		ID:                id,
 		Name:              req.Name,
 		ProviderType:      req.ProviderType,
@@ -324,6 +326,9 @@ func (h *IDPHandler) Update(c echo.Context) error {
 		p.ApplePrivateKey = &req.ApplePrivateKey
 	}
 	updated, err := h.repo.Update(c.Request().Context(), p)
+	if errors.Is(err, repository.ErrCredentialRebind) {
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrCredentialRebind.Error())
+	}
 	if err != nil {
 		return echo.ErrNotFound
 	}
