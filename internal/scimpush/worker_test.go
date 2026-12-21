@@ -190,3 +190,59 @@ func TestSCIMDeliveryLifecycle(t *testing.T) {
 	require.NoError(t, pool.QueryRow(ctx, "SELECT attempts FROM identity.scim_push_pending WHERE subject_id=$1", adminUser.ID).Scan(&attempts))
 	require.Equal(t, 1, attempts)
 }
+
+type deliveryTxProbe struct {
+	pgx.Tx
+	commitErr, rollbackErr        error
+	commits, cleanups             int
+	cleanupActive, cleanupBounded bool
+}
+
+func (p *deliveryTxProbe) Commit(ctx context.Context) error {
+	p.commits++
+	return p.commitErr
+}
+func (p *deliveryTxProbe) Rollback(ctx context.Context) error {
+	p.cleanups++
+	p.cleanupActive = ctx.Err() == nil
+	_, p.cleanupBounded = ctx.Deadline()
+	return p.rollbackErr
+}
+
+func TestDeliveryTransactionRecovery(t *testing.T) {
+	storeErr := io.ErrUnexpectedEOF
+	for _, tc := range []struct {
+		name                         string
+		cancel                       bool
+		send, commit, rollback, want error
+		commits                      int
+	}{
+		{"success", false, nil, nil, pgx.ErrTxClosed, nil, 1},
+		{"cancel-in-flight", true, context.Canceled, nil, nil, context.Canceled, 0},
+		{"cancel-before-commit", true, nil, nil, nil, context.Canceled, 0},
+		{"store-unavailable", false, storeErr, nil, nil, storeErr, 0},
+		{"cleanup-uncertain", true, context.Canceled, nil, storeErr, context.Canceled, 0},
+		{"commit-uncertain", false, nil, storeErr, pgx.ErrTxClosed, storeErr, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			p := &deliveryTxProbe{commitErr: tc.commit, rollbackErr: tc.rollback}
+			err := runDeliveryTx(ctx, p, func(tx pgx.Tx) error {
+				require.Same(t, p, tx)
+				if tc.cancel {
+					cancel()
+				}
+				return tc.send
+			})
+			require.ErrorIs(t, err, tc.want)
+			if tc.rollback == storeErr {
+				require.ErrorIs(t, err, storeErr)
+			}
+			require.Equal(t, tc.commits, p.commits)
+			require.Equal(t, 1, p.cleanups)
+			require.True(t, p.cleanupActive)
+			require.True(t, p.cleanupBounded)
+		})
+	}
+}
