@@ -45,7 +45,7 @@ For the update from 3.2.2, follow the [upgrade guide](https://github.com/clavex-
 
 Integrating an application? Follow the [OIDC and PKCE guide](https://docs.clavex.eu/quickstart/oidc.html). Existing application scaffolds are separate from server installation and still require an appropriately registered client.
 
-Upgrading from v2? Read the [migration and recovery guide](https://docs.clavex.eu/releases/migrate-v2-to-v3.html) first. Migration 217 invalidates legacy experimental PQC keys only. Drain old replicas; mixed-version serving and forced schema rollback after native transition are unsupported. Snapshot recovery requires the matching configuration and KEK. Classical signing remains unchanged.
+Upgrading a listed public 1.x release or 2.0.0? Follow the [Clavex Legacy Upgrade and Migration Guide](https://docs.clavex.eu/releases/legacy-upgrade.html) to 3.2.3. Migration 217 invalidates legacy experimental PQC keys only. Drain old replicas. Mixed-version serving and forced schema rollback after native transition are unsupported. Snapshot recovery requires the matching configuration and KEK. Classical signing remains unchanged.
 
 ---
 

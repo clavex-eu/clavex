@@ -19,6 +19,8 @@ Self-service updates accept first_name and last_name only. Administrative edits 
 
 ## Moving to the recommended line
 
+For the listed 1.x releases and 2.0.0, use the [Clavex Legacy Upgrade and Migration Guide](https://docs.clavex.eu/releases/legacy-upgrade.html). It covers public installations, restore checks and migration to 3.2.3. Contact support for an individual assessment if your deployment falls outside the tested profile.
+
 Moving between lines is a separate upgrade. Do not restart older workers against a newer schema. Verify a supported starting version, serialized migration, backups, audit maintenance commissioning and forward recovery before switching lines. Do not assume a direct upgrade from every earlier version.
 
 The [security policy](../../SECURITY.md) retains the original per-release transition windows, contractual commitments, ongoing handling of previously received reports and the 90-day retirement notice requirement. This update announces no retirement. Separately versioned components retain their own maintenance schedules.
