@@ -508,8 +508,16 @@ func (r *UserRepository) CreateRole(ctx context.Context, orgID uuid.UUID, name s
 	}
 	defer tx.Rollback(ctx)
 
+	role, err := r.createRoleTx(ctx, tx, orgID, name, description)
+	if err != nil {
+		return nil, err
+	}
+	return role, tx.Commit(ctx)
+}
+
+func (r *UserRepository) createRoleTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, name string, description *string) (*models.Role, error) {
 	role := &models.Role{}
-	if err = tx.QueryRow(ctx, `
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO roles (org_id, name, description)
 		VALUES ($1, $2, $3)
 		RETURNING id, org_id, name, description, is_system, created_at
@@ -520,7 +528,7 @@ func (r *UserRepository) CreateRole(ctx context.Context, orgID uuid.UUID, name s
 	}
 
 	evRepo := NewEntityEventsRepository(r.pool)
-	if err = evRepo.AppendTx(ctx, tx, AppendParams{
+	if err := evRepo.AppendTx(ctx, tx, AppendParams{
 		OrgID:      orgID,
 		EntityType: "role",
 		EntityID:   role.ID.String(),
@@ -531,7 +539,7 @@ func (r *UserRepository) CreateRole(ctx context.Context, orgID uuid.UUID, name s
 		return nil, err
 	}
 
-	return role, tx.Commit(ctx)
+	return role, nil
 }
 
 func (r *UserRepository) ListRoles(ctx context.Context, orgID uuid.UUID) ([]*models.Role, error) {

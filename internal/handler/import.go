@@ -71,6 +71,13 @@ func (h *ImportHandler) ImportUsers(c echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, parseErr.Error())
 	}
 
+	for _, row := range rows {
+		for _, name := range splitTrimmed(row.Roles) {
+			if !mayManageRole(c, name) {
+				return echo.ErrForbidden
+			}
+		}
+	}
 	report := &ImportReport{Total: len(rows)}
 
 	for i, row := range rows {

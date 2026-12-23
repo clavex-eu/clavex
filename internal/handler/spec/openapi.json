@@ -16900,7 +16900,7 @@
     },
     "/api/v1/organizations/provision": {
       "post": {
-        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Installation superadmin required. ProvisionOrg transaction creates organization, admin, rate limits and optional SMTP/client. temp_password is generated if absent and returned once. plan is the existing provisioning DTO value (community/enterprise/cloud), not proof of a signed license or changed pricing. Organization/grace enforcement remains periodic; no immediate second-organization rejection is promised.",
+        "description": "Authenticated management HMAC bearer/session or scoped X-API-Key; OAuth/SVID access tokens are not management credentials. Cookie mutations require matching clavex_csrf/X-CSRF-Token; header credentials are exempt. Installation superadmin required. ProvisionOrg transaction creates organization, admin, rate limits and optional SMTP/client. temp_password is generated if absent and returned once. plan is the existing provisioning DTO value (community/enterprise/cloud), not proof of a signed license or changed pricing. Organization/grace enforcement remains periodic; no immediate second-organization rejection is promised. Only a verified human installation Super Admin appoints the newly created user to the local admin role in this transaction. Automated provisioning does not grant that role. A conflicting request does not reassign existing users.",
         "operationId": "orgProvision",
         "parameters": [
           {
@@ -44082,6 +44082,9 @@
               }
             },
             "description": "Storage operation failed"
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "security": [
@@ -54699,7 +54702,7 @@
             "description": "Provider absent or foreign"
           },
           "409": {
-            "description": "The requested transition conflicts with current tenant key ownership, configuration revision or lifecycle state."
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported. Existing federation registration constraints also apply."
           },
           "422": {
             "description": "DTO validation failed"
@@ -58522,6 +58525,9 @@
               }
             },
             "description": "Connection fields failed validation"
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "security": [
@@ -78612,6 +78618,9 @@
               }
             },
             "description": "Provisioning settings failed validation"
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "security": [
@@ -81732,6 +81741,9 @@
               }
             },
             "description": "Storage operation failed"
+          },
+          "409": {
+            "description": "The destination or identity changed. Supply a replacement credential or explicitly clear it when supported."
           }
         },
         "security": [

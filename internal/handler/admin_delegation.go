@@ -231,7 +231,7 @@ func (h *AdminDelegationHandler) AssignUserRole(c echo.Context) error {
 	if err != nil {
 		return echo.ErrNotFound
 	}
-	if protectedGrant(c, role.Permissions) {
+	if protectedGrant(c, role.Permissions) || len(middleware.PermissionsNotHeld(middleware.GetClaims(c), role.Permissions)) != 0 {
 		return echo.ErrForbidden
 	}
 	// Record who created the assignment.
@@ -241,7 +241,10 @@ func (h *AdminDelegationHandler) AssignUserRole(c echo.Context) error {
 			createdBy = &id
 		}
 	}
-	if err := h.repo.Assign(c.Request().Context(), orgID, userID, roleID, createdBy); err != nil {
+	if err := h.repo.AssignChecked(c.Request().Context(), orgID, userID, roleID, createdBy, role.Permissions); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return echo.ErrNotFound
+		}
 		return echo.ErrInternalServerError
 	}
 	return c.NoContent(http.StatusNoContent)

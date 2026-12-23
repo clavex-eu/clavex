@@ -40,6 +40,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "clavex.fullname" . }}
+            {{- if (include "clavex.runtimeSecretData" . | trim) }}
+            - secretRef:
+                name: {{ include "clavex.runtimeSecretName" . }}
+            {{- end }}
             {{- if .Values.existingSecret }}
             - secretRef:
                 name: {{ .Values.existingSecret }}

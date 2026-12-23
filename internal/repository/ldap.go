@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/clavex-eu/clavex/internal/crypto"
@@ -206,6 +207,7 @@ func (r *LDAPRepository) Delete(ctx context.Context, id uuid.UUID) error {
 
 // UpdateLDAPParams holds the fields that can be changed after creation.
 type UpdateLDAPParams struct {
+	OrgID      uuid.UUID
 	Name       string
 	Host       string
 	Port       int
@@ -239,11 +241,11 @@ func (r *LDAPRepository) Update(ctx context.Context, id uuid.UUID, p UpdateLDAPP
 			UPDATE ldap_connections
 			SET name=$2, host=$3, port=$4, use_tls=$5, bind_dn=$6, bind_password=$7,
 			    base_dn=$8, user_filter=$9, is_active=$10, updated_at=now()
-			WHERE id=$1
+			WHERE id=$1 AND org_id=$11
 			RETURNING id, org_id, name, host, port, use_tls, bind_dn, base_dn,
 			          user_filter, user_attr_map, is_active, last_sync_at, created_at, updated_at
 		`, id, p.Name, p.Host, p.Port, p.UseTLS, p.BindDN, encPass,
-			p.BaseDN, filter, p.IsActive).Scan(
+			p.BaseDN, filter, p.IsActive, p.OrgID).Scan(
 			&conn.ID, &conn.OrgID, &conn.Name, &conn.Host, &conn.Port, &conn.UseTLS,
 			&conn.BindDN, &conn.BaseDN, &conn.UserFilter, &conn.UserAttrMap,
 			&conn.IsActive, &conn.LastSyncAt, &conn.CreatedAt, &conn.UpdatedAt,
@@ -253,15 +255,19 @@ func (r *LDAPRepository) Update(ctx context.Context, id uuid.UUID, p UpdateLDAPP
 			UPDATE ldap_connections
 			SET name=$2, host=$3, port=$4, use_tls=$5, bind_dn=$6,
 			    base_dn=$7, user_filter=$8, is_active=$9, updated_at=now()
-			WHERE id=$1
+			WHERE id=$1 AND org_id=$10 AND (COALESCE(bind_password,'')='' OR
+ (host=$3 AND port=$4 AND use_tls=$5 AND bind_dn IS NOT DISTINCT FROM $6))
 			RETURNING id, org_id, name, host, port, use_tls, bind_dn, base_dn,
 			          user_filter, user_attr_map, is_active, last_sync_at, created_at, updated_at
 		`, id, p.Name, p.Host, p.Port, p.UseTLS, p.BindDN,
-			p.BaseDN, filter, p.IsActive).Scan(
+			p.BaseDN, filter, p.IsActive, p.OrgID).Scan(
 			&conn.ID, &conn.OrgID, &conn.Name, &conn.Host, &conn.Port, &conn.UseTLS,
 			&conn.BindDN, &conn.BaseDN, &conn.UserFilter, &conn.UserAttrMap,
 			&conn.IsActive, &conn.LastSyncAt, &conn.CreatedAt, &conn.UpdatedAt,
 		)
+	}
+	if errors.Is(err, pgx.ErrNoRows) && p.BindPass == nil {
+		return nil, ErrCredentialRebind
 	}
 	if err != nil {
 		return nil, err

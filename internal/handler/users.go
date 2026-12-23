@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -26,6 +27,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/webhook"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 	"github.com/redis/go-redis/v9"
@@ -156,6 +158,16 @@ func (h *UserHandler) Create(c echo.Context) error {
 	var req createUserRequest
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
+	}
+	// Resolve all requested roles before creating the account.
+	for _, raw := range req.RoleIDs {
+		id, e := uuid.Parse(raw)
+		if e != nil {
+			return echo.ErrBadRequest
+		}
+		if e = h.authorizeRoleGrant(c, orgID, id); e != nil {
+			return e
+		}
 	}
 	// Email policy check: enforce org-level blocklist/allowlist before creating the user.
 	if blocklist, allowlist, pErr := h.orgs.GetEmailPolicy(c.Request().Context(), orgID); pErr == nil {
@@ -580,6 +592,9 @@ func (h *UserHandler) CreateRole(c echo.Context) error {
 	if err := bindAndValidate(c, &req); err != nil {
 		return err
 	}
+	if !mayManageRole(c, req.Name) {
+		return echo.ErrForbidden
+	}
 	role, err := h.repo.CreateRole(c.Request().Context(), orgID, req.Name, req.Description)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusConflict, "role already exists")
@@ -627,6 +642,31 @@ func (h *UserHandler) DeleteRole(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+func mayManageRole(c echo.Context, name string) bool {
+	if name != "admin" && name != "super_admin" {
+		return true
+	}
+	a := middleware.GetClaims(c)
+	if a == nil || !a.IsAdmin || !middleware.IsHumanManagement(c) {
+		return false
+	}
+	return a.IsSuperAdmin || (name == "admin" && a.Permissions == nil)
+}
+
+func (h *UserHandler) authorizeRoleGrant(c echo.Context, orgID, roleID uuid.UUID) error {
+	role, err := h.repo.GetRoleByID(c.Request().Context(), roleID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return echo.ErrInternalServerError
+	}
+	if role == nil || role.OrgID != orgID {
+		return echo.ErrNotFound
+	}
+	if !mayManageRole(c, role.Name) {
+		return echo.ErrForbidden
+	}
+	return nil
+}
+
 func (h *UserHandler) AssignRole(c echo.Context) error {
 	orgID, err := uuidParam(c, "org_id")
 	if err != nil {
@@ -646,7 +686,7 @@ func (h *UserHandler) AssignRole(c echo.Context) error {
 	if _, err := h.repo.GetForOrg(ctx, userID, orgID); err != nil {
 		return echo.ErrNotFound
 	}
-	if err := h.assertRoleInOrg(ctx, roleID, orgID); err != nil {
+	if err := h.authorizeRoleGrant(c, orgID, roleID); err != nil {
 		return err
 	}
 	if err := h.repo.AssignRole(ctx, userID, roleID); err != nil {

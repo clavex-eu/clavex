@@ -442,3 +442,87 @@ func TestCrossOrgCompatibilityNormalRefresh(t *testing.T) {
 	require.NotEqual(t, tokens.RefreshToken, out.RefreshToken)
 	f.verified(t, out.AccessToken, f.org, f.client.ClientID)
 }
+func TestSEC12CredentialBinding(t *testing.T) {
+	pool := roleTestPool(t)
+	ctx := t.Context()
+	orgs := repository.NewOrgRepository(pool)
+	org, err := orgs.Create(ctx, "binding", uuid.NewString(), nil)
+	require.NoError(t, err)
+	id := org.ID
+	old, next := "https://first.example.invalid", "https://next.example.invalid"
+	initial, fresh := uuid.NewString(), uuid.NewString()
+	t.Run("enrichment", func(t *testing.T) {
+		require.NoError(t, orgs.SetEnrichmentConfig(ctx, id, &old, &initial))
+		put := func(url string, secret *string) error {
+			body := map[string]any{"url": url}
+			if secret != nil {
+				body["secret"] = *secret
+			}
+			c, _ := createRoleCtx(t, id.String(), nil, body)
+			return NewEnrichmentHandler(pool).Put(c)
+		}
+		require.NoError(t, put(old, nil))
+		require.Equal(t, http.StatusConflict, httpErr(t, put(next, nil)).Code)
+		require.NoError(t, put(old, nil))
+		require.NoError(t, put(next, &fresh))
+		require.NoError(t, put(next, nil))
+		empty := ""
+		require.NoError(t, put(old, &empty))
+	})
+	t.Run("scim", func(t *testing.T) {
+		r := repository.NewScimPushRepository(pool)
+		cfg, err := r.Create(ctx, id, "test", old, initial, []string{"user.created"})
+		require.NoError(t, err)
+		p := repository.UpdateScimPushParams{EndpointURL: &old}
+		_, err = r.Update(ctx, id, cfg.ID, p)
+		require.NoError(t, err)
+		p.EndpointURL = &next
+		_, err = r.Update(ctx, id, cfg.ID, p)
+		require.ErrorIs(t, err, repository.ErrCredentialRebind)
+		p.BearerToken = &fresh
+		_, err = r.Update(ctx, id, cfg.ID, p)
+		require.NoError(t, err)
+	})
+	t.Run("smtp", func(t *testing.T) {
+		r := repository.NewSMTPRepository(pool)
+		s := &models.SMTPSettings{OrgID: id, Host: "smtp.example.invalid", Port: 587, UseTLS: true, FromAddress: "sender@example.invalid", FromName: "Sender"}
+		_, err := r.Upsert(ctx, s, initial)
+		require.NoError(t, err)
+		s.FromName = "changed"
+		_, err = r.Upsert(ctx, s, "")
+		require.NoError(t, err)
+		s.Port = 465
+		_, err = r.Upsert(ctx, s, "")
+		require.ErrorIs(t, err, repository.ErrCredentialRebind)
+		_, err = r.Upsert(ctx, s, fresh)
+		require.NoError(t, err)
+	})
+	t.Run("ldap", func(t *testing.T) {
+		r := repository.NewLDAPRepository(pool)
+		a, err := r.Create(ctx, id, repository.CreateLDAPParams{Name: "test", Host: "ldap.example.invalid", Port: 636, UseTLS: true, BindPass: &initial, BaseDN: "dc=example,dc=invalid"})
+		require.NoError(t, err)
+		p := repository.UpdateLDAPParams{OrgID: id, Name: "rename", Host: a.Host, Port: a.Port, UseTLS: a.UseTLS, BaseDN: a.BaseDN}
+		_, err = r.Update(ctx, a.ID, p)
+		require.NoError(t, err)
+		p.Host = "second.example.invalid"
+		_, err = r.Update(ctx, a.ID, p)
+		require.ErrorIs(t, err, repository.ErrCredentialRebind)
+		p.BindPass = &fresh
+		_, err = r.Update(ctx, a.ID, p)
+		require.NoError(t, err)
+	})
+	t.Run("idp", func(t *testing.T) {
+		r := repository.NewIDPRepository(pool)
+		a, err := r.Create(ctx, &models.IdentityProvider{OrgID: id, Name: "example", ProviderType: "oidc", ClientID: "example", AuthorizationURL: old + "/authorize", TokenURL: old + "/token", Scopes: "openid", EmailClaim: "email", FirstNameClaim: "given_name", LastNameClaim: "family_name"}, initial)
+		require.NoError(t, err)
+		p := repository.UpdateIDPParams{ID: a.ID, OrgID: id, Name: "renamed", ProviderType: a.ProviderType, ClientID: a.ClientID, AuthURL: a.AuthorizationURL, TokenURL: a.TokenURL, Scopes: a.Scopes, EmailClaim: a.EmailClaim, FirstNameClaim: a.FirstNameClaim, LastNameClaim: a.LastNameClaim}
+		_, err = r.Update(ctx, p)
+		require.NoError(t, err)
+		p.TokenURL = next + "/token"
+		_, err = r.Update(ctx, p)
+		require.ErrorIs(t, err, repository.ErrCredentialRebind)
+		p.ClientSecret = fresh
+		_, err = r.Update(ctx, p)
+		require.NoError(t, err)
+	})
+}

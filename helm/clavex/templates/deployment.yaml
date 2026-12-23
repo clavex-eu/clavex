@@ -15,6 +15,7 @@ spec:
   template:
     metadata:
       annotations:
+        checksum/runtime-secret: {{ include (print $.Template.BasePath "/runtime-secret.yaml") . | sha256sum }}
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -49,6 +50,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "clavex.fullname" . }}
+            {{- if (include "clavex.runtimeSecretData" . | trim) }}
+            - secretRef:
+                name: {{ include "clavex.runtimeSecretName" . }}
+            {{- end }}
             {{- if .Values.existingSecret }}
             - secretRef:
                 name: {{ .Values.existingSecret }}
@@ -104,6 +109,10 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ include "clavex.fullname" . }}
+            {{- if (include "clavex.runtimeSecretData" . | trim) }}
+            - secretRef:
+                name: {{ include "clavex.runtimeSecretName" . }}
+            {{- end }}
             {{- if .Values.existingSecret }}
             - secretRef:
                 name: {{ .Values.existingSecret }}

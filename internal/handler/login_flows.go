@@ -188,6 +188,9 @@ func (h *LoginFlowHandler) ReplaceSteps(c echo.Context) error {
 		OrgID:  orgID,
 		Steps:  steps,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return echo.ErrNotFound
+	}
 	if err != nil {
 		return echo.ErrInternalServerError
 	}

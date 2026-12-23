@@ -75,7 +75,7 @@ func (r *LoginFlowRepository) GetActiveForClient(ctx context.Context, orgID uuid
 	var flowID uuid.UUID
 	err := r.pool.QueryRow(ctx,
 		`SELECT a.flow_id FROM identity.login_flow_client_assignments a
-		 JOIN identity.login_flows f ON f.id = a.flow_id
+		 JOIN identity.login_flows f ON f.id = a.flow_id AND f.org_id = a.org_id
 		 WHERE a.client_id = $1 AND a.org_id = $2 AND f.is_active = TRUE`,
 		clientID, orgID,
 	).Scan(&flowID)
@@ -154,7 +154,7 @@ func (r *LoginFlowRepository) ListSteps(ctx context.Context, flowID uuid.UUID) (
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, flow_id, org_id, step_type, position, config, is_active, created_at, updated_at
 		 FROM identity.login_flow_steps
-		 WHERE flow_id = $1
+		 WHERE flow_id = $1 AND org_id = (SELECT org_id FROM identity.login_flows WHERE id = $1)
 		 ORDER BY position`,
 		flowID,
 	)
@@ -201,9 +201,14 @@ func (r *LoginFlowRepository) ReplaceSteps(ctx context.Context, p UpsertStepsPar
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
+	// Serialize replacements on the tenant-owned parent even for an empty step list.
+	var parent uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM identity.login_flows WHERE id=$1 AND org_id=$2 FOR UPDATE`, p.FlowID, p.OrgID).Scan(&parent); err != nil {
+		return nil, err
+	}
 	_, err = tx.Exec(ctx,
-		`DELETE FROM identity.login_flow_steps WHERE flow_id = $1`,
-		p.FlowID,
+		`DELETE FROM identity.login_flow_steps WHERE flow_id = $1 AND org_id=$2`,
+		p.FlowID, p.OrgID,
 	)
 	if err != nil {
 		return nil, err

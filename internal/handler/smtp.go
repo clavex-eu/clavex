@@ -2,6 +2,7 @@ package handler
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -71,6 +72,9 @@ func (h *SMTPHandler) Put(c echo.Context) error {
 		IsActive:    req.IsActive,
 	}
 	out, err := h.repo.Upsert(c.Request().Context(), s, req.Password)
+	if errors.Is(err, repository.ErrCredentialRebind) {
+		return echo.NewHTTPError(http.StatusConflict, repository.ErrCredentialRebind.Error())
+	}
 	if err != nil {
 		return err
 	}

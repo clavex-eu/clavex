@@ -2,11 +2,13 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/clavex-eu/clavex/internal/crypto"
 	"github.com/clavex-eu/clavex/internal/models"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -128,10 +130,21 @@ func (r *ScimPushRepository) Update(
 		    is_active      = COALESCE($7, is_active),
 		    updated_at     = NOW()
 		WHERE id = $1 AND org_id = $2
+ AND ($4::text IS NULL OR endpoint_url=$4 OR $5::text IS NOT NULL OR COALESCE(bearer_token,'')='')
 		RETURNING `+scimPushCols,
 		id, orgID, p.Name, p.EndpointURL, encToken, p.EnabledEvents, p.IsActive,
 	)
-	return r.scanAndDecrypt(row)
+	cfg, err := r.scanAndDecrypt(row)
+	if errors.Is(err, pgx.ErrNoRows) && p.EndpointURL != nil && p.BearerToken == nil {
+		var owned bool
+		if e := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM scim_push_configs WHERE id=$1 AND org_id=$2)`, id, orgID).Scan(&owned); e != nil {
+			return nil, e
+		}
+		if owned {
+			return nil, ErrCredentialRebind
+		}
+	}
+	return cfg, err
 }
 
 func (r *ScimPushRepository) Delete(ctx context.Context, orgID, id uuid.UUID) error {

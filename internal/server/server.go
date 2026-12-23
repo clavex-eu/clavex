@@ -1127,9 +1127,9 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		adminUsers.POST("/:user_id/identity/import", identityImportH.ImportIdentity)
 
 		// User sessions (scoped to user)
-		adminUsers.GET("/:user_id/sessions", sessions.ListUserSessions)
-		adminUsers.DELETE("/:user_id/sessions", sessions.RevokeAllUserSessions)
-		adminUsers.DELETE("/:user_id/sessions/others", sessions.RevokeAllUserSessionsExcept)
+		adminUsers.GET("/:user_id/sessions", sessions.ListUserSessions, middleware.RequireResourcePermission("sessions"))
+		adminUsers.DELETE("/:user_id/sessions", sessions.RevokeAllUserSessions, middleware.RequireResourcePermission("sessions"))
+		adminUsers.DELETE("/:user_id/sessions/others", sessions.RevokeAllUserSessionsExcept, middleware.RequireResourcePermission("sessions"))
 		// Login history + anomaly signals (per user)
 		adminUsers.GET("/:user_id/login-history", loginHistoryH.ListUserLoginHistory)
 		adminUsers.GET("/:user_id/anomaly-signals", loginHistoryH.GetAnomalySignals)
@@ -1287,7 +1287,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		registerReservedOrganization(orgScoped, pool)
 
 		// LDAP connections
-		adminLDAP := orgScoped.Group("/ldap")
+		adminLDAP := orgScoped.Group("/ldap", middleware.RequireResourcePermission("identity_providers"))
 		adminLDAP.POST("", ldap.Create)
 		adminLDAP.GET("", ldap.List)
 		adminLDAP.GET("/:id", ldap.Get)

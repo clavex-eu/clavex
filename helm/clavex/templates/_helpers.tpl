@@ -122,3 +122,54 @@ for DB in ${DATABASES}; do
   echo "[geoip] ${DB}.mmdb ready ($(du -sh "${MMDB_DIR}/${DB}.mmdb" | cut -f1))"
 done
 {{- end }}
+
+{{- define "clavex.runtimeSecretName" -}}
+{{- printf "%s-runtime" (include "clavex.fullname" .) -}}
+{{- end -}}
+
+{{- define "clavex.runtimeSecretData" -}}
+  {{- if .Values.config.abuseipdbKey }}
+CLAVEX_AUTH_ABUSEIPDB_KEY: {{ .Values.config.abuseipdbKey | quote }}
+  {{- end }}
+  {{- if not .Values.existingSecret }}
+  {{- if .Values.config.databaseDSN }}
+CLAVEX_DATABASE_DSN: {{ .Values.config.databaseDSN | quote }}
+  {{- end }}
+  {{- if .Values.config.adminSecret }}
+CLAVEX_AUTH_ADMIN_SECRET: {{ .Values.config.adminSecret | quote }}
+  {{- end }}
+  {{- if .Values.config.redisPassword }}
+CLAVEX_REDIS_PASSWORD: {{ .Values.config.redisPassword | quote }}
+  {{- end }}
+  {{- if .Values.config.redisSentinelPassword }}
+CLAVEX_REDIS_SENTINEL_PASSWORD: {{ .Values.config.redisSentinelPassword | quote }}
+  {{- end }}
+  {{- if .Values.config.keyEncryptionKey }}
+CLAVEX_AUTH_KEY_ENCRYPTION_KEY: {{ .Values.config.keyEncryptionKey | quote }}
+  {{- end }}
+  {{- if .Values.config.encryptionKey }}
+CLAVEX_AUTH_ENCRYPTION_KEY: {{ .Values.config.encryptionKey | quote }}
+  {{- end }}
+  {{- if .Values.config.deviceTrustSecret }}
+CLAVEX_AUTH_DEVICE_TRUST_SECRET: {{ .Values.config.deviceTrustSecret | quote }}
+  {{- end }}
+  {{- if .Values.config.threatFeed.sharedKey }}
+CLAVEX_SHIELD_THREAT_FEED_SHARED_KEY: {{ .Values.config.threatFeed.sharedKey | quote }}
+  {{- end }}
+  {{- if .Values.fga.apiKey }}
+CLAVEX_FGA_API_KEY: {{ .Values.fga.apiKey | quote }}
+  {{- end }}
+  {{- if .Values.storage.accessKey }}
+CLAVEX_STORAGE_ACCESS_KEY: {{ .Values.storage.accessKey | quote }}
+  {{- end }}
+  {{- if .Values.storage.secretKey }}
+CLAVEX_STORAGE_SECRET_KEY: {{ .Values.storage.secretKey | quote }}
+  {{- end }}
+  {{- if .Values.pamAlerts.slackWebhookURL }}
+CLAVEX_PAM_ALERTS_SLACK_WEBHOOK_URL: {{ .Values.pamAlerts.slackWebhookURL | quote }}
+  {{- end }}
+  {{- if .Values.pamAlerts.teamsWebhookURL }}
+CLAVEX_PAM_ALERTS_TEAMS_WEBHOOK_URL: {{ .Values.pamAlerts.teamsWebhookURL | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}
