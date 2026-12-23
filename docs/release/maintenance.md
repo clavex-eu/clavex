@@ -1,10 +1,10 @@
 # Choosing a Clavex server release
 
-[Clavex 3.2.3](https://github.com/clavex-eu/clavex/releases/tag/v3.2.3) is the recommended stable release for new deployments. GitHub Latest and the server image channels latest and stable select this version. Pin the verified digest for deployment. Clavex 4.0 is in development and has no published release.
+[Clavex 3.2.4](https://github.com/clavex-eu/clavex/releases/tag/v3.2.4) is the recommended stable release for new deployments. GitHub Latest and the server image channels latest and stable select this version. Pin the verified digest for deployment. Clavex 4.0 is in development and has no published release.
 
 | Server release | Support | Public schema | Upgrade guide | Helm chart (RC) |
 |---|---|---|---|---|
-| [3.2.3](https://github.com/clavex-eu/clavex/releases/tag/v3.2.3) | Active, recommended | 231 | [From 3.2.2](https://github.com/clavex-eu/clavex/releases/download/v3.2.3/UPGRADE.md) | 0.3.2-rc.323 |
+| [3.2.4](https://github.com/clavex-eu/clavex/releases/tag/v3.2.4) | Active, recommended | 231 | [From 3.2.3](https://github.com/clavex-eu/clavex/releases/download/v3.2.4/UPGRADE.md) | 0.3.2-rc.324 |
 | [3.1.3](https://github.com/clavex-eu/clavex/releases/tag/v3.1.3) | Active | 225 | [From 3.1.2](https://github.com/clavex-eu/clavex/releases/download/v3.1.3/UPGRADE.md) | 0.2.2-rc.313 |
 | [3.0.6](https://github.com/clavex-eu/clavex/releases/tag/v3.0.6) | Security maintenance | 217 | [From 3.0.5](https://github.com/clavex-eu/clavex/releases/tag/v3.0.6) | 0.2.2-rc.306 |
 
@@ -19,7 +19,7 @@ Self-service updates accept first_name and last_name only. Administrative edits 
 
 ## Moving to the recommended line
 
-For the listed 1.x releases and 2.0.0, use the [Clavex Legacy Upgrade and Migration Guide](https://docs.clavex.eu/releases/legacy-upgrade.html). It covers public installations, restore checks and migration to 3.2.3. Contact support for an individual assessment if your deployment falls outside the tested profile.
+For the listed 1.x releases and 2.0.0, use the [Clavex Legacy Upgrade and Migration Guide](https://docs.clavex.eu/releases/legacy-upgrade.html). It covers public installations, restore checks and migration to 3.2.3. Contact support for an individual assessment if your deployment falls outside the tested profile. From the qualified 3.2.3 checkpoint, apply the [3.2.4 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.4/UPGRADE.md).
 
 Moving between lines is a separate upgrade. Do not restart older workers against a newer schema. Verify a supported starting version, serialized migration, backups, audit maintenance commissioning and forward recovery before switching lines. Do not assume a direct upgrade from every earlier version.
 
