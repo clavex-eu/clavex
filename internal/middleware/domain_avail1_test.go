@@ -287,3 +287,21 @@ func TestDomainAvail1OwnedSQL(t *testing.T) {
 		require.Equal(t, uuid.Nil, id)
 	})
 }
+
+func TestProcessProbeDomainIndependence(t *testing.T) {
+	r := &CustomDomainResolver{budgets: DomainResolutionBudgets{}.defaults(), repo: domainLookupFunc(func(context.Context, string, time.Duration, time.Duration) (*repository.CustomDomain, error) {
+		return nil, errors.New("SQL unavailable")
+	})}
+	e := echo.New()
+	e.Use(r.Middleware())
+	for _, path := range []string{"/healthz", "/readyz", "/healthz/child", "/admin"} {
+		e.GET(path, func(c echo.Context) error { return c.NoContent(204) })
+		out := httptest.NewRecorder()
+		e.ServeHTTP(out, httptest.NewRequest("GET", "https://qa.example.invalid"+path, nil))
+		want := 503
+		if path == "/healthz" || path == "/readyz" {
+			want = 204
+		}
+		require.Equal(t, want, out.Code, path)
+	}
+}

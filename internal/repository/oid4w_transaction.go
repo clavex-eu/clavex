@@ -27,7 +27,15 @@ func (r *OID4WRepository) BeginIssuance(ctx context.Context) (*OID4WRepository, 
 
 // LockIssuanceOffer serialises consumption across nodes and rechecks state after
 // obtaining the lock. NOWAIT avoids holding HTTP requests behind slow signers.
-func (r *OID4WRepository) LockIssuanceOffer(ctx context.Context, id, orgID uuid.UUID, tokenHash string) error {
+func (r *OID4WRepository) LockIssuanceOffer(ctx context.Context, id, orgID uuid.UUID, tokenHash string, reserved bool) error {
+	// As for deferred approval, a committed reservation must be able to
+	// outlast a competing eligibility check before signing. Bound the
+	// entire recheck, including any wait for a wallet grant.
+	if reserved {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
 	grant, err := r.LockWalletGrant(ctx, id, orgID)
 	if err != nil {
 		return err
@@ -35,8 +43,12 @@ func (r *OID4WRepository) LockIssuanceOffer(ctx context.Context, id, orgID uuid.
 	var status string
 	var expires time.Time
 	var actual *string
-	err = r.pool.QueryRow(ctx, `SELECT status,expires_at,access_token_hash FROM credential_offers
-	 WHERE id=$1 AND org_id=$2 FOR UPDATE NOWAIT`, id, orgID).Scan(&status, &expires, &actual)
+	query := `SELECT status,expires_at,access_token_hash FROM credential_offers
+	 WHERE id=$1 AND org_id=$2 FOR UPDATE`
+	if !reserved {
+		query += " NOWAIT"
+	}
+	err = r.pool.QueryRow(ctx, query, id, orgID).Scan(&status, &expires, &actual)
 	if err != nil {
 		return err
 	}

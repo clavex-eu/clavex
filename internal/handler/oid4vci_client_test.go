@@ -80,11 +80,9 @@ func createWalletCode(t *testing.T, f vciIssuanceFixture, id, scope string) (str
 	raw := uuid.NewString()
 	verifier := strings.Repeat("v", 43)
 	sum := sha256.Sum256([]byte(verifier))
-	// Mirror interactive login so the code carries a real pending ticket and lineage.
-	origin := repository.HumanOrigin{Pending: "login:" + uuid.NewString(), Lineage: uuid.New()}
+	origin := repository.HumanOrigin{Pending: uuid.NewString(), Lineage: uuid.New()}
 	require.NoError(t, repository.StartHuman(ctx, f.pool, f.org.ID, id, origin.Pending, time.Minute))
-	ctx = repository.WithHumanOrigin(ctx, origin)
-	require.NoError(t, repository.NewAuthCodeRepository(f.pool).Create(ctx, repository.CreateAuthCodeParams{OrgID: f.org.ID, ClientID: id, UserID: user.ID, CodeHash: oidc.HashToken(raw), RedirectURI: "https://wallet.example/callback", Scope: scope, Nonce: "test-nonce", PKCEChallenge: base64.RawURLEncoding.EncodeToString(sum[:]), PKCEMethod: "S256", ExpiresAt: time.Now().Add(time.Minute), AuthTime: time.Now().Unix()}))
+	require.NoError(t, repository.NewAuthCodeRepository(f.pool).Create(repository.WithHumanOrigin(ctx, origin), repository.CreateAuthCodeParams{OrgID: f.org.ID, ClientID: id, UserID: user.ID, CodeHash: oidc.HashToken(raw), RedirectURI: "https://wallet.example/callback", Scope: scope, Nonce: "test-nonce", PKCEChallenge: base64.RawURLEncoding.EncodeToString(sum[:]), PKCEMethod: "S256", ExpiresAt: time.Now().Add(time.Minute), AuthTime: time.Now().Unix()}))
 	return raw, verifier
 }
 func TestVCIAuthorizationCodeDeferredRefreshAndJWTBinding(t *testing.T) {

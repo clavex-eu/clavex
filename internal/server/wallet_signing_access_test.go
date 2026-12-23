@@ -29,7 +29,8 @@ func TestWalletSignerRoutesRequireInstallationSuperadmin(t *testing.T) {
 	require.NoError(t, err)
 	cfg := &config.Config{}
 	cfg.Auth.AdminSecret = "isolated-admin-secret-long-enough-for-tests"
-	srv := New(cfg, nil, nil, keys)
+	pool, rdb := denialDependencies(t)
+	srv := New(cfg, pool, rdb, keys)
 	org := uuid.NewString()
 	for _, prefix := range []string{"/api/v1/organizations/", "/api/v1/superadmin/organizations/"} {
 		for _, endpoint := range []struct{ method, path string }{{"GET", "/issuers"}, {"GET", "/vault-signers"}, {"POST", "/issuers"}, {"POST", "/issuers/generate"}, {"DELETE", "/issuers/" + uuid.NewString()}} {

@@ -100,7 +100,7 @@ data:
   {{- if .Values.config.trustedProxies }}
   CLAVEX_HTTP_TRUSTED_PROXIES: {{ join "," .Values.config.trustedProxies | quote }}
   {{- end }}
-  CLAVEX_RUN_MIGRATIONS: {{ if .Values.runMigrationsOnStartup }}"false"{{ else }}"true"{{ end }}
+  CLAVEX_RUN_MIGRATIONS: {{ if or .Values.externalMigrator .Values.runMigrationsOnStartup }}"false"{{ else }}"true"{{ end }}
   {{- if .Values.telemetry.enabled }}
   CLAVEX_TELEMETRY_ENABLED: "true"
   {{- end }}

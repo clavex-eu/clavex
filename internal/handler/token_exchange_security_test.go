@@ -229,9 +229,6 @@ func TestTokenExchangeRefreshInputsRejectedWithoutMutation(t *testing.T) {
 			if name == "foreign tenant" {
 				orgID = uuid.New()
 			}
-			if name == "expired" {
-				expiry = time.Now().Add(-time.Minute)
-			}
 			// Use a real existing foreign tenant for the FK; token ownership stays independent of caller.
 			if name == "foreign tenant" {
 				other, err := f.handler.orgs.Create(ctx, "refresh-other", "rt-"+uuid.NewString(), nil)
@@ -247,12 +244,26 @@ func TestTokenExchangeRefreshInputsRejectedWithoutMutation(t *testing.T) {
 				params.MTLSX5TS256 = "source-cert"
 			}
 			// Refresh schema requires a registered client. Create a real other client where needed.
-			if name == "foreign client" {
-				client, _, err := f.handler.clients.Create(ctx, f.org.ID, "refresh-other-"+uuid.NewString(), "other", []string{}, nil, nil, nil, nil, true)
+			if name == "foreign client" || name == "foreign tenant" {
+				client, _, err := f.handler.clients.Create(ctx, orgID, "refresh-other-"+uuid.NewString(), "other", []string{}, nil, nil, nil, nil, true)
 				require.NoError(t, err)
 				params.ClientID = client.ClientID
 			}
+			if name == "foreign tenant" {
+				foreign, err := f.handler.users.Create(ctx, orgID, uuid.NewString()+"@example.test", nil, nil)
+				require.NoError(t, err)
+				params.UserID = &foreign.ID
+			}
+			params.Pending = uuid.NewString()
+			require.NoError(t, repository.StartHuman(ctx, f.pool, orgID, params.ClientID, params.Pending, time.Minute))
 			require.NoError(t, f.handler.tokens.Create(ctx, params))
+			// A newly established human lineage must have positive lifetime.
+			// Age only the synthetic refresh record, after successful issuance.
+			if name == "expired" {
+				tag, err := f.pool.Exec(ctx, "UPDATE sessions.refresh_tokens SET expires_at=clock_timestamp()-interval '1 minute' WHERE token_hash=$1 AND org_id=$2 AND family_id=$3", params.TokenHash, orgID, params.FamilyID)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, tag.RowsAffected())
+			}
 			row, err := f.handler.tokens.GetByHash(ctx, params.TokenHash)
 			require.NoError(t, err)
 			if name == "revoked" || name == "already rotated" {
@@ -260,6 +271,7 @@ func TestTokenExchangeRefreshInputsRejectedWithoutMutation(t *testing.T) {
 			}
 			if name == "already rotated" {
 				successor := params
+				successor.Pending = ""
 				successor.TokenHash = exchangeRefreshHash(uuid.NewString())
 				successor.ReplacesID = &row.ID
 				require.NoError(t, f.handler.tokens.Create(ctx, successor))

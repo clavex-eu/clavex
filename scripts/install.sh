@@ -29,7 +29,7 @@ set -euo pipefail
 CLAVEX_DIR="${CLAVEX_DIR:-$HOME/.clavex}"
 CLAVEX_PORT="${CLAVEX_PORT:-8080}"
 CLAVEX_BASE_DOMAIN="${CLAVEX_BASE_DOMAIN:-localhost:${CLAVEX_PORT}}"
-CLAVEX_COMPOSE_URL="${CLAVEX_COMPOSE_URL:-https://github.com/clavex-eu/clavex/releases/download/v3.2.3/docker-compose.minimal.yml}"
+CLAVEX_COMPOSE_URL="${CLAVEX_COMPOSE_URL:-https://github.com/clavex-eu/clavex/releases/download/v3.2.4/docker-compose.minimal.yml}"
 COMPOSE_FILE="$CLAVEX_DIR/docker-compose.yml"
 ENV_FILE="$CLAVEX_DIR/.env"
 
@@ -109,17 +109,6 @@ else
     if [[ ! -f "$SIGNING_KEY_FILE" ]]; then
         openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$SIGNING_KEY_FILE" 2>/dev/null
         chmod 600 "$SIGNING_KEY_FILE"
-        # The Linux image runs as 65532. Never loosen access for other users.
-        # Only change the new disposable key, never an operator-supplied key.
-        if [[ $(uname -s) == Linux && $(id -u) != 65532 ]]; then
-            if [[ $(id -u) == 0 ]]; then
-                chown 65532:65532 "$SIGNING_KEY_FILE"
-            elif command -v setfacl >/dev/null 2>&1; then
-                setfacl -m u:65532:r-- "$SIGNING_KEY_FILE"
-            else
-                die "Grant the container UID 65532 read access to signing.pem or install ACL support before retrying."
-            fi
-        fi
         info "RSA signing key:  $SIGNING_KEY_FILE"
     fi
 

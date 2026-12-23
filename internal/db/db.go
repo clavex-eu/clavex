@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"golang.org/x/sync/singleflight"
 	"os"
 	"path/filepath"
 	"time"
@@ -158,7 +159,17 @@ func newPool(dsn string, maxConns, minConns int32) (*pgxpool.Pool, error) {
 
 // Migrate applies all pending up-migrations using golang-migrate.
 // The selected immutable historical lineage and future plan are embedded at compile time.
-func Migrate(pool *pgxpool.Pool) error { return MigrateWithLegacyAdmission(pool, nil) }
+var bootstrapFlights singleflight.Group
+
+// Migrate shares only concurrent, identical bootstrap requests on one pool.
+// PostgreSQL still serializes distinct pools, processes and legacy admissions.
+// Completed attempts (including failures) are never cached.
+func Migrate(pool *pgxpool.Pool) error {
+	_, err, _ := bootstrapFlights.Do(fmt.Sprintf("%p", pool), func() (any, error) {
+		return nil, MigrateWithLegacyAdmission(pool, nil)
+	})
+	return err
+}
 
 // LegacyAdmission records an operator's explicit source-lineage statement for
 // an installation predating the M1 journal. It never authorises conversion.

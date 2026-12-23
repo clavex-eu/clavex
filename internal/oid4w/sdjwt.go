@@ -107,6 +107,22 @@ type SDJWTParams struct {
 	HolderKey jwk.Key
 }
 
+// issuanceBucket preserves coarse UTC timestamps for batch unlinkability
+// (RFC 9901 section 10.1). Never round up or let a short lifetime collapse
+// at the next hour. NumericDate is emitted with whole-second precision.
+func issuanceBucket(ttl time.Duration) time.Duration {
+	switch {
+	case ttl >= 24*time.Hour:
+		return time.Hour
+	case ttl >= time.Hour:
+		return time.Minute
+	case ttl >= time.Minute:
+		return 5 * time.Second
+	default:
+		return time.Second
+	}
+}
+
 // IssueSDJWT issues an SD-JWT-VC and returns the full serialised token
 // ("issuer-jwt~disc1~disc2~") plus the individual disclosures for audit.
 func IssueSDJWT(p SDJWTParams) (string, []Disclosure, error) {
@@ -119,8 +135,8 @@ func IssueSDJWT(p SDJWTParams) (string, []Disclosure, error) {
 	if typ == "" {
 		typ = "dc+sd-jwt" // SD-JWT-VC Final §3.2.1 (SDJWTVC-3.2.1)
 	}
-	// Truncate to hour boundary — RFC 9901 §10.1 linkability prevention.
-	now := time.Now().UTC().Truncate(time.Hour)
+	issued := time.Now().UTC()
+	now := issued.Truncate(issuanceBucket(p.TTL))
 	expiry := now.Add(p.TTL)
 	if certified, ok := p.Signer.(validatingCredentialKey); ok {
 		deadline, err := certified.signer.validate("")
@@ -133,6 +149,12 @@ func IssueSDJWT(p SDJWTParams) (string, []Disclosure, error) {
 		if deadline.Before(expiry) {
 			expiry = deadline
 		}
+	}
+
+	expiry = expiry.Truncate(time.Second)
+	// Preserve already expired low-level fixtures. Positive policy lifetimes must remain usable.
+	if p.TTL > 0 && !expiry.After(issued) {
+		return "", nil, fmt.Errorf("no remaining SD-JWT validity within issuance policy")
 	}
 
 	disclosures := make([]Disclosure, 0, len(p.DisclosableClaims))
@@ -150,8 +172,6 @@ func IssueSDJWT(p SDJWTParams) (string, []Disclosure, error) {
 	builder := jwt.NewBuilder().
 		Issuer(p.Issuer).
 		Subject(p.Subject).
-		IssuedAt(now).
-		Expiration(expiry).
 		Claim("vct", p.VCT).
 		Claim("_sd_alg", sdAlg).
 		Claim("_sd", sdHashes)
@@ -159,6 +179,9 @@ func IssueSDJWT(p SDJWTParams) (string, []Disclosure, error) {
 	for k, v := range p.PlainClaims {
 		builder = builder.Claim(k, v)
 	}
+
+	// Policy timestamps take precedence over mapped attributes.
+	builder = builder.IssuedAt(now).Expiration(expiry)
 
 	// cnf.jwk — key binding per SD-JWT §4.1.2 (SDJWT-4.1.2).
 	// Embed the wallet's public key so verifiers can bind the credential to the

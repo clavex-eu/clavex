@@ -760,14 +760,11 @@ func (h *OID4VCIHandler) Credential(c echo.Context) error {
 			return echo.ErrServiceUnavailable
 		}
 		defer issuer.checkReservation(hold)
-		h, tx, txErr = issuer.beginCredentialIssuance(ctx, offer, tokenHash)
+		h, tx, txErr = issuer.beginOfferTransaction(ctx, offer, tokenHash, hold)
 		if txErr != nil {
 			return writeIssuanceError(c, txErr)
 		}
 		defer tx.Rollback(ctx)
-		if err := h.repo.LockReservation(ctx, hold); err != nil {
-			return writeIssuanceError(c, err)
-		}
 	}
 
 	// ── Deferred issuance (OID4VCI Final §11) ────────────────────────────────
@@ -972,14 +969,11 @@ func (h *OID4VCIHandler) BatchCredential(c echo.Context) error {
 			return echo.ErrServiceUnavailable
 		}
 		defer issuer.checkReservation(hold)
-		h, tx, txErr = issuer.beginCredentialIssuance(ctx, offer, tokenHash)
+		h, tx, txErr = issuer.beginOfferTransaction(ctx, offer, tokenHash, hold)
 		if txErr != nil {
 			return writeIssuanceError(c, txErr)
 		}
 		defer tx.Rollback(ctx)
-		if err := h.repo.LockReservation(ctx, hold); err != nil {
-			return writeIssuanceError(c, err)
-		}
 	}
 
 	responses := make([]batchCredentialItem, 0, len(batchProofs))

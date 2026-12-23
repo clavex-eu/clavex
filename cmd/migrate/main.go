@@ -21,6 +21,7 @@ import (
 	"github.com/clavex-eu/clavex/internal/federation"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"os"
 	"strconv"
 
@@ -110,6 +111,18 @@ func main() {
 		var admission *db.LegacyAdmission
 		if *lineage != "" || *from != 0 || *fingerprint != "" {
 			admission = &db.LegacyAdmission{Lineage: *lineage, Version: *from, HistorySHA256: *fingerprint}
+		}
+		// Queue independent up processes before WithInstance initializes the ledger.
+		// Never borrow a runtime pool slot or relax the driver's lock timeout.
+		// A dead writer releases this session lock. Admission still runs in full.
+		ctx := context.Background()
+		gate, err := pgx.ConnectConfig(ctx, mgr.Pool.Config().ConnConfig.Copy())
+		if err != nil {
+			log.Fatal().Err(err).Msg("migration coordinator unavailable")
+		}
+		defer gate.Close(ctx)
+		if _, err = gate.Exec(ctx, "SELECT pg_advisory_lock(1129070936, 23101)"); err != nil {
+			log.Fatal().Err(err).Msg("migration coordinator lock failed")
 		}
 		if err := db.MigrateWithLegacyAdmission(mgr.Pool, admission); err != nil {
 			log.Fatal().Err(err).Msg("migrate up failed")

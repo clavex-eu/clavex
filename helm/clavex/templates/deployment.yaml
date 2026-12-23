@@ -35,9 +35,9 @@ spec:
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- $geoipAuto := and .Values.geoip.enabled .Values.geoip.autoUpdate.enabled }}
-      {{- if or .Values.runMigrationsOnStartup $geoipAuto }}
+      {{- if or (and .Values.runMigrationsOnStartup (not .Values.externalMigrator)) $geoipAuto }}
       initContainers:
-        {{- if .Values.runMigrationsOnStartup }}
+        {{- if and .Values.runMigrationsOnStartup (not .Values.externalMigrator) }}
         - name: migrate
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -153,6 +153,10 @@ spec:
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}
           readinessProbe:

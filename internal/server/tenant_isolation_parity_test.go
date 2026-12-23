@@ -8,10 +8,13 @@ import (
 	"github.com/clavex-eu/clavex/internal/config"
 	"github.com/clavex-eu/clavex/internal/oidc"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,8 +28,9 @@ func parityRouteFixture(t *testing.T) (*Server, *config.Config) {
 	require.NoError(t, err)
 	cfg := &config.Config{}
 	cfg.Auth.AdminSecret = "isolated-route-evidence-secret-at-least-32"
-	cache := oidc.NewOrgSignerCacheFromKEK(nil, [32]byte{42}, signer)
-	srv := New(cfg, nil, nil, signer, cache)
+	pool, rdb := denialDependencies(t)
+	cache := oidc.NewOrgSignerCacheFromKEK(pool, [32]byte{42}, signer)
+	srv := New(cfg, pool, rdb, signer, cache)
 	return srv, cfg
 }
 
@@ -65,4 +69,25 @@ func TestFederationAdministrationDenials(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The mounted routes exercise rate limiting and login history before authorization.
+func denialDependencies(t *testing.T) (*pgxpool.Pool, *redis.Client) {
+	t.Helper()
+	dsn, redisURL := os.Getenv("TEST_DATABASE_URL"), os.Getenv("TEST_REDIS_URL")
+	if dsn == "" || redisURL == "" {
+		t.Fatal("requires isolated PostgreSQL and Redis")
+	}
+	dbConfig, err := pgxpool.ParseConfig(dsn)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(dbConfig.ConnConfig.Database, "clavex_rel03_"))
+	dbConfig.ConnConfig.RuntimeParams["search_path"] = "identity,sessions,audit,public"
+	pool, err := pgxpool.NewWithConfig(t.Context(), dbConfig)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	opts, err := redis.ParseURL(redisURL)
+	require.NoError(t, err)
+	rdb := redis.NewClient(opts)
+	t.Cleanup(func() { _ = rdb.Close() })
+	return pool, rdb
 }

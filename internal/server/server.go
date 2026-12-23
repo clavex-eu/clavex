@@ -574,7 +574,15 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		WithConfig(cfg)
 	// Health / readiness (no auth)
 	e.GET("/healthz", health.Liveness)
-	e.GET("/readyz", health.Readiness)
+	e.GET("/readyz", func(c echo.Context) error {
+		ctx, cancel := context.WithTimeout(c.Request().Context(), time.Second)
+		defer cancel()
+		if rdb == nil || rdb.Ping(ctx).Err() != nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"status": "unavailable", "reason": "cache unavailable"})
+		}
+		c.SetRequest(c.Request().WithContext(ctx))
+		return health.Readiness(c)
+	})
 	// Prometheus metrics — protected by token or network policy in production
 	e.GET("/metrics", echo.WrapHandler(promhttp.HandlerFor(metrics.Registry(), promhttp.HandlerOpts{
 		Registry: metrics.Registry(),
@@ -947,12 +955,14 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 	}
 
 	// ── OID4VP endpoints under /api/v1 (for frontend API client compatibility) ──
-	apiTenant := e.Group("/api/v1/:org_slug", tenantBudget)
+	// Echo adds a wildcard fallback for groups with middleware. Scope that
+	// fallback to wallet paths so unrelated admin requests retain their JWT gate.
+	apiTenant := e.Group("/api/v1/:org_slug/wallet", tenantBudget)
 	{
-		apiTenant.POST("/wallet/request", oid4vpH.CreateRequest)
-		apiTenant.GET("/wallet/request/:req_id", oid4vpH.GetRequest)
-		apiTenant.GET("/wallet/request/:req_id/qr", oid4vpH.RequestQR)
-		apiTenant.POST("/wallet/response", oid4vpH.Response)
+		apiTenant.POST("/request", oid4vpH.CreateRequest)
+		apiTenant.GET("/request/:req_id", oid4vpH.GetRequest)
+		apiTenant.GET("/request/:req_id/qr", oid4vpH.RequestQR)
+		apiTenant.POST("/response", oid4vpH.Response)
 	}
 
 	registerReservedSystem(e, pool)

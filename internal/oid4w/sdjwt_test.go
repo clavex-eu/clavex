@@ -4,8 +4,10 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"github.com/lestrrat-go/jwx/v2/jwt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/lestrrat-go/jwx/v2/jwa"
@@ -261,5 +263,39 @@ func TestHashToken_IsHex(t *testing.T) {
 	for _, ch := range h {
 		assert.True(t, (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'),
 			"expected hex character, got %q", ch)
+	}
+}
+
+func TestSDJWTIssuanceClock(t *testing.T) {
+	p := baseParams(t)
+	p.PlainClaims["iat"] = time.Unix(1, 0)
+	p.PlainClaims["exp"] = time.Unix(4102444800, 0)
+	for _, tc := range []struct{ ttl, grid time.Duration }{
+		{30 * time.Second, time.Second}, {time.Minute, 5 * time.Second}, {3599 * time.Second, 5 * time.Second}, {time.Hour, time.Minute}, {3601 * time.Second, time.Minute}, {24 * time.Hour, time.Hour},
+	} {
+		for _, offset := range []time.Duration{-500 * time.Millisecond, 0, 500 * time.Millisecond} {
+			t.Run(tc.ttl.String()+"/"+offset.String(), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					p.TTL = tc.ttl
+					hour := time.Now().UTC().Truncate(time.Hour).Add(time.Hour)
+					time.Sleep(time.Until(hour.Add(offset)))
+					start := time.Now().UTC()
+					raw, _, err := IssueSDJWT(p)
+					require.NoError(t, err)
+					compact, _, _ := strings.Cut(raw, "~")
+					token, err := jwt.Parse([]byte(compact), jwt.WithKey(p.Alg, p.Signer.Public()))
+					require.NoError(t, err)
+					require.Equal(t, start.Truncate(tc.grid), token.IssuedAt().UTC())
+					exp := token.Expiration()
+					require.Equal(t, tc.ttl, exp.Sub(token.IssuedAt()))
+					require.LessOrEqual(t, exp.Sub(start), tc.ttl)
+					require.Greater(t, exp.Sub(start), tc.ttl-tc.grid)
+					time.Sleep(time.Until(exp) - time.Millisecond)
+					require.NoError(t, validateCredentialTimes(compact))
+					time.Sleep(time.Millisecond)
+					require.ErrorContains(t, validateCredentialTimes(compact), "exp")
+				})
+			})
+		}
 	}
 }

@@ -131,6 +131,10 @@ func boundedDomainCache(client redis.UniversalClient, budget time.Duration) redi
 func (r *CustomDomainResolver) Middleware() echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
+			// Only exact, mounted, process-level probes are tenant independent.
+			if c.Request().Method == "GET" && c.Path() == c.Request().URL.Path && (c.Path() == "/healthz" || c.Path() == "/readyz") {
+				return next(c)
+			}
 			host := normaliseHost(c.Request().Host)
 			if host == "" {
 				return next(c)

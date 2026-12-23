@@ -14,12 +14,22 @@ import (
 )
 
 func (h *OID4VCIHandler) beginCredentialIssuance(ctx context.Context, offer *models.CredentialOffer, tokenHash string) (*OID4VCIHandler, pgx.Tx, error) {
+	return h.beginOfferTransaction(ctx, offer, tokenHash, nil)
+}
+
+func (h *OID4VCIHandler) beginOfferTransaction(ctx context.Context, offer *models.CredentialOffer, tokenHash string, hold *repository.CapacityHold) (*OID4VCIHandler, pgx.Tx, error) {
 	repo, tx, err := h.repo.BeginIssuance(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
 	if offer != nil {
-		if err := repo.LockIssuanceOffer(ctx, offer.ID, offer.OrgID, tokenHash); err != nil {
+		if err := repo.LockIssuanceOffer(ctx, offer.ID, offer.OrgID, tokenHash, hold != nil); err != nil {
+			_ = tx.Rollback(ctx)
+			return nil, nil, err
+		}
+	}
+	if hold != nil {
+		if err := repo.LockReservation(ctx, hold); err != nil {
 			_ = tx.Rollback(ctx)
 			return nil, nil, err
 		}

@@ -24,7 +24,7 @@ frontend:
   image:
     repository: ghcr.io/clavex-eu/clavex-frontend
     pullPolicy: IfNotPresent
-    tag: ""
+    tag: "3.2.1"
   resources:
     requests:
       cpu: 50m
@@ -139,9 +139,16 @@ livenessProbe:
   initialDelaySeconds: 10
   periodSeconds: 15
 
-readinessProbe:
+startupProbe:
   httpGet:
     path: /healthz
+    port: http
+  periodSeconds: 2
+  failureThreshold: 30
+
+readinessProbe:
+  httpGet:
+    path: /readyz
     port: http
   initialDelaySeconds: 5
   periodSeconds: 10
@@ -433,6 +440,8 @@ seed:
 
 ## ── Init containers (e.g. run migrations) ────────────────────────────────────
 runMigrationsOnStartup: true
+# Operator must finish an independent migration job before starting restricted replicas.
+externalMigrator: false
 
 ## ── Database backup ──────────────────────────────────────────────────────────
 # CronJob that runs pg_dump, compresses with gzip, and uploads to S3 / MinIO.

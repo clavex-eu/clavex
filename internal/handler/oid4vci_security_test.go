@@ -630,3 +630,51 @@ func TestVCIDeferredOwnerProgress(t *testing.T) {
 	require.Equal(t, "committed", state)
 	require.Equal(t, 1, n)
 }
+
+func TestVCIReservedOfferRecheck(t *testing.T) {
+	for _, consumed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("consumed=%t", consumed), func(t *testing.T) {
+			f := vciFixture(t)
+			ctx := t.Context()
+			offer, raw := f.offer(t)
+			hash := hashToken(raw)
+			h, tx, err := f.h.beginCredentialIssuance(ctx, offer, hash)
+			require.NoError(t, err)
+			defer tx.Rollback(ctx)
+			digest := sha256.Sum256([]byte("test reservation"))
+			hold, err := h.repo.ReserveCapacity(ctx, f.org.ID, offer.ID, f.cfg.ID, hash, "immediate", digest[:], 1, false)
+			require.NoError(t, err)
+			require.NotNil(t, hold)
+			require.NoError(t, tx.Commit(ctx))
+
+			other, blocker, err := f.h.beginCredentialIssuance(ctx, offer, hash)
+			require.NoError(t, err)
+			defer blocker.Rollback(ctx)
+			pid := int32(blocker.Conn().PgConn().PID())
+			done := make(chan error, 1)
+			go func() {
+				_, recheck, err := f.h.beginOfferTransaction(ctx, offer, hash, hold)
+				if err == nil {
+					err = recheck.Rollback(ctx)
+				}
+				done <- err
+			}()
+			require.Eventually(t, func() bool {
+				var waiting bool
+				return f.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))`, pid).Scan(&waiting) == nil && waiting
+			}, 3*time.Second, 10*time.Millisecond)
+			if consumed {
+				require.NoError(t, other.repo.MarkOfferUsed(ctx, offer.ID))
+			}
+			require.NoError(t, blocker.Commit(ctx))
+			if consumed {
+				require.ErrorIs(t, <-done, pgx.ErrNoRows)
+			} else {
+				require.NoError(t, <-done)
+			}
+			var n int
+			require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM identity.issuance_requests WHERE org_id=$1 AND state='reserved'`, f.org.ID).Scan(&n))
+			require.Equal(t, 1, n)
+		})
+	}
+}

@@ -3,11 +3,13 @@
 Self-hosted Identity & Access Management — OIDC, OAuth 2.0, SAML 2.0, SCIM 2.0,
 FAPI 2.0, and the eIDAS 2.0 / EU Digital Identity Wallet stack.
 
-```bash
-helm upgrade --install clavex https://github.com/clavex-eu/clavex/releases/download/v3.0.1/clavex-0.2.1.tgz -f my-values.yaml
-```
+Use chart 0.3.2-rc.324 with the matching helm-images-3.2.4.yaml overlay and verified 3.2.4 artifacts only after release approval. Pin the server and console separately. For retained values, apply the probe upgrade procedure in UPGRADE.md before admitting traffic.
 
-Chart 0.2.1 defaults backend and frontend tags to appVersion **3.0.1**.
+For a matching candidate image, default init containers coordinate concurrent up operations through PostgreSQL. Use a direct database session. A waiting process needs a dedicated connection until admission. The existing migration driver still validates lineage, integrity and the clean version. Stop old writers before upgrading.
+
+For least privilege, run one separate job with the migration owner and wait for successful completion. Set externalMigrator=true and use existingSecret with a restricted runtime DSN. Remove any conflicting CLAVEX_RUN_MIGRATIONS override. Never expose the migration DSN to restricted pods. Check rendered values before upgrading, especially if reusing existing probe overrides.
+
+Startup checks that the HTTP server is listening after admission. Liveness uses /healthz. Readiness uses /readyz with SQL and Redis. Resume consumers only after a separate reconciliation of revocations and custody.
 
 See [`values.yaml`](values.yaml) for the full, commented configuration surface.
 

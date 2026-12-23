@@ -330,7 +330,7 @@ func (r *DevicePKIRepository) CreateEnrollmentSecret(ctx context.Context, orgID,
 	hash := hashDeviceSecret(raw)
 	const q = `
 		INSERT INTO device_enrollment_secrets (org_id, device_id, secret_hash, expires_at, created_by)
-		VALUES ($1,$2,$3,NOW()+($4 || ' seconds')::interval,$5)
+		VALUES ($1,$2,$3,NOW()+make_interval(secs => $4::bigint),$5)
 		RETURNING id, org_id, device_id, status, expires_at, used_at, revoked_at, created_by, created_at`
 	var s DeviceEnrollmentSecret
 	err = r.pool.QueryRow(ctx, q, orgID, deviceID, hash, int(ttl.Seconds()), createdBy).Scan(
