@@ -1,0 +1,83 @@
+name: Console evidence signing
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Reviewed main commit
+        required: true
+        type: string
+permissions: {}
+jobs:
+  sign:
+    if: github.repository == 'clavex-eu/clavex' && github.actor == 'fcraviolatti' && github.triggering_actor == github.actor && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha && inputs.approved_sha == github.sha && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      - name: Materialize reviewed statements and check the exact allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          cd evidence
+          cat > ../allowed <<'SUMS'
+          19a3c79b3fefedcceabf36c399bef17dd7ea0ed6301397bc0b255a5cd3573ea6  console-3.2.2.json
+          0e6654effc2eb130961eb85432c8259c8ef819bf3a09947901810ae2421bd861  console-3.1.1.json
+          c918bdb3ece5b1339419f5e95a956217af443808238816ecb0e0e1cd342efb12  console-3.0.3.json
+          SUMS
+          cat > console-3.2.2.json <<'END'
+          {"_type":"https://in-toto.io/Statement/v1","predicate":{"platforms":{"amd64":{"3.2.4-amd64.cdx.json":"03c6ef0209b7e4d06380d11c251b317b71673505eab1b40196d57eb193ea157c","3.2.4-amd64.notices":"cd04cfd9f27523314d77d2e9ce4400e2b8db6aa5b426d5399aa2af557b561121","3.2.4-bundle.cdx.json":"16f7cdc91bcea2ad62ca5d956161a457174f46df7db036a87bce0776d7880eeb","axios-324.patch":"aa1776b98d43f18a4cd443d2c67fabfc542a33768d6106ff216eb86fdd2a1d8c"},"arm64":{"3.2.4-arm64.cdx.json":"1f963ecdc2da6b664cb90a7a73d72a8e9459641a314a99e93cfe36c8dfa9de74","3.2.4-arm64.notices":"cd04cfd9f27523314d77d2e9ce4400e2b8db6aa5b426d5399aa2af557b561121","3.2.4-bundle.cdx.json":"16f7cdc91bcea2ad62ca5d956161a457174f46df7db036a87bce0776d7880eeb","axios-324.patch":"aa1776b98d43f18a4cd443d2c67fabfc542a33768d6106ff216eb86fdd2a1d8c"}},"revision":"8f7dc227d139e79f716eb164200e636e8f170886","scope":"Reviewed local OCI build inputs, not a registry publication or hosted build.","source":"https://github.com/clavex-eu/clavex"},"predicateType":"https://clavex.eu/attestations/console-inputs/v1","subject":[{"digest":{"sha256":"7270e9628273510aa105d417389c02f5f5758ca6641adc2f4fbcba41c5782474"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.2.2"},{"digest":{"sha256":"697851163e6833968701b6435e3ec386b06c230ae0a29212d375634fe0607156"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.2.2#linux/amd64"},{"digest":{"sha256":"344bac49e2cc13d24dbe93e9bb9b464613e1ca64b2e37c0b058de54f6177715a"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.2.2#linux/arm64"}]}
+          END
+          cat > console-3.1.1.json <<'END'
+          {"_type":"https://in-toto.io/Statement/v1","predicate":{"platforms":{"amd64":{"3.1.3-amd64.cdx.json":"a8f01b90a673a9ac0b15fc7343d098923d1613e40f3b6a52d124b4715b4d9bf0","3.1.3-amd64.notices":"cd04cfd9f27523314d77d2e9ce4400e2b8db6aa5b426d5399aa2af557b561121","3.1.3-bundle.cdx.json":"16f7cdc91bcea2ad62ca5d956161a457174f46df7db036a87bce0776d7880eeb","axios-3.1.3.patch":"8cf39ce518276cf37dd5528ee0fcf0b2cd1c7213d52f60acd0f222c6e9ccd3ff"},"arm64":{"3.1.3-arm64.cdx.json":"2036520d7bbed6f68884311468937c67af2299802dbdb591b9ed71efee36e0f3","3.1.3-arm64.notices":"1c204e46f15a2a3cf64d4c5ea7e61e0a255cb2b08bce2a489ab0c7db7f703e07","3.1.3-bundle.cdx.json":"16f7cdc91bcea2ad62ca5d956161a457174f46df7db036a87bce0776d7880eeb","axios-3.1.3.patch":"8cf39ce518276cf37dd5528ee0fcf0b2cd1c7213d52f60acd0f222c6e9ccd3ff"}},"revision":"b3d9c577c95839f68d5af7741c0ec5f4fb76185a","scope":"Reviewed local OCI build inputs, not a registry publication or hosted build.","source":"https://github.com/clavex-eu/clavex"},"predicateType":"https://clavex.eu/attestations/console-inputs/v1","subject":[{"digest":{"sha256":"aeb9d0b1d642f9db06d25b20470e29378c995e924cb004b57c1a42c80630db4d"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.1.1"},{"digest":{"sha256":"6643798812bf151c779575cffc3a3cb26f96c7993500aa9ef30cc8678e7cc22a"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.1.1#linux/amd64"},{"digest":{"sha256":"270cf5c95c21a18134e541a3635b2310d69e8339a5dca3fed636ba7a081ce48e"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.1.1#linux/arm64"}]}
+          END
+          cat > console-3.0.3.json <<'END'
+          {"_type":"https://in-toto.io/Statement/v1","predicate":{"platforms":{"amd64":{"3.0.6-amd64.cdx.json":"a8f01b90a673a9ac0b15fc7343d098923d1613e40f3b6a52d124b4715b4d9bf0","3.0.6-amd64.notices":"91046d2ec0fccb424fe0519b858c4c43337faf24bbce123b597e30381ced11c4","3.0.6-bundle.cdx.json":"16f7cdc91bcea2ad62ca5d956161a457174f46df7db036a87bce0776d7880eeb","axios-3.0.6.patch":"e8e413f207d18ff7669afc86714a490a58385e9414fbd5b1e4223b996e46dabc"}},"revision":"4900feee3ff6e924b267d9996d5fc253d80d1da0","scope":"Reviewed local OCI build inputs, not a registry publication or hosted build.","source":"https://github.com/clavex-eu/clavex"},"predicateType":"https://clavex.eu/attestations/console-inputs/v1","subject":[{"digest":{"sha256":"32fdc9beca1453082f6ea9c04302a4b15584b6f951c0d0335d5bae4a46eb5a73"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.0.3"},{"digest":{"sha256":"4f4a0a18e133c0a8091529574ebd52b691b04006fb2662f76dd20168bb443f9c"},"name":"ghcr.io/clavex-eu/clavex-frontend:3.0.3#linux/amd64"}]}
+          END
+          sha256sum --strict -c ../allowed
+      - name: Sign only reviewed statements
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto "=https" -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
+          echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
+          chmod 700 cosign
+          cd evidence
+          while read -r hash file; do
+            test "$(sha256sum "$file" | cut -d' ' -f1)" = "$hash"
+            ../cosign sign-blob --yes --bundle "$file.sigstore.json" "$file" </dev/null
+          done < ../allowed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: console-evidence
+          path: evidence/*.json
+          if-no-files-found: error
+  verify:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: console-evidence
+          path: evidence
+      - name: Verify subject digests, certificate identity and transparency bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto "=https" -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
+          echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
+          chmod 700 cosign
+          cd evidence
+          cat > ../allowed <<'SUMS'
+          19a3c79b3fefedcceabf36c399bef17dd7ea0ed6301397bc0b255a5cd3573ea6  console-3.2.2.json
+          0e6654effc2eb130961eb85432c8259c8ef819bf3a09947901810ae2421bd861  console-3.1.1.json
+          c918bdb3ece5b1339419f5e95a956217af443808238816ecb0e0e1cd342efb12  console-3.0.3.json
+          SUMS
+          sha256sum --strict -c ../allowed
+          test "$(find . -type f | wc -l)" = 6
+          while read -r hash file; do
+            ../cosign verify-blob --bundle "$file.sigstore.json" --certificate-identity 'https://github.com/clavex-eu/clavex/.github/workflows/console-sign.yml@refs/heads/main' --certificate-oidc-issuer https://token.actions.githubusercontent.com "$file"
+          done < ../allowed
