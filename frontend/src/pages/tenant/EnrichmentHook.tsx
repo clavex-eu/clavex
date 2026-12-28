@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
 import api from '@/lib/api'
+import { destinationError } from '@/lib/errors'
 import toast from 'react-hot-toast'
 import { Zap, Trash2, Eye, EyeOff } from 'lucide-react'
 import { Button, Card, Input, PageHeader, Spinner, AlertBanner } from '@/components/ui'
@@ -41,7 +42,7 @@ export default function EnrichmentHookPage() {
       toast.success('Enrichment hook saved')
       setForm((f) => ({ ...f, secret: '' }))
     },
-    onError: () => toast.error('Failed to save enrichment hook'),
+    onError: (error) => toast.error(destinationError(error, 'bearer secret', 'Failed to save enrichment hook'), { duration: 12000 }),
   })
 
   const remove = useMutation({
@@ -109,7 +110,7 @@ export default function EnrichmentHookPage() {
             placeholder={data?.has_secret ? '••••••••  (unchanged)' : 'Optional — sent as Authorization: Bearer …'}
             value={form.secret}
             onChange={(e) => setForm((f) => ({ ...f, secret: e.target.value }))}
-            hint="Leave blank to keep the existing secret. Set to empty to clear it."
+            hint="Leave blank only for the same destination. Supply a new secret when moving a protected hook."
           />
           <Button aria-label="Show or hide credential" variant="secondary"
             type="button"

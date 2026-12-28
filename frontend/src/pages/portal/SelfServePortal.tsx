@@ -240,28 +240,31 @@ export function SSOTab({ orgId }: { orgId: string }) {
 // ── SCIM tab ──────────────────────────────────────────────────────────────────
 
 export function SCIMTab({ orgId }: { orgId: string }) {
+  const slug = useAuthStore(s => s.orgSlug)
   const qc = useQueryClient()
   const [revealed, setRevealed] = useState<string | null>(null)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['portal-scim', orgId],
-    queryFn: () => api.get(`/organizations/${orgId}/scim/tokens`).then(r => r.data),
+    queryFn: () => api.get(`/organizations/${orgId}/scim/tokens?includeProfile=true`).then(r => r.data),
   })
 
   const createMut = useMutation({
-    mutationFn: () => api.post(`/organizations/${orgId}/scim/tokens`, { name: 'IT Admin token' }).then(r => r.data),
+    retry: false,
+    mutationFn: (inventory: boolean) => api.post(`/organizations/${orgId}/scim/tokens${inventory ? '/inventory' : ''}`, { label: inventory ? 'Read-only inventory' : 'IT Admin token' }).then(r => r.data),
     onSuccess: (d) => { setRevealed(d.token ?? d.raw_token ?? null); qc.invalidateQueries({ queryKey: ['portal-scim', orgId] }) },
-    onError: () => toast.error('Failed to create SCIM token'),
+    onError: () => toast.error('Issuance not confirmed. Refresh the list before trying again.'),
   })
 
   const deleteMut = useMutation({
+    retry: false,
     mutationFn: (id: string) => api.delete(`/organizations/${orgId}/scim/tokens/${id}`),
-    onSuccess: () => { toast.success('Token revoked'); qc.invalidateQueries({ queryKey: ['portal-scim', orgId] }) },
-    onError: () => toast.error('Failed to revoke token'),
+    onSuccess: () => { setRevealed(null); toast.success('Token revoked'); qc.invalidateQueries({ queryKey: ['portal-scim', orgId] }) },
+    onError: () => toast.error('Revocation not confirmed. Refresh the list and check access.'),
   })
 
-  const tokens: Array<{ id: string; name: string; created_at: string }> = Array.isArray(data) ? data : (data?.data ?? [])
-  const scimEndpoint = `${window.location.origin}/scim/v2/${orgId}`
+  const tokens: Array<{ id: string; label: string; profile?: string; created_at: string }> = Array.isArray(data) ? data : (data?.data ?? [])
+  const scimEndpoint = slug ? `${window.location.origin}/${encodeURIComponent(slug)}/scim/v2` : ''
 
   return (
     <div>
@@ -302,11 +305,15 @@ export function SCIMTab({ orgId }: { orgId: string }) {
         </div>
       )}
 
-      <Button  variant="primary" style={{ ...btn('primary'), marginBottom: 16 }} onClick={() => createMut.mutate()} disabled={createMut.isPending}>
-        <Plus size={14} /> {createMut.isPending ? 'Generating…' : 'Generate New Token'}
+      <Button  variant="primary" style={{ ...btn('primary'), marginBottom: 16 }} onClick={() => createMut.mutate(false)} disabled={createMut.isPending || !!revealed}>
+        <Plus size={14} /> {createMut.isPending ? 'Generating…' : 'Generate provisioning token'}
       </Button>
 
-      {isLoading ? <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>Loading…</p> : (
+      <Button variant="secondary" onClick={() => createMut.mutate(true)} disabled={createMut.isPending || !!revealed}>
+        Generate read-only inventory token
+      </Button>
+      <p>Inventory permits reading users, groups and direct memberships only. Provisioning can change directory data.</p>
+      {isError ? <p role="alert">Could not load token metadata. Refresh before making changes.</p> : isLoading ? <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>Loading…</p> : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {tokens.length === 0 && (
             <p style={{ fontSize: 13, color: 'var(--ui-muted)' }}>No active SCIM tokens. Generate one to start syncing.</p>
@@ -314,7 +321,7 @@ export function SCIMTab({ orgId }: { orgId: string }) {
           {tokens.map(t => (
             <Card key={t.id} style={{ ...card, display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ flex: 1 }}>
-                <span style={{ fontSize: 13, fontWeight: 700 }}>{t.name}</span>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>{t.label} · {t.profile === 'inventory-v1' ? 'Read-only inventory' : t.profile === 'provisioning' ? 'Provisioning' : 'Profile unavailable'}</span>
                 <p style={{ fontSize: 11, color: 'var(--ui-muted)', margin: '2px 0 0' }}>
                   Created {new Date(t.created_at).toLocaleDateString()}
                 </p>
@@ -503,6 +510,6 @@ export function MFATab({ orgId }: { orgId: string }) {
 // Each tab is a routed child of /portal/:orgSlug — see App.tsx.
 
 export function SSOPortalPage()     { const { orgId } = useAuthStore(); return <SSOTab orgId={orgId!} /> }
-export function SCIMPortalPage()    { const { orgId } = useAuthStore(); return <SCIMTab orgId={orgId!} /> }
+export function SCIMPortalPage()    { const { orgId } = useAuthStore(); return <SCIMTab key={orgId} orgId={orgId!} /> }
 export function DomainsPortalPage() { const { orgId } = useAuthStore(); return <DomainsTab orgId={orgId!} /> }
 export function MFAPortalPage()     { const { orgId } = useAuthStore(); return <MFATab orgId={orgId!} /> }

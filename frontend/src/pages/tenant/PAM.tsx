@@ -288,6 +288,10 @@ function AccessRequestsTab({ orgId }: { orgId: string }) {
                 <p style={{ fontSize: 11, color: 'var(--ui-muted)', margin: '4px 0 0' }}>
                   {ar.requested_duration} min • {new Date(ar.created_at).toLocaleString()}
                 </p>
+                <p style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
+                  Request <code>{ar.id}</code> · Use this reference to reconcile the decision with the audit log.
+                  The request status alone does not verify enforcement or audit integrity.
+                </p>
               </div>
               {ar.status === 'pending' && (
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>

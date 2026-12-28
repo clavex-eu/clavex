@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
+import { destinationError } from '@/lib/errors'
 import { Button, Input, Card, PageHeader, Spinner, ManagedBadge } from '@/components/ui'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -189,7 +190,7 @@ function SMTPTab({ orgId }: { orgId: string }) {
       setForm({ ...res.data, password: '' })
       toast.success('SMTP settings saved')
     },
-    onError: () => toast.error('Failed to save SMTP settings'),
+    onError: (error) => toast.error(destinationError(error, 'SMTP password', 'Failed to save SMTP settings'), { duration: 12000 }),
   })
 
   const sendTest = async () => {

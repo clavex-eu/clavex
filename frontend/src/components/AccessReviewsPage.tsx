@@ -1,3 +1,4 @@
+import { reviewProgress } from '../lib/reviewProgress'
 import { confirmAction } from '@/components/ui/ConfirmationHost'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -275,7 +276,7 @@ function ItemsDrawer({ orgId, campaign, onClose }: { orgId: string; campaign: Ca
           <div>
             <h3 className="font-semibold text-gray-900">{campaign.name}</h3>
             <p className="text-xs text-gray-500 mt-0.5">
-              {campaign.total_items} items · deadline {fmtDate(campaign.ends_at)}
+              {campaign.total_items ?? 0} items · deadline {fmtDate(campaign.ends_at)}
             </p>
           </div>
           <Button aria-label="Remove item" variant="secondary" onClick={onClose} className="text-gray-400 hover:text-gray-600"><X className="h-5 w-5" /></Button>
@@ -408,16 +409,17 @@ function CampaignCard({
           </div>
 
           {/* Progress */}
+          <p className="mt-2 text-xs text-gray-600">{reviewProgress(campaign)} Notification delivery cannot be verified from campaign counters.</p>
           {campaign.total_items > 0 && (
             <div className="mt-2 max-w-xs">
               <ProgressBar
-                total={campaign.total_items}
-                approved={campaign.approved_items}
-                revoked={campaign.revoked_items}
-                pending={campaign.pending_items}
+                total={campaign.total_items ?? 0}
+                approved={campaign.approved_items ?? 0}
+                revoked={campaign.revoked_items ?? 0}
+                pending={campaign.pending_items ?? 0}
               />
               <p className="text-xs text-gray-400 mt-1">
-                {campaign.pending_items} pending · {campaign.approved_items} approved · {campaign.revoked_items} revoked of {campaign.total_items}
+                {campaign.pending_items ?? 0} pending · {campaign.approved_items ?? 0} approved · {campaign.revoked_items ?? 0} revoked of {campaign.total_items ?? 0}
               </p>
             </div>
           )}

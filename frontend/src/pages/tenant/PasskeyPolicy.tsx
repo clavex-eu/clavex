@@ -171,16 +171,19 @@ export default function PasskeyPolicyPage() {
       return
     }
     let cancelled = false
+    setPreview(null)
+    setShowPreviewList(false)
     setPreviewLoading(true)
+    const controller = new AbortController()
     const qs = new URLSearchParams({
       min_cert_level: policy.min_certification_level,
       exclude_revoked: policy.exclude_revoked_authenticators ? 'true' : 'false',
     })
-    api.get(`/organizations/${orgId}/webauthn-policy/preview?${qs}`)
+    api.get(`/organizations/${orgId}/webauthn-policy/preview?${qs}`, { signal: controller.signal })
       .then((r) => { if (!cancelled) setPreview(r.data) })
-      .catch(() => { /* silent — catalog may be empty */ })
+      .catch(() => { if (!cancelled) setPreview(null) })
       .finally(() => { if (!cancelled) setPreviewLoading(false) })
-    return () => { cancelled = true }
+    return () => { cancelled = true; controller.abort() }
   }, [orgId, policy.min_certification_level, policy.exclude_revoked_authenticators])
 
   const save = async () => {
@@ -452,14 +455,14 @@ export default function PasskeyPolicyPage() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         {previewLoading
                           ? <RefreshCw size={13} className="animate-spin" style={{ color: 'var(--ui-action)' }} />
-                          : <CheckCircle2 size={13} style={{ color: preview && preview.total > 0 ? 'var(--ui-action)' : 'var(--ui-muted)' }} />
+                          : !preview || preview.total === 0 ? <Info size={13} aria-hidden /> : <CheckCircle2 size={13} style={{ color: preview && preview.total > 0 ? 'var(--ui-action)' : 'var(--ui-muted)' }} />
                         }
-                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)' }}>
+                        <span role="status" style={{ fontSize: 12, fontWeight: 600, color: 'var(--clavex-ink)' }}>
                           {previewLoading
                             ? 'Querying MDS3 catalog…'
                             : preview
-                              ? `${preview.total} authenticator model${preview.total !== 1 ? 's' : ''} qualify at ${policy.min_certification_level}+`
-                              : 'No matching devices in catalog'
+                              ? `${preview.total} authenticator model${preview.total !== 1 ? 's' : ''} match the ${policy.min_certification_level}+ catalog filter. Device eligibility is checked during registration.`
+                              : 'Catalog preview unavailable. Device eligibility is unknown.'
                           }
                         </span>
                       </div>

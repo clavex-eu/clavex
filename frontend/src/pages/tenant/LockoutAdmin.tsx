@@ -67,7 +67,7 @@ function UnlockPanel({ orgId }: { orgId: string }) {
     mutationFn: (email: string) =>
       api.post(`/organizations/${orgId}/lockout/unlock-link`, { email }),
     onSuccess: () => {
-      toast.success(`Unlock link sent to ${email}`)
+      toast.success("Unlock request accepted. Email delivery is unconfirmed.")
       setEmail('')
     },
     onError: () => toast.error('Failed to send unlock link'),
@@ -111,7 +111,7 @@ function UnlockPanel({ orgId }: { orgId: string }) {
       {/* Mode description */}
       <p className="text-xs" style={{ color: 'var(--clavex-muted)' }}>
         {mode === 'magic'
-          ? 'A one-time unlock link (valid for 15 minutes) is emailed to the user. The user clicks it to self-serve their account back. Requires SMTP to be configured.'
+          ? 'Request a one-time link valid for 15 minutes. Email delivery requires SMTP. Check delivery before requesting another link.'
           : 'Immediately clears the Redis lockout for the account. No email is sent. Use when the user is on the phone with support.'}
       </p>
 
@@ -150,7 +150,7 @@ function UnlockPanel({ orgId }: { orgId: string }) {
         <div className="rounded-lg p-3 text-xs flex gap-2"
           style={{ background: "var(--ui-surface-muted)", border: "1px solid var(--ui-muted)", color: 'var(--clavex-muted)' }}>
           <Clock size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--clavex-accent)' }} />
-          The link is signed with a 24-byte random token, stored in Redis with a 15-minute TTL, and consumed atomically on first use — it cannot be replayed.
+          The link expires after 15 minutes and is intended for one use.
         </div>
       )}
     </Card>
@@ -162,7 +162,7 @@ function UnlockPanel({ orgId }: { orgId: string }) {
 function BandConfig({ orgId }: { orgId: string }) {
   const qc = useQueryClient()
 
-  const { data, isLoading } = useQuery<LockoutConfig>({
+  const { data, isLoading, isError, refetch } = useQuery<LockoutConfig>({
     queryKey: ['lockout-config', orgId],
     queryFn: () => api.get(`/organizations/${orgId}/lockout`).then(r => r.data),
     enabled: !!orgId,
@@ -181,6 +181,13 @@ function BandConfig({ orgId }: { orgId: string }) {
     <Card className="rounded-xl p-5 flex items-center justify-center h-32"
       style={{ background: 'var(--clavex-card)', border: '1px solid var(--clavex-border)' }}>
       <Loader2 size={18} className="animate-spin" style={{ color: 'var(--clavex-muted)' }} />
+    </Card>
+  )
+
+  if (isError || !data || !Array.isArray(data.bands)) return (
+    <Card className="rounded-xl p-5 space-y-4">
+      <p role="alert">Lockout policy unavailable. The active settings could not be verified.</p>
+      <Button type="button" variant="primary" onClick={() => void refetch()}>Reload policy</Button>
     </Card>
   )
 
@@ -232,7 +239,7 @@ function BandConfig({ orgId }: { orgId: string }) {
         <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-lg"
           style={{ background: "var(--ui-warning-surface)", border: "1px solid var(--ui-warning-text)", color: "var(--ui-warning-text)" }}>
           <TriangleAlert size={12} />
-          Admin alert is enabled — you will be notified when the highest-risk band triggers a lockout.
+          Admin alerts are enabled for the highest-risk band. Check notification delivery separately.
         </div>
       )}
     </Card>

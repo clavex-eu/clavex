@@ -1,10 +1,11 @@
 import { Button, Input, Select, Textarea } from '@/components/ui'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Zap, Check, Copy, ArrowLeft } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
+import { isConflict } from '@/lib/errors'
 
 interface ProvisionResult {
   organization: { id: string; name: string; slug: string }
@@ -59,7 +60,15 @@ export default function ProvisionOrgPage() {
     client_is_public: false,
   })
 
+  const [conflict, setConflict] = useState(false)
+  const recovery = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (conflict) recovery.current?.focus()
+  }, [conflict])
+
   const provision = useMutation({
+    retry: false,
+    onMutate: () => setConflict(false),
     mutationFn: () => {
       const body: Record<string, unknown> = {
         name: form.name,
@@ -89,6 +98,10 @@ export default function ProvisionOrgPage() {
     },
     onSuccess: (data) => { setResult(data); toast.success('Organization provisioned') },
     onError: (err: unknown) => {
+      if (isConflict(err, 'organization provisioning conflict')) {
+        setConflict(true)
+        return
+      }
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? 'Provisioning failed'
       toast.error(msg)
     },
@@ -167,13 +180,27 @@ export default function ProvisionOrgPage() {
       </p>
 
       <div className="space-y-6">
+        {conflict && (
+          <div ref={recovery} tabIndex={-1} role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm text-gray-900">
+            <p className="font-semibold">Provisioning conflict.</p>
+            <p>Check the organization and initial administrator against the audit log before retrying. Do not assume access was granted.</p>
+            <p>Your entries are still on this page. Leaving it discards unsaved changes.</p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Link className="underline" to="/admin/orgs">Review organizations</Link>
+              <Button type="button" variant="secondary" onClick={() => {
+                setConflict(false)
+                document.querySelector<HTMLInputElement>('input[data-provision-name]')?.focus()
+              }}>Return to form</Button>
+            </div>
+          </div>
+        )}
         {/* Core */}
         <section className="bg-white border rounded-xl p-5">
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4">Organization</p>
           <div className="grid grid-cols-2 gap-4">
             <div>
 
-              <Input label={<>Name *</>}  className="w-full border rounded-lg px-3 py-2 text-sm" value={form.name}
+              <Input data-provision-name="true" label={<>Name *</>}  className="w-full border rounded-lg px-3 py-2 text-sm" value={form.name}
                 onChange={e => set('name', e.target.value)} placeholder="Acme Corp" />
             </div>
             <div>

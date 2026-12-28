@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, Pencil, Share2, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/lib/api'
+import { destinationError } from '@/lib/errors'
 
 interface ScimPushConfig {
   id: string
@@ -50,7 +51,7 @@ export default function ScimPushPage({ orgId }: Props) {
       toast.success('Updated')
       setEditItem(null)
     },
-    onError: () => toast.error('Failed to update'),
+    onError: (error) => toast.error(destinationError(error, 'SCIM bearer token', 'Failed to update'), { duration: 12000 }),
   })
 
   const remove = useMutation({

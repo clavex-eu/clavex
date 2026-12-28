@@ -159,7 +159,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
     { value: 'CONFIGURE_TOTP',  label: 'Configure MFA (TOTP)' },
   ]
 
-  const { data: trustedDevices = [] } = useQuery<TrustedDevice[]>({
+  const { data: trustedDevices = [], isLoading: loadingDevices, isError: devicesFailed } = useQuery<TrustedDevice[]>({
     queryKey: ['trusted-devices', orgId, showDevices?.id],
     queryFn: () => api.get(`/organizations/${orgId}/users/${showDevices!.id}/trusted-devices`).then(r => toArr<TrustedDevice>(r.data)),
     enabled: !!showDevices,
@@ -168,14 +168,14 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
   const revokeDevice = useMutation({
     mutationFn: (deviceId: string) =>
       api.delete(`/organizations/${orgId}/users/${showDevices!.id}/trusted-devices/${deviceId}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trusted-devices', orgId, showDevices?.id] }); toast.success('Device revoked') },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trusted-devices', orgId, showDevices?.id] }); toast.success('Device trust removed') },
     onError: () => toast.error('Failed to revoke device'),
   })
 
   const revokeAllDevices = useMutation({
     mutationFn: () =>
       api.delete(`/organizations/${orgId}/users/${showDevices!.id}/trusted-devices`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trusted-devices', orgId, showDevices?.id] }); toast.success('All devices revoked') },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['trusted-devices', orgId, showDevices?.id] }); toast.success('Trust removed for all devices') },
     onError: () => toast.error('Failed to revoke devices'),
   })
 
@@ -542,11 +542,15 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
       <Modal
         open={!!showDevices}
         title="Trusted Devices"
-        description={`Devices trusted by ${showDevices?.email}`}
+        description={`Devices registered by ${showDevices?.email}. Removing trust does not end active sessions. Expiration is not reported by this API.`}
         onClose={() => setShowDevices(null)}
         size="md"
       >
-        {trustedDevices.length === 0 ? (
+        {loadingDevices ? (
+          <p role="status">Loading devices…</p>
+        ) : devicesFailed ? (
+          <p role="alert">Device status unavailable. Reopen this view to refresh.</p>
+        ) : trustedDevices.length === 0 ? (
           <p style={{ fontSize: 13, color: 'var(--ui-muted)', textAlign: 'center', padding: '24px 0' }}>
             No trusted devices registered.
           </p>
@@ -565,7 +569,9 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
                   variant="ghost"
                   size="xs"
                   onClick={() => revokeDevice.mutate(d.id)}
-                  title="Revoke device"
+                  title="Remove trust"
+                  aria-label={`Remove trust for ${d.display_name ?? "this device"}`}
+                  disabled={revokeDevice.isPending || revokeAllDevices.isPending}
                 >
                   <Trash2 className="h-4 w-4" style={{ color: 'var(--clavex-danger)' }} />
                 </Button>
@@ -577,10 +583,10 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
           <Button
             variant="secondary"
             size="sm"
-            disabled={trustedDevices.length === 0 || revokeAllDevices.isPending}
-            onClick={async () => { if ((await confirmAction('Revoke ALL trusted devices for this user?'))) revokeAllDevices.mutate() }}
+            disabled={loadingDevices || devicesFailed || revokeDevice.isPending || trustedDevices.length === 0 || revokeAllDevices.isPending}
+            onClick={async () => { if ((await confirmAction('Remove trust for all devices? Active sessions will remain open.'))) revokeAllDevices.mutate() }}
           >
-            Revoke all
+            Remove all trust
           </Button>
           <Button variant="secondary" onClick={() => setShowDevices(null)}>Close</Button>
         </div>

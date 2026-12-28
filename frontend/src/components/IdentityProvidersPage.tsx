@@ -8,6 +8,7 @@ import toast from 'react-hot-toast'
 import { Link, useParams } from 'react-router'
 import { type DirectoryProvider as IDP, isNationalBroker, schemes, useNationalInventory, brokerEnvironment } from '@/lib/federationProviders'
 import api from '@/lib/api'
+import { destinationError } from '@/lib/errors'
 import { Button, Card, PageHeader, Spinner, Modal, ResourceIdentity , Input, Textarea , TableContainer } from '@/components/ui'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -232,7 +233,7 @@ function IDPFormModal({
       toast.success(editing ? 'Provider updated' : 'Provider created')
       onClose()
     },
-    onError: () => toast.error('Failed to save identity provider'),
+    onError: (error) => toast.error(destinationError(error, 'provider credential', 'Failed to save identity provider'), { duration: 12000 }),
   })
 
   const textField = (
