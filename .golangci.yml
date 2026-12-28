@@ -54,6 +54,11 @@ linters:
         - fmt.Fprint
   exclusions:
     rules:
+      # PostgreSQL CTE modifier, limited to the two queries using this spelling.
+      - path: '^internal/repository/(human_authority|oid4w)[.]go$'
+        source: 'WITH (fence|locked) AS MATERIALIZED *[(]'
+        text: 'MATERIALIZED.*misspelling'
+        linters: [misspell]
       - path: "_test\\.go"
         linters: [errcheck, noctx]
       # Ignoring errors from Close/Rollback in defers is idiomatic Go.
