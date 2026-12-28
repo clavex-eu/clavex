@@ -29,12 +29,12 @@ set -euo pipefail
 CLAVEX_DIR="${CLAVEX_DIR:-$HOME/.clavex}"
 CLAVEX_PORT="${CLAVEX_PORT:-8080}"
 CLAVEX_BASE_DOMAIN="${CLAVEX_BASE_DOMAIN:-localhost:${CLAVEX_PORT}}"
-CLAVEX_COMPOSE_URL="${CLAVEX_COMPOSE_URL:-https://github.com/clavex-eu/clavex/releases/download/v3.1.3/docker-compose.minimal.yml}"
+CLAVEX_COMPOSE_URL="${CLAVEX_COMPOSE_URL:-https://github.com/clavex-eu/clavex/releases/download/v3.1.4/docker-compose.minimal.yml}"
 COMPOSE_FILE="$CLAVEX_DIR/docker-compose.yml"
 ENV_FILE="$CLAVEX_DIR/.env"
 
 # ── Colour helpers ─────────────────────────────────────────────────────────────
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BOLD='\033[1m'; RESET='\033[0m'
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033.1.43m'; BOLD='\033[1m'; RESET='\033[0m'
 info()    { printf "${GREEN}  ✓${RESET} %s\n" "$*"; }
 warn()    { printf "${YELLOW}  ⚠${RESET}  %s\n" "$*"; }
 error()   { printf "${RED}  ✗${RESET} %s\n" "$*" >&2; }
