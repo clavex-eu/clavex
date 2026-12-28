@@ -1,0 +1,178 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "predicateType": "https://clavex.eu/attestations/release-qualification/v1",
+  "subject": [
+    {
+      "name": "LICENSE",
+      "digest": {
+        "sha256": "35e872824a50be63ad6ceceb3871c5de8397910500142d6f25ae332a5dd8b001"
+      }
+    },
+    {
+      "name": "RELEASE-NOTES.md",
+      "digest": {
+        "sha256": "2dd06355b0c5291acff065a2150d5d57b1ca4f9e91164cf5e86879d9ea823a68"
+      }
+    },
+    {
+      "name": "THIRD_PARTY_NOTICES.txt",
+      "digest": {
+        "sha256": "113f827294e77e1f32a2771a0b1a0aef352e841913bbf82c07087f3e2b114bd9"
+      }
+    },
+    {
+      "name": "UPGRADE.md",
+      "digest": {
+        "sha256": "4587845111bbdd2deacb5d6a47075f1e6190446137cdcb44857dc14f6f770d01"
+      }
+    },
+    {
+      "name": "VERIFY.md",
+      "digest": {
+        "sha256": "87dd1de3ec54bd3c78b853df1d1863600cfbd97e2925275a16d80a6e2dadc93f"
+      }
+    },
+    {
+      "name": "clavex-0.3.2-rc.325.tgz",
+      "digest": {
+        "sha256": "9579ba710995afb2b65926c056f11c667d242655586410ab87e6116e7c3bcc40"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-amd64.cdx.json",
+      "digest": {
+        "sha256": "fd0b61c51c3e1285bd2d0f4a6365a868950e1ea09bc4ae9e2fcce4fa7f2eb9e3"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-amd64.oci.json",
+      "digest": {
+        "sha256": "39e8e43917307a7c8629ad5a2f7c139c7ed9e3b23daeec8b71adb02e654a3374"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-arm64.cdx.json",
+      "digest": {
+        "sha256": "141a1c242285118a1cd5c0d77bb12ebdb4992eb9778f8812ee586ffe62c3d560"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-arm64.oci.json",
+      "digest": {
+        "sha256": "39e1e76cd924412dcf34b3e4a91891ac50712108cd5cfd7e36c1586e9786d16d"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-darwin-amd64.tar.gz",
+      "digest": {
+        "sha256": "50b86c023a715bd24f8923d5406558b73febe6eb518e7484c01b377178187ff0"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-darwin-arm64.tar.gz",
+      "digest": {
+        "sha256": "443ec99ef84bd47c99f3e8f7ddf46c2625421f8343108485b67cef480d807f40"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-index.oci.json",
+      "digest": {
+        "sha256": "eabc81c2fa912418f64c83228b40418bac280de58b88a9058db08d0a74d77fbc"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-linux-amd64.tar.gz",
+      "digest": {
+        "sha256": "bc55a0f3933dd8a63e1fec983e8e72bd59c566df52c95be3d51b91b51852ef44"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-linux-arm64.tar.gz",
+      "digest": {
+        "sha256": "e90457b5e51ad6564b4b4b98783973c1276bf2ad35e1fab8072da42d508d4ac4"
+      }
+    },
+    {
+      "name": "clavex-3.2.5-native.cdx.json",
+      "digest": {
+        "sha256": "bab79549efea446fe4a11eace8481ac6024b3194400ebb8b64f59e31a57f3c07"
+      }
+    },
+    {
+      "name": "clavex-migrate-3.2.5-darwin-amd64.tar.gz",
+      "digest": {
+        "sha256": "80ba16044510954bcdf7ab4b3fb74f510f74f9148fb2cade622cfc1facf3274c"
+      }
+    },
+    {
+      "name": "clavex-migrate-3.2.5-darwin-arm64.tar.gz",
+      "digest": {
+        "sha256": "10ca5a35bb5486ce9a11d2f7811e34e45148cac93c190205100b1a70f6338565"
+      }
+    },
+    {
+      "name": "clavex-migrate-3.2.5-linux-amd64.tar.gz",
+      "digest": {
+        "sha256": "5253d994a3365403cde4f1a805ad13287bff00616bd0a5e483acec2d5d76c256"
+      }
+    },
+    {
+      "name": "clavex-migrate-3.2.5-linux-arm64.tar.gz",
+      "digest": {
+        "sha256": "02a1bb9c8d368dad516351348af9b955939a47674d36168826935c4aca3caa9a"
+      }
+    },
+    {
+      "name": "docker-compose.minimal.yml",
+      "digest": {
+        "sha256": "f9020fb5993871cae7beecdd173031d7ad128da30d1146f8900718392b2ff944"
+      }
+    },
+    {
+      "name": "guard.py",
+      "digest": {
+        "sha256": "846db7aef837134cd826c5fa3392b1a23eaa5f9b18cf6440c5321d27c2ca3b67"
+      }
+    },
+    {
+      "name": "helm-images-3.2.5.yaml",
+      "digest": {
+        "sha256": "479c9fb1a88afcb24bb5057855ea94b64edb15d9ef307f9078ce3574efa7f5cb"
+      }
+    },
+    {
+      "name": "helm-upgrade.yaml",
+      "digest": {
+        "sha256": "9022df48a8539719655b4a3617c0cce1acd4ca0a5a438c64c56b7ad6b3f6804e"
+      }
+    },
+    {
+      "name": "install.sh",
+      "digest": {
+        "sha256": "04b8fb9717177803b9a6a49df1c6be05792a977693fac60f44617f7225a21e82"
+      }
+    },
+    {
+      "name": "upgrade.sh",
+      "digest": {
+        "sha256": "c3601e57f1bbd2175876f74fbb4d07d11136b3b1d5ce6b88792fce912fbec45b"
+      }
+    }
+  ],
+  "predicate": {
+    "release": "3.2.5",
+    "source": {
+      "clavex": "fc5c749ac72d6f08bd13ccfedca930cffe8642d1"
+    },
+    "schema": 231,
+    "build": "Local Go and BuildKit, not built by GitHub Actions.",
+    "qualification": "Local Linux amd64 Compose upgrade, browser and rollback. ARM64 Linux QEMU server version and migrator help only. Darwin inspection only. No registry publication.",
+    "images": {
+      "ghcr.io/clavex-eu/clavex:3.2.5": {
+        "amd64": "sha256:39e8e43917307a7c8629ad5a2f7c139c7ed9e3b23daeec8b71adb02e654a3374",
+        "arm64": "sha256:39e1e76cd924412dcf34b3e4a91891ac50712108cd5cfd7e36c1586e9786d16d",
+        "index": "sha256:eabc81c2fa912418f64c83228b40418bac280de58b88a9058db08d0a74d77fbc"
+      }
+    }
+  }
+}
