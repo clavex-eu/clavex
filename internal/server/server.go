@@ -1655,6 +1655,7 @@ func newServer(cfg *config.Config, pool *pgxpool.Pool, rdb redis.UniversalClient
 		// SCIM token management (admin issues/revokes SCIM bearer tokens)
 		adminSCIM := orgScoped.Group("/scim/tokens", middleware.RequireResourcePermission("identity_providers"))
 		adminSCIM.POST("", scimH.CreateToken)
+		adminSCIM.POST("/inventory", scimH.CreateInventoryToken)
 		adminSCIM.GET("", scimH.ListTokens)
 		adminSCIM.DELETE("/:token_id", scimH.DeleteToken)
 

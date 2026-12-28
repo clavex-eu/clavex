@@ -112,9 +112,15 @@ func (h *Handler) RequireSCIMToken() echo.MiddlewareFunc {
 				return scimError(c, http.StatusUnauthorized, "Missing Bearer token")
 			}
 			hash := hashToken(raw)
-			valid, err := h.tokens.Validate(c.Request().Context(), org.ID, hash)
+			var token uuid.UUID
+			var inventory bool
+			err := h.tokens.pool.QueryRow(c.Request().Context(), `SELECT id, token_hash=$3 FROM scim_tokens WHERE org_id=$1 AND token_hash IN ($2,$3) ORDER BY token_hash=$3 DESC LIMIT 1`, org.ID, hash, inventoryTag+hash).Scan(&token, &inventory)
+			valid := token != uuid.Nil
 			if err != nil || !valid {
 				return scimError(c, http.StatusUnauthorized, "Invalid token")
+			}
+			if inventory {
+				return h.inventory(c, org.ID, token)
 			}
 			// Update last_used_at asynchronously
 			go h.tokens.TouchLastUsed(c.Request().Context(), hash) //nolint:errcheck
@@ -735,6 +741,12 @@ func (h *Handler) ListTokens(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
+	// Preserve the original metadata shape for strict 3.x consumers.
+	if c.QueryParam("includeProfile") != "true" {
+		for _, tok := range toks {
+			tok.Profile = ""
+		}
+	}
 	return c.JSON(http.StatusOK, toks)
 }
 
@@ -747,8 +759,8 @@ func (h *Handler) DeleteToken(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid token id")
 	}
-	if err := h.tokens.Delete(c.Request().Context(), orgID, id); err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "token not found")
+	if _, err := h.inventoryChange(c, orgID, id, "", ""); err != nil {
+		return err
 	}
 	return c.NoContent(http.StatusNoContent)
 }

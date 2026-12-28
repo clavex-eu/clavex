@@ -78891,6 +78891,16 @@
               "format": "uuid",
               "type": "string"
             }
+          },
+          {
+            "description": "Set to true to include the provisioning or inventory-v1 profile in token metadata. The default response preserves the original fields.",
+            "in": "query",
+            "name": "includeProfile",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -78919,6 +78929,13 @@
                           },
                           "org_id": {
                             "format": "uuid",
+                            "type": "string"
+                          },
+                          "profile": {
+                            "enum": [
+                              "inventory-v1",
+                              "provisioning"
+                            ],
                             "type": "string"
                           }
                         },
@@ -79041,7 +79058,7 @@
             "adminAPIKey": []
           }
         ],
-        "summary": "List the organization\u2019s opaque SCIM credential metadata under identity_providers:read or identity_providers:write",
+        "summary": "List the organization’s opaque SCIM credential metadata under identity_providers:read or identity_providers:write",
         "tags": [
           "SCIM"
         ]
@@ -79209,6 +79226,104 @@
           }
         ],
         "summary": "Issue a credential for the organization under identity_providers:write",
+        "tags": [
+          "SCIM"
+        ]
+      }
+    },
+    "/api/v1/organizations/{org_id}/scim/tokens/inventory": {
+      "post": {
+        "description": "Tenant-scoped GET on Users and Groups only. Never fall back to provisioning on failure. Revoke via DELETE on the token ID. On uncertain outcome refresh the metadata before proceeding.",
+        "operationId": "issueSCIMInventoryToken",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "label": {
+                    "description": "Nonblank, at most 128 UTF-8 bytes",
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "profile": {
+                      "enum": [
+                        "inventory-v1"
+                      ],
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "Shown only once",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "profile",
+                    "token"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created. Store the token securely."
+          },
+          "400": {
+            "description": "Invalid label or organization"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Not authorized"
+          },
+          "503": {
+            "description": "Unavailable or uncertain outcome"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "bearerAuth": []
+          },
+          {
+            "adminAPIKey": []
+          }
+        ],
+        "summary": "Issue an inventory-only SCIM token",
         "tags": [
           "SCIM"
         ]

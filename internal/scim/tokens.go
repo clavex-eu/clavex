@@ -11,6 +11,7 @@ import (
 
 // SCIMToken represents a SCIM bearer token record (no raw token, only hash stored).
 type SCIMToken struct {
+	Profile    string     `json:"profile,omitempty"`
 	ID         uuid.UUID  `json:"id"`
 	OrgID      uuid.UUID  `json:"org_id"`
 	Label      string     `json:"label"`
@@ -57,8 +58,8 @@ func (r *SCIMTokenRepository) TouchLastUsed(ctx context.Context, tokenHash strin
 
 func (r *SCIMTokenRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([]*SCIMToken, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, org_id, label, created_at, last_used_at
-		FROM scim_tokens WHERE org_id = $1 ORDER BY created_at DESC
+		SELECT id, org_id, label, created_at, last_used_at, CASE WHEN token_hash LIKE 'inventory-v1:%' THEN 'inventory-v1' ELSE 'provisioning' END
+  FROM scim_tokens WHERE org_id = $1 ORDER BY created_at DESC
 	`, orgID)
 	if err != nil {
 		return nil, err
@@ -67,7 +68,7 @@ func (r *SCIMTokenRepository) ListByOrg(ctx context.Context, orgID uuid.UUID) ([
 	var out []*SCIMToken
 	for rows.Next() {
 		t := &SCIMToken{}
-		if err := rows.Scan(&t.ID, &t.OrgID, &t.Label, &t.CreatedAt, &t.LastUsedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.OrgID, &t.Label, &t.CreatedAt, &t.LastUsedAt, &t.Profile); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
