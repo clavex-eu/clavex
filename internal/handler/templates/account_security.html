@@ -1,4 +1,13 @@
 {{define "page"}}
+<script nonce="{{.Nonce}}">
+  document.addEventListener('submit', function (event) {
+    const form = event.target;
+    if (form instanceof HTMLFormElement && form.hasAttribute('data-security-confirm') &&
+        !window.confirm(form.dataset.securityConfirm)) {
+      event.preventDefault();
+    }
+  });
+</script>
 <div class="space-y-6">
 
   {{if .FederationLinkSchemes}}
@@ -54,7 +63,7 @@
         </div>
 
         <form method="POST" action="/{{$.OrgSlug}}/account/security/mfa/{{.ID}}/delete" class="shrink-0"
-              onsubmit="return confirm('Remove this authenticator? You may lose access if it is your only 2FA method.')">
+              data-security-confirm="Remove this authenticator? You may lose access if it is your only 2FA method.">
           <button type="submit"
                   class="rounded-md border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-500
                          hover:border-red-300 hover:text-red-600 transition-colors">
@@ -366,7 +375,7 @@
 
         <!-- Remove button -->
         <form method="POST" action="/{{$.OrgSlug}}/account/security/mfa/{{.ID}}/delete" class="shrink-0"
-              onsubmit="return confirm('Remove this passkey?\n\nYou will not be able to sign in with this device anymore.')">
+              data-security-confirm="Remove this passkey?&#10;&#10;You will not be able to sign in with this device anymore.">
           <button type="submit"
                   class="rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-500
                          hover:border-red-300 hover:text-red-600 transition-colors">
@@ -440,7 +449,7 @@
 
         <!-- Revoke button -->
         <form method="POST" action="/{{$.OrgSlug}}/account/security/devices/{{.ID}}/revoke" class="shrink-0"
-              onsubmit="return confirm('Remove this device?\n\nYou will be asked to complete MFA again next time you sign in from it.')">
+              data-security-confirm="Remove this device?&#10;&#10;You will be asked to complete MFA again next time you sign in from it.">
           <button type="submit"
                   class="rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-500
                          hover:border-red-300 hover:text-red-600 transition-colors">
@@ -453,7 +462,7 @@
 
     <div class="px-6 py-4 border-t border-gray-100 flex justify-end">
       <form method="POST" action="/{{.OrgSlug}}/account/security/devices/revoke-all"
-            onsubmit="return confirm('Remove ALL trusted devices?\n\nYou will be asked to complete MFA on every device next time you sign in.')">
+            data-security-confirm="Remove ALL trusted devices?&#10;&#10;You will be asked to complete MFA on every device next time you sign in.">
         <button type="submit"
                 class="rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-500
                        hover:border-red-300 hover:text-red-600 transition-colors">
@@ -532,7 +541,7 @@
         <button
           id="hybrid-enroll-btn"
           type="button"
-          onclick="clavexHybridEnroll('{{.OrgSlug}}')"
+          data-org-slug="{{.OrgSlug}}"
           class="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold
                  text-white hover:bg-indigo-700 active:bg-indigo-800 transition-colors
                  disabled:opacity-50 disabled:cursor-not-allowed"
@@ -562,6 +571,10 @@
   // authenticatorAttachment=cross-platform is set server-side, which tells
   // Chrome/Edge/Safari to skip platform (Touch ID / Windows Hello) and jump
   // straight to the hybrid QR dialog.
+  const hybridEnrollButton = document.getElementById('hybrid-enroll-btn');
+  hybridEnrollButton.addEventListener('click', function () {
+    clavexHybridEnroll(hybridEnrollButton.dataset.orgSlug);
+  });
   function clavexHybridEnroll(orgSlug) {
     var btn = document.getElementById('hybrid-enroll-btn');
     btn.disabled = true;
