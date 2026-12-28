@@ -190,16 +190,33 @@ function AccessRequestsTab({ orgId }: { orgId: string }) {
     onError: () => toast.error('Failed to create request'),
   })
 
+  // A failed acknowledgement is not proof of a failed decision.
+  const reconcileDecision = async (_error: unknown, id: string) => {
+    try {
+      const { data } = await api.get<AccessRequest>(`/organizations/${orgId}/pam/access-requests/${id}`)
+      if (data.id !== id || data.org_id !== orgId ||
+          !['pending', 'active', 'denied', 'expired', 'revoked'].includes(data.status)) {
+        throw new Error('Unconfirmed request')
+      }
+      toast.error(`Decision response unavailable. Current request status is ${data.status}. Check the request before acting again.`)
+    } catch {
+      toast.error('Decision unconfirmed. Verify the request before acting again.')
+    }
+    await qc.invalidateQueries({ queryKey: ['pam-requests', orgId] })
+  }
+
   const approveMut = useMutation({
     mutationFn: (id: string) => api.post(`/organizations/${orgId}/pam/access-requests/${id}/approve`, {}).then(r => r.data),
     onSuccess: () => { toast.success('Approved'); qc.invalidateQueries({ queryKey: ['pam-requests', orgId] }) },
-    onError: () => toast.error('Failed to approve'),
+    retry: false,
+    onError: reconcileDecision,
   })
 
   const denyMut = useMutation({
     mutationFn: (id: string) => api.post(`/organizations/${orgId}/pam/access-requests/${id}/deny`, {}).then(r => r.data),
     onSuccess: () => { toast.success('Denied'); qc.invalidateQueries({ queryKey: ['pam-requests', orgId] }) },
-    onError: () => toast.error('Failed to deny'),
+    retry: false,
+    onError: reconcileDecision,
   })
 
   const revokeMut = useMutation({
@@ -296,9 +313,9 @@ function AccessRequestsTab({ orgId }: { orgId: string }) {
               {ar.status === 'pending' && (
                 <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                   <Button variant="primary" style={{ ...btn('primary'), padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => approveMut.mutate(ar.id)} disabled={approveMut.isPending}>Approve</Button>
+                    onClick={() => approveMut.mutate(ar.id)} disabled={approveMut.isPending || denyMut.isPending}>Approve</Button>
                   <Button variant="secondary" style={{ ...btn('danger'), padding: '4px 10px', fontSize: 12 }}
-                    onClick={() => denyMut.mutate(ar.id)} disabled={denyMut.isPending}>Deny</Button>
+                    onClick={() => denyMut.mutate(ar.id)} disabled={approveMut.isPending || denyMut.isPending}>Deny</Button>
                 </div>
               )}
               {ar.status === 'active' && (
