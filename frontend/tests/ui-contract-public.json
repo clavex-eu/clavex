@@ -395,8 +395,8 @@
         "api.get(`/organizations/${orgId}/identity-providers`)",
         "api.post(`/organizations/${orgId}/identity-providers`,body)",
         "api.delete(`/organizations/${orgId}/identity-providers/${id}`)",
-        "api.get(`/organizations/${orgId}/scim/tokens`)",
-        "api.post(`/organizations/${orgId}/scim/tokens`,{ name: 'IT Admin token' })",
+        "api.get(`/organizations/${orgId}/scim/tokens?includeProfile=true`)",
+        "api.post(`/organizations/${orgId}/scim/tokens${inventory ? '/inventory' : ''}`,{ label: inventory ? 'Read-only inventory' : 'IT Admin token' })",
         "api.delete(`/organizations/${orgId}/scim/tokens/${id}`)",
         "api.get(`/organizations/${orgId}`)",
         "api.patch(`/organizations/${orgId}`,{ auto_enroll_domains: domains })",
@@ -811,6 +811,7 @@
       "calls": [
         "api.get(`/organizations/${orgId}/pam/access-requests`,{ params: { status, per_page: 50 } })",
         "api.post(`/organizations/${orgId}/pam/access-requests`,body)",
+        "api.get(`/organizations/${orgId}/pam/access-requests/${id}`)",
         "api.post(`/organizations/${orgId}/pam/access-requests/${id}/approve`,{})",
         "api.post(`/organizations/${orgId}/pam/access-requests/${id}/deny`,{})",
         "api.post(`/organizations/${orgId}/pam/access-requests/${id}/revoke`,{ reason: 'Manually revoked' })",
@@ -847,7 +848,7 @@
     "src/pages/tenant/PasskeyPolicy.tsx": {
       "calls": [
         "api.get(`/organizations/${orgId}/webauthn-policy`)",
-        "api.get(`/organizations/${orgId}/webauthn-policy/preview?${qs}`)",
+        "api.get(`/organizations/${orgId}/webauthn-policy/preview?${qs}`,{ signal: controller.signal })",
         "api.put(`/organizations/${orgId}/webauthn-policy`,policy)",
         "api.delete(`/organizations/${orgId}/webauthn-policy`)"
       ],
