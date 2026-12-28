@@ -811,7 +811,7 @@ export default function WalletVerifier() {
                           </code>
                           <span style={{
                             padding: '1px 6px', borderRadius: 99, fontSize: 9, fontWeight: 700,
-                            background: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
+                            background: w.sensitivity === 'high' ? "var(--ui-danger-surface)" : "var(--ui-warning-surface)",
                             color: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
                           }}>
                             {w.sensitivity} · {w.article}
@@ -917,7 +917,7 @@ export default function WalletVerifier() {
                       </code>
                       <span style={{
                         padding: '1px 7px', borderRadius: 99, fontSize: 10, fontWeight: 700,
-                        background: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
+                        background: w.sensitivity === 'high' ? "var(--ui-danger-surface)" : "var(--ui-warning-surface)",
                         color: w.sensitivity === 'high' ? "var(--ui-danger-text)" : "var(--ui-warning-text)",
                       }}>
                         {w.sensitivity} · {w.article}
