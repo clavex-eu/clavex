@@ -111,7 +111,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
     },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['users', orgId] })
-      setImportReport(res.data)
+      setImportReport({ ...res.data, errors: res.data.errors ?? [] })
     },
     onError: () => toast.error('Import failed'),
   })
@@ -428,7 +428,7 @@ export default function UsersPage({ orgId, breadcrumb }: Props) {
       <Modal
         open={showImport}
         title={importReport ? 'Import complete' : 'Import users'}
-        description={importReport ? `${importReport.created} created, ${importReport.skipped} skipped` : 'Upload a CSV or JSON file to bulk-create users.'}
+        description={importReport ? `${importReport.created} created (including partial results), ${importReport.skipped} skipped` : 'Upload CSV or a JSON array of users. In either format, roles is a comma-separated string.'}
         onClose={() => { setShowImport(false); setImportReport(null) }}
         size="md"
       >

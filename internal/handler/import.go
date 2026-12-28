@@ -30,7 +30,7 @@ type ImportRow struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
 	Password  string `json:"password"`
-	// Comma-separated role names (CSV) or JSON array (JSON).
+	// Comma-separated names in both formats. The JSON document is an array of rows.
 	Roles string `json:"roles"`
 }
 
@@ -97,7 +97,7 @@ func (h *ImportHandler) ImportUsers(c echo.Context) error {
 				report.Errors = append(report.Errors, ImportError{Row: rowNum, Email: row.Email, Reason: "user already exists"})
 				continue
 			}
-			report.Errors = append(report.Errors, ImportError{Row: rowNum, Email: row.Email, Reason: fmt.Sprintf("create failed: %v", createErr)})
+			report.Errors = append(report.Errors, ImportError{Row: rowNum, Email: row.Email, Reason: "user creation could not be confirmed"})
 			continue
 		}
 
@@ -120,7 +120,9 @@ func (h *ImportHandler) ImportUsers(c echo.Context) error {
 					report.Errors = append(report.Errors, ImportError{Row: rowNum, Email: row.Email, Reason: fmt.Sprintf("role not found: %s", roleName)})
 					continue
 				}
-				_ = h.users.AssignRole(ctx, user.ID, role.ID)
+				if err := h.users.AssignRole(ctx, user.ID, role.ID); err != nil {
+					report.Errors = append(report.Errors, ImportError{Row: rowNum, Email: row.Email, Reason: "user created but role assignment could not be confirmed"})
+				}
 			}
 		}
 
