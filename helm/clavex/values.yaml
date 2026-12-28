@@ -24,7 +24,7 @@ frontend:
   image:
     repository: ghcr.io/clavex-eu/clavex-frontend
     pullPolicy: IfNotPresent
-    tag: ""
+    tag: "3.0.2"
   resources:
     requests:
       cpu: 50m
