@@ -219,9 +219,7 @@ func CheckDCQLMinimization(dcqlQuery map[string]interface{}) []GDPRWarning {
 	}
 	var warnings []GDPRWarning
 
-	// DCQL format: {"credentials": {"<id>": {"format":..., "claims": [...]}}}
-	creds, _ := dcqlQuery["credentials"].(map[string]interface{})
-	for credID, credRaw := range creds {
+	inspect := func(credID string, credRaw any) {
 		credMap, _ := credRaw.(map[string]interface{})
 
 		// DCQL §6.2: claims array contains {"path": [...], "values": [...]} objects.
@@ -236,6 +234,22 @@ func CheckDCQLMinimization(dcqlQuery map[string]interface{}) []GDPRWarning {
 					}
 				}
 			}
+		}
+	}
+	// The current wire format is an array. Keep the historical keyed form.
+	switch creds := dcqlQuery["credentials"].(type) {
+	case []any:
+		for i, raw := range creds {
+			credential, _ := raw.(map[string]any)
+			id, _ := credential["id"].(string)
+			if id == "" {
+				id = fmt.Sprint(i)
+			}
+			inspect(id, raw)
+		}
+	case map[string]any:
+		for id, raw := range creds {
+			inspect(id, raw)
 		}
 	}
 	return warnings
