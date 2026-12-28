@@ -47,6 +47,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          {{- if .Values.migrationExistingSecret }}
+          env:
+            - name: CLAVEX_DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.migrationExistingSecret | quote }}
+                  key: CLAVEX_DATABASE_DSN
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "clavex.fullname" . }}
@@ -118,8 +126,16 @@ spec:
                 name: {{ .Values.existingSecret }}
             {{- end }}
           env:
-            {{- with .Values.extraEnv }}
-            {{- toYaml . | nindent 12 }}
+            - name: CLAVEX_RUN_MIGRATIONS
+              value: "false"
+            {{- range .Values.extraEnv }}
+            {{- if eq .name "CLAVEX_RUN_MIGRATIONS" }}
+            {{- if or .valueFrom (ne .value "false") }}
+            {{- fail "CLAVEX_RUN_MIGRATIONS must be the literal string false in extraEnv" }}
+            {{- end }}
+            {{- else }}
+            {{- toYaml (list .) | nindent 12 }}
+            {{- end }}
             {{- end }}
             {{- if .Values.cloudIngressReconcile.enabled }}
             - name: CLAVEX_CLOUD_INGRESS_RECONCILE

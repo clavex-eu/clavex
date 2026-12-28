@@ -645,3 +645,5 @@ cloudIngressReconcile:
   # Target customers must CNAME their domain to; the Verify endpoint checks the
   # domain resolves here before activating it. Usually the shared ingress LB.
   cnameTarget: ""
+
+migrationExistingSecret: ""
