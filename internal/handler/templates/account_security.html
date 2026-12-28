@@ -366,7 +366,7 @@
 
         <!-- Remove button -->
         <form method="POST" action="/{{$.OrgSlug}}/account/security/mfa/{{.ID}}/delete" class="shrink-0"
-              onsubmit="return confirm('Remove \"{{.MDSLabel}}\"?\n\nYou will not be able to sign in with this device anymore.')">
+              onsubmit="return confirm('Remove this passkey?\n\nYou will not be able to sign in with this device anymore.')">
           <button type="submit"
                   class="rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-500
                          hover:border-red-300 hover:text-red-600 transition-colors">
