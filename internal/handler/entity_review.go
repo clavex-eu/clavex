@@ -33,12 +33,20 @@ func (h *EntityReviewHandler) ListCampaigns(c echo.Context) error {
 	if campaigns == nil {
 		campaigns = []*models.EntityReviewCampaign{}
 	}
+	extended := c.QueryParam("includeCoverage") == "true"
+	views := []campaignView{}
 	for _, camp := range campaigns {
-		counts, _ := h.repo.GetCampaignCounts(c.Request().Context(), camp.ID)
+		counts, countErr := h.repo.GetCampaignCounts(c.Request().Context(), camp.ID)
 		camp.TotalItems = counts.Total
 		camp.PendingItems = counts.Pending
 		camp.ConfirmedItems = counts.Confirmed
 		camp.DeprecatedItems = counts.Deprecated
+		if extended {
+			views = append(views, withCoverage(camp, counts, countErr))
+		}
+	}
+	if extended {
+		return c.JSON(http.StatusOK, views)
 	}
 	return c.JSON(http.StatusOK, campaigns)
 }
@@ -143,11 +151,14 @@ func (h *EntityReviewHandler) GetCampaign(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "campaign not found")
 	}
-	counts, _ := h.repo.GetCampaignCounts(c.Request().Context(), campID)
+	counts, countErr := h.repo.GetCampaignCounts(c.Request().Context(), campID)
 	camp.TotalItems = counts.Total
 	camp.PendingItems = counts.Pending
 	camp.ConfirmedItems = counts.Confirmed
 	camp.DeprecatedItems = counts.Deprecated
+	if c.QueryParam("includeCoverage") == "true" {
+		return c.JSON(http.StatusOK, withCoverage(camp, counts, countErr))
+	}
 	return c.JSON(http.StatusOK, camp)
 }
 
@@ -309,4 +320,18 @@ func erCallerUserID(c echo.Context) (uuid.UUID, bool) {
 		}
 	}
 	return uuid.Nil, false
+}
+
+type campaignView struct {
+	*models.EntityReviewCampaign
+	Scope  string         `json:"scope_evidence"`
+	Counts map[string]int `json:"observed_counts"`
+}
+
+func withCoverage(c *models.EntityReviewCampaign, n repository.EntityReviewCounts, err error) campaignView {
+	v := campaignView{EntityReviewCampaign: c, Scope: "unverified"}
+	if err == nil {
+		v.Counts = map[string]int{"total": n.Total, "pending": n.Pending, "confirmed": n.Confirmed, "deprecated": n.Deprecated}
+	}
+	return v
 }

@@ -284,9 +284,9 @@ func (r *EntityReviewRepository) GetCampaignCounts(ctx context.Context, campaign
 	var c EntityReviewCounts
 	row := r.pool.QueryRow(ctx,
 		`SELECT COUNT(*),
-		        SUM(CASE WHEN decision='pending'          THEN 1 ELSE 0 END),
-		        SUM(CASE WHEN decision='confirmed'        THEN 1 ELSE 0 END),
-		        SUM(CASE WHEN decision IN ('deprecated','auto_deprecated') THEN 1 ELSE 0 END)
+		        COALESCE(SUM(CASE WHEN decision='pending'          THEN 1 ELSE 0 END),0),
+		        COALESCE(SUM(CASE WHEN decision='confirmed'        THEN 1 ELSE 0 END),0),
+		        COALESCE(SUM(CASE WHEN decision IN ('deprecated','auto_deprecated') THEN 1 ELSE 0 END),0)
 		 FROM entity_review_items WHERE campaign_id=$1`, campaignID)
 	err := row.Scan(&c.Total, &c.Pending, &c.Confirmed, &c.Deprecated)
 	return c, err

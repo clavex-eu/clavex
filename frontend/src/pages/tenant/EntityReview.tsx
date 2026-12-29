@@ -32,6 +32,7 @@ interface Campaign {
   status: CampaignStatus
   created_by?: string
   created_at: string
+  observed_counts?: { total: number; confirmed: number; deprecated: number; pending: number } | null
   total_items: number
   pending_items: number
   confirmed_items: number
@@ -247,8 +248,9 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
     onError: () => toast.error('Cancel failed'),
   })
 
-  const pct = campaign.total_items > 0
-    ? Math.round(((campaign.confirmed_items + campaign.deprecated_items) / campaign.total_items) * 100)
+  const observed = campaign.observed_counts
+  const pct = observed && observed.total > 0
+    ? Math.round(((observed.confirmed + observed.deprecated) / observed.total) * 100)
     : 0
 
   return (
@@ -273,13 +275,13 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
           )}
         </div>
 
-        {/* Progress + meta */}
+        <span>{observed ? observed.total + ' observed' : observed === undefined ? 'Counts not supplied' : 'Counts unavailable'} · Scope unverified</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexShrink: 0 }}>
-          {campaign.total_items > 0 && (
+          {observed && observed.total > 0 && (
             <div style={{ textAlign: 'right' }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--clavex-ink)' }}>{pct}%</div>
               <div style={{ fontSize: 10, color: 'var(--clavex-ink-muted)' }}>
-                {campaign.confirmed_items + campaign.deprecated_items}/{campaign.total_items} reviewed
+                {observed.confirmed + observed.deprecated}/{observed.total} reviewed
               </div>
             </div>
           )}
@@ -320,15 +322,15 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
           )}
 
           {/* Progress bar */}
-          {campaign.total_items > 0 && (
+          {observed && observed.total > 0 && (
             <div style={{ padding: '10px 20px', display: 'flex', alignItems: 'center', gap: 12, borderBottom: '0.5px solid var(--clavex-border)' }}>
               <div style={{ flex: 1, height: 6, background: "var(--ui-info-surface)", borderRadius: 3, overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${pct}%`, background: 'var(--ui-action)', borderRadius: 3, transition: 'width .3s' }} />
               </div>
               <div style={{ display: 'flex', gap: 14, fontSize: 11, flexShrink: 0 }}>
-                <span style={{ color: "var(--ui-success-text)" }}>✓ {campaign.confirmed_items} confirmed</span>
-                <span style={{ color: "var(--ui-danger-text)" }}>✗ {campaign.deprecated_items} deprecated</span>
-                <span style={{ color: 'var(--clavex-ink-muted)' }}>⋯ {campaign.pending_items} pending</span>
+                <span style={{ color: "var(--ui-success-text)" }}>✓ {observed.confirmed} confirmed</span>
+                <span style={{ color: "var(--ui-danger-text)" }}>✗ {observed.deprecated} deprecated</span>
+                <span style={{ color: 'var(--clavex-ink-muted)' }}>⋯ {observed.pending} pending</span>
               </div>
             </div>
           )}
@@ -492,7 +494,7 @@ export default function EntityReviewPage() {
   const { data: campaigns = [], isLoading } = useQuery<Campaign[]>({
     queryKey: ['entity-review-campaigns', orgId],
     queryFn: () =>
-      api.get(`/organizations/${orgId}/entity-review-campaigns`)
+      api.get(`/organizations/${orgId}/entity-review-campaigns?includeCoverage=true`)
         .then(r => toArr<Campaign>(r.data)),
     enabled: !!orgId,
   })
