@@ -1032,26 +1032,41 @@ func (r *OID4WRepository) GetAuditEventSummary(ctx context.Context, orgID uuid.U
 
 // UserDataExport contains all personal data held for a user — used for DSAR responses.
 type UserDataExport struct {
-	User              interface{}   `json:"user"`
-	IssuedCredentials []interface{} `json:"issued_credentials"`
-	RecentAuditEvents []interface{} `json:"recent_audit_events"`
-	GeneratedAt       time.Time     `json:"generated_at"`
+	Coverage          map[string]string `json:"coverage,omitempty"`
+	User              interface{}       `json:"user"`
+	IssuedCredentials []interface{}     `json:"issued_credentials"`
+	RecentAuditEvents []interface{}     `json:"recent_audit_events"`
+	GeneratedAt       time.Time         `json:"generated_at"`
 }
 
 func (r *OID4WRepository) GetUserDataExport(ctx context.Context, userID, orgID uuid.UUID) (*UserDataExport, error) {
+	return r.ExportWithCoverage(ctx, userID, orgID, false)
+}
+func (r *OID4WRepository) ExportWithCoverage(ctx context.Context, userID, orgID uuid.UUID, extended bool) (*UserDataExport, error) {
 	export := &UserDataExport{GeneratedAt: time.Now()}
+	state := map[string]string{"user": "unavailable", "issued_credentials": "unavailable", "recent_audit_events": "unavailable", "legal_hold": "not_assessed", "scope": "limited_projection"}
+	extra := 0
+	if extended {
+		export.Coverage = state
+		extra = 1
+	}
 
 	// Fetch user record.
 	var userData map[string]interface{}
-	rows, _ := r.pool.Query(ctx, `
+	rows, userErr := r.pool.Query(ctx, `
 		SELECT id, org_id, email, first_name, last_name, is_active, is_email_verified,
 		       mfa_required, required_actions, metadata, created_at, updated_at, last_login_at
 		FROM users WHERE id = $1 AND org_id = $2
 	`, userID, orgID)
-	if rows != nil {
+	if userErr == nil {
 		defer rows.Close()
 		if rows.Next() {
-			vals, _ := rows.Values()
+			vals, e := rows.Values()
+			if e == nil {
+				state["user"] = "observed"
+			} else {
+				vals = nil
+			}
 			fields := []string{"id", "org_id", "email", "first_name", "last_name", "is_active",
 				"is_email_verified", "mfa_required", "required_actions", "metadata",
 				"created_at", "updated_at", "last_login_at"}
@@ -1061,6 +1076,12 @@ func (r *OID4WRepository) GetUserDataExport(ctx context.Context, userID, orgID u
 					userData[f] = vals[i]
 				}
 			}
+		} else if rows.Err() == nil {
+			state["user"] = "absent"
+		}
+		rows.Close()
+		if rows.Err() != nil {
+			state["user"] = "unavailable"
 		}
 	}
 	export.User = userData
@@ -1069,13 +1090,26 @@ func (r *OID4WRepository) GetUserDataExport(ctx context.Context, userID, orgID u
 	credRows, err := r.pool.Query(ctx, `
 		SELECT id, vct, sd_jwt_hash, issued_at, expires_at
 		FROM issued_credentials WHERE user_id = $1 AND org_id = $2
-		ORDER BY issued_at DESC LIMIT 100
-	`, userID, orgID)
+		ORDER BY issued_at DESC LIMIT $3
+	`, userID, orgID, 100+extra)
 	if err == nil {
 		defer credRows.Close()
+		state["issued_credentials"] = "observed"
 		for credRows.Next() {
-			vals, _ := credRows.Values()
+			if len(export.IssuedCredentials) == 100 {
+				state["issued_credentials"] = "truncated"
+				break
+			}
+			vals, e := credRows.Values()
+			if e != nil {
+				state["issued_credentials"] = "unavailable"
+				break
+			}
 			export.IssuedCredentials = append(export.IssuedCredentials, vals)
+		}
+		credRows.Close()
+		if credRows.Err() != nil {
+			state["issued_credentials"] = "unavailable"
 		}
 	}
 
@@ -1084,13 +1118,26 @@ func (r *OID4WRepository) GetUserDataExport(ctx context.Context, userID, orgID u
 		SELECT COALESCE(event_type, action), created_at, metadata
 		FROM audit.audit_logs
 		WHERE org_id = $1 AND user_id = $2
-		ORDER BY created_at DESC LIMIT 200
-	`, orgID, userID)
+		ORDER BY created_at DESC LIMIT $3
+	`, orgID, userID, 200+extra)
 	if err == nil {
 		defer auditRows.Close()
+		state["recent_audit_events"] = "observed"
 		for auditRows.Next() {
-			vals, _ := auditRows.Values()
+			if len(export.RecentAuditEvents) == 200 {
+				state["recent_audit_events"] = "truncated"
+				break
+			}
+			vals, e := auditRows.Values()
+			if e != nil {
+				state["recent_audit_events"] = "unavailable"
+				break
+			}
 			export.RecentAuditEvents = append(export.RecentAuditEvents, vals)
+		}
+		auditRows.Close()
+		if auditRows.Err() != nil {
+			state["recent_audit_events"] = "unavailable"
 		}
 	}
 

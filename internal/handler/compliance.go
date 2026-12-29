@@ -206,7 +206,7 @@ func (h *ComplianceHandler) DSAR(c echo.Context) error {
 		return err
 	}
 
-	export, err := h.repo.GetUserDataExport(c.Request().Context(), userID, orgID)
+	export, err := h.repo.ExportWithCoverage(c.Request().Context(), userID, orgID, c.QueryParam("includeCoverage") == "true")
 	if err != nil {
 		return echo.ErrInternalServerError
 	}
