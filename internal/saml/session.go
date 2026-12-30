@@ -1,6 +1,8 @@
 package saml
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 
 // SAMLLoginSession stores in-flight SAML authn state in Redis.
 type SAMLLoginSession struct {
+	Request    string
 	ID         string    `json:"id"`
 	OrgSlug    string    `json:"org_slug"`
 	OrgID      string    `json:"org_id"`
@@ -61,7 +64,9 @@ func (p *LoginSessionProvider) GetSession(
 			raw, err := p.Store.GetSAMLLoginSession(ctx, sessID)
 			if err == nil && raw != nil {
 				var loginSess SAMLLoginSession
-				if json.Unmarshal(raw, &loginSess) == nil {
+				if json.Unmarshal(raw, &loginSess) == nil && loginSess.OrgID == p.OrgID.String() &&
+					loginSess.RequestID == req.Request.ID && loginSess.RelayState == req.RelayState &&
+					loginSess.Request != "" && loginSess.Request == base64.StdEncoding.EncodeToString(req.RequestBuffer) {
 					user, err := p.Users.GetByEmail(ctx, p.OrgID, email)
 					if err == nil && user.IsActive &&
 						user.PasswordHash != nil &&
@@ -92,7 +97,7 @@ func (p *LoginSessionProvider) GetSession(
 				}
 			}
 			// Invalid credentials — re-render form with error
-			p.renderLoginForm(w, r, sessID, email, "Invalid email or password.")
+			p.renderLoginForm(w, r, req, sessID, email, "Invalid email or password.")
 			return nil
 		}
 	}
@@ -100,6 +105,7 @@ func (p *LoginSessionProvider) GetSession(
 	// No session yet — save the in-flight SAML state and render login form.
 	sessID := uuid.NewString()
 	loginSess := &SAMLLoginSession{
+		Request:    base64.StdEncoding.EncodeToString(req.RequestBuffer),
 		ID:         sessID,
 		OrgSlug:    p.OrgSlug,
 		OrgID:      p.OrgID.String(),
@@ -109,23 +115,25 @@ func (p *LoginSessionProvider) GetSession(
 	}
 	_ = p.Store.SaveSAMLLoginSession(ctx, loginSess, 10*time.Minute)
 
-	p.renderLoginForm(w, r, sessID, "", "")
+	p.renderLoginForm(w, r, req, sessID, "", "")
 	return nil
 }
 
 type samlLoginData struct {
-	OrgName       string
-	LogoURL       *string
-	SAMLSessionID string
-	Email         string
-	Error         string
-	Nonce         string // CSP nonce
+	OrgSlug, Request, RelayState string
+	OrgName                      string
+	LogoURL                      *string
+	SAMLSessionID                string
+	Email                        string
+	Error                        string
+	Nonce                        string // CSP nonce
 }
 
-func (p *LoginSessionProvider) renderLoginForm(w http.ResponseWriter, r *http.Request, sessID, email, errMsg string) {
+func (p *LoginSessionProvider) renderLoginForm(w http.ResponseWriter, r *http.Request, req *saml.IdpAuthnRequest, sessID, email, errMsg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_ = p.LoginTmpl.Execute(w, samlLoginData{
+	var form bytes.Buffer
+	err := p.LoginTmpl.Execute(&form, samlLoginData{
+		OrgSlug: p.OrgSlug, Request: base64.StdEncoding.EncodeToString(req.RequestBuffer), RelayState: req.RelayState,
 		OrgName:       p.OrgName,
 		LogoURL:       p.LogoURL,
 		SAMLSessionID: sessID,
@@ -133,6 +141,11 @@ func (p *LoginSessionProvider) renderLoginForm(w http.ResponseWriter, r *http.Re
 		Error:         errMsg,
 		Nonce:         p.Nonce,
 	})
+	if err != nil {
+		http.Error(w, "login form unavailable", 500)
+		return
+	}
+	_, _ = form.WriteTo(w)
 }
 
 // ── SLO helper ────────────────────────────────────────────────────────────────
