@@ -188,6 +188,15 @@ func TestSCIMReleaseBinding(t *testing.T) {
 		defer tx.Rollback(ctx)
 		changed := receiver.URL + "/replacement"
 		_, err := configs.Update(ctx, org, cfg.ID, repository.UpdateScimPushParams{EndpointURL: &changed})
+		require.ErrorIs(t, err, repository.ErrCredentialRebind)
+		unchanged, err := configs.GetByID(ctx, cfg.ID)
+		require.NoError(t, err)
+		require.Equal(t, receiver.URL, unchanged.EndpointURL)
+		require.True(t, unchanged.BearerToken == "fixture-bearer")
+
+		// Move only after explicitly binding a new synthetic credential.
+		replacement := "fixture-replacement"
+		_, err = configs.Update(ctx, org, cfg.ID, repository.UpdateScimPushParams{EndpointURL: &changed, BearerToken: &replacement})
 		require.NoError(t, err)
 		outcome, err := worker.deliver(ctx, tx, p)
 		require.NoError(t, err)
@@ -197,7 +206,8 @@ func TestSCIMReleaseBinding(t *testing.T) {
 		require.NoError(t, configs.QueueRetry(ctx, org, cfg.ID, u.ID, EventUserCreated))
 		send()
 		require.Zero(t, calls.Load(), "explicit retry cannot infer relaxed origin after destination change")
-		_, err = configs.Update(ctx, org, cfg.ID, repository.UpdateScimPushParams{EndpointURL: &receiver.URL})
+		restored := "fixture-bearer"
+		_, err = configs.Update(ctx, org, cfg.ID, repository.UpdateScimPushParams{EndpointURL: &receiver.URL, BearerToken: &restored})
 		require.NoError(t, err)
 		clearFixture()
 	})
