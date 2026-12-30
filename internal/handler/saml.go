@@ -73,6 +73,14 @@ func (h *SAMLHandler) Metadata(c echo.Context) error {
 	return c.Blob(http.StatusOK, "application/samlmetadata+xml", metaXML)
 }
 
+// Render the response for this request only. Manual submission remains available.
+const samlResponseHTML = `<!doctype html>
+<html><body><form method="post" action="{{.URL}}" id="SAMLResponseForm">
+<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}">
+<input type="hidden" name="RelayState" value="{{.RelayState}}">
+<input id="SAMLSubmitButton" type="submit" value="Continue">
+</form>{{with requestNonce}}<script nonce="{{.}}">document.getElementById('SAMLResponseForm').submit();</script>{{end}}</body></html>`
+
 // SSO handles SP-initiated SSO (HTTP-Redirect and HTTP-POST bindings).
 // GET|POST /:org_slug/saml/sso
 func (h *SAMLHandler) SSO(c echo.Context) error {
@@ -102,6 +110,11 @@ func (h *SAMLHandler) SSO(c echo.Context) error {
 		Users:     h.userRepo,
 		LoginTmpl: samlLoginTmpl,
 		Nonce:     middleware.GetCSPNonce(c),
+	}
+
+	// Only the nonce from the current middleware context can authorize this script.
+	if nonce := middleware.GetCSPNonce(c); nonce != "" {
+		idp.ResponseFormTemplate = template.Must(template.New("saml-response").Funcs(template.FuncMap{"requestNonce": func() string { return nonce }}).Parse(samlResponseHTML))
 	}
 
 	// Delegate entirely to crewjam/saml — it handles redirect/POST binding,

@@ -28,7 +28,9 @@
         </div>
       {{end}}
 
-      <form method="POST" action="/{{.OrgSlug}}/authorize" novalidate>
+      <form method="POST" action="/{{.OrgSlug}}/saml/sso" novalidate>
+        <input type="hidden" name="SAMLRequest" value="{{.Request}}" />
+        <input type="hidden" name="RelayState" value="{{.RelayState}}" />
         <input type="hidden" name="saml_login_session_id" value="{{.SAMLSessionID}}" />
 
         <div class="space-y-4">
