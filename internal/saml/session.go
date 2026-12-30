@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/crewjam/saml"
 	"github.com/clavex-eu/clavex/internal/repository"
 	"github.com/clavex-eu/clavex/internal/session"
+	"github.com/crewjam/saml"
 	"github.com/google/uuid"
 )
 
@@ -62,7 +62,12 @@ func (p *LoginSessionProvider) GetSession(
 
 		if sessID != "" && email != "" && password != "" {
 			raw, err := p.Store.GetSAMLLoginSession(ctx, sessID)
-			if err == nil && raw != nil {
+			if err != nil {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "Sign-in state unavailable. Restart sign-in from your service.", http.StatusServiceUnavailable)
+				return nil
+			}
+			if raw != nil {
 				var loginSess SAMLLoginSession
 				if json.Unmarshal(raw, &loginSess) == nil && loginSess.OrgID == p.OrgID.String() &&
 					loginSess.RequestID == req.Request.ID && loginSess.RelayState == req.RelayState &&
@@ -94,11 +99,16 @@ func (p *LoginSessionProvider) GetSession(
 							Groups:        groups,
 						}
 					}
+
+					p.renderLoginForm(w, r, req, sessID, email, "Invalid email or password.")
+					return nil
 				}
 			}
-			// Invalid credentials — re-render form with error
-			p.renderLoginForm(w, r, req, sessID, email, "Invalid email or password.")
+			// Never resume an unbound pending request or substitute the current request.
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "Sign-in must restart from your service.", http.StatusConflict)
 			return nil
+
 		}
 	}
 
