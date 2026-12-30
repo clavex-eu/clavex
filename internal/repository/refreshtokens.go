@@ -317,7 +317,7 @@ func (r *RefreshTokenRepository) RevokeAllByUser(ctx context.Context, orgID, use
 	return tx.Commit(ctx)
 }
 
-// RevokeHumanSessions serializes full sign-out with rotation for this subject.
+// RevokeHumanSessions serialises full sign-out with rotation for this subject.
 func (r *RefreshTokenRepository) RevokeHumanSessions(ctx context.Context, orgID, userID uuid.UUID, b BrowserRevoker) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

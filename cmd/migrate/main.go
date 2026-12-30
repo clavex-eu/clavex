@@ -112,7 +112,7 @@ func main() {
 		if *lineage != "" || *from != 0 || *fingerprint != "" {
 			admission = &db.LegacyAdmission{Lineage: *lineage, Version: *from, HistorySHA256: *fingerprint}
 		}
-		// Queue independent up processes before WithInstance initializes the ledger.
+		// Queue independent up processes before WithInstance initialises the ledger.
 		// Never borrow a runtime pool slot or relax the driver's lock timeout.
 		// A dead writer releases this session lock. Admission still runs in full.
 		ctx := context.Background()

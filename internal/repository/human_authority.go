@@ -39,10 +39,10 @@ func lockHuman(ctx context.Context, q Querier, org, user uuid.UUID) (int64, erro
 	return floor, err
 }
 
-// Migration 204 serializes source mutations with a BEFORE STATEMENT trigger,
+// Migration 204 serialises source mutations with a BEFORE STATEMENT trigger,
 // including statements affecting zero rows. Take that lock before the subject
 // fence in transactions that will write tokens. Otherwise code creation can
-// hold the source lock while finalization holds the fence. This requires no
+// hold the source lock while finalisation holds the fence. This requires no
 // direct access to the delegation authority and touches no refresh record.
 func lockHumanSource(ctx context.Context, q Querier) error {
 	_, err := q.Exec(ctx, `UPDATE sessions.refresh_tokens SET revoked_at=revoked_at WHERE false`)

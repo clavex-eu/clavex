@@ -162,7 +162,7 @@ func newPool(dsn string, maxConns, minConns int32) (*pgxpool.Pool, error) {
 var bootstrapFlights singleflight.Group
 
 // Migrate shares only concurrent, identical bootstrap requests on one pool.
-// PostgreSQL still serializes distinct pools, processes and legacy admissions.
+// PostgreSQL still serialises distinct pools, processes and legacy admissions.
 // Completed attempts (including failures) are never cached.
 func Migrate(pool *pgxpool.Pool) error {
 	_, err, _ := bootstrapFlights.Do(fmt.Sprintf("%p", pool), func() (any, error) {
