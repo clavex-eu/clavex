@@ -23,7 +23,7 @@ The separate [29 October OID4VP and pre-authorized OID4VCI evaluation](docs/revi
 
 > Built in Go. Operate the identity plane under your control, with explicit tenant boundaries, trusted counterparties and signing custody. External identity providers, delivery services and selected integrations retain their own operational dependencies.
 
-**[Clavex 3.2.6](https://github.com/clavex-eu/clavex/releases/tag/v3.2.6)** is the recommended stable release. [Choose a maintenance line](docs/release/maintenance.md) · 3.1.4 active · 3.0.7 security maintenance.
+**[Clavex 3.3.0](https://github.com/clavex-eu/clavex/releases/tag/v3.3.0)** is the recommended stable release. [Choose a maintenance line](docs/release/maintenance.md) · 3.1.4 active · 3.0.8 security maintenance.
 
 ---
 
@@ -37,15 +37,19 @@ The separate [29 October OID4VP and pre-authorized OID4VCI evaluation](docs/revi
 
 ## Quick Start
 
-Verify the [signed checksum manifest](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/SHA256SUMS) before using the [installer](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/install.sh) or [Compose file](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/docker-compose.minimal.yml). Review scripts before execution. Configure PostgreSQL, Redis, TLS, the public issuer and persistent key custody.
+Verify the [signed checksum manifest](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/SHA256SUMS) before using the [installer](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/install.sh) or [Compose file](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/docker-compose.minimal.yml). Review scripts before execution. Configure PostgreSQL, Redis, TLS, the public issuer and persistent key custody.
 
-Official images are `ghcr.io/clavex-eu/clavex:3.2.6` and `ghcr.io/clavex-eu/clavex-frontend:3.2.1`. The console uses same-origin API URLs by default.
+Official images are `ghcr.io/clavex-eu/clavex:3.3.0` and `ghcr.io/clavex-eu/clavex-frontend:3.3.0`. The console uses same-origin API URLs by default.
 
-For the update from 3.2.5, follow the [upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/UPGRADE.md). Avoid mixed versions. Restart interrupted SAML logins at the service provider. Drain writers and back up the database, configuration and keys. Verify clean schema 231 before restoring traffic. For earlier lines, review their separate migration requirements. For Helm, inspect the rendered probes and apply the probe overlay together with retained values during the same upgrade.
+Community SCIM adds read-only inventory. Access reviews distinguish zero from unavailable counts and preserve drafts after a failed refresh. Data exports can report coverage and truncation per source. Legacy projections remain the default.
+
+[Coordinated deployment](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/COORDINATED-DEPLOYMENT.md) covers the separately signed Linux AMD64 console and the IAM multi-platform index. The console overrides are supplemental files outside the signed IAM manifest. Linux ARM64 server binaries were tested under emulation. Helm remains RC with rendering checks only.
+
+For the update from 3.2.6, follow the [upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/UPGRADE.md). Avoid mixed versions. Restart interrupted SAML logins at the service provider. Drain writers and back up the database, configuration and keys. Verify clean schema 231 before restoring traffic. For earlier lines, review their separate migration requirements. For Helm, inspect the rendered probes and apply the probe overlay together with retained values during the same upgrade.
 
 Integrating an application? Follow the [OIDC and PKCE guide](https://docs.clavex.eu/quickstart/oidc.html). Existing application scaffolds are separate from server installation and still require an appropriately registered client.
 
-Upgrading a listed public 1.x release or 2.0.0? Follow the [Clavex Legacy Upgrade and Migration Guide](https://docs.clavex.eu/releases/legacy-upgrade.html) to 3.2.3. Migration 217 invalidates legacy experimental PQC keys only. Drain old replicas. Mixed-version serving and forced schema rollback after native transition are unsupported. Snapshot recovery requires the matching configuration and KEK. Classical signing remains unchanged. From the qualified 3.2.3 checkpoint, apply the [3.2.4 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.4/UPGRADE.md). Then follow the [3.2.5 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.5/UPGRADE.md). Then follow the [3.2.6 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/UPGRADE.md).
+Upgrading a listed public 1.x release or 2.0.0? Follow the [Clavex Legacy Upgrade and Migration Guide](https://docs.clavex.eu/releases/legacy-upgrade.html) to 3.2.3. Migration 217 invalidates legacy experimental PQC keys only. Drain old replicas. Mixed-version serving and forced schema rollback after native transition are unsupported. Snapshot recovery requires the matching configuration and KEK. Classical signing remains unchanged. From the qualified 3.2.3 checkpoint, apply the [3.2.4 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.4/UPGRADE.md). Then follow the [3.2.5 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.5/UPGRADE.md). Then follow the [3.2.6 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/UPGRADE.md). Then follow the [3.3.0 upgrade guide](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/UPGRADE.md).
 
 ---
 
@@ -242,12 +246,12 @@ Published companion components retain their own versioning and licences:
 
 | Component | Version | Source / distribution |
 |---|---|---|
-| Server / console | 3.2.6 / 3.2.1 | Recommended stable |
+| Server / console | 3.3.0 / 3.3.0 | Recommended stable |
 | Go SDK | 0.5.0 | [clavex-sdk-go](https://github.com/clavex-eu/clavex-sdk-go) |
 | Node SDK | 2.0.0 | [@clavex/sdk](https://www.npmjs.com/package/@clavex/sdk) |
 | React SDK | 1.1.1 | [@clavex/react](https://www.npmjs.com/package/@clavex/react) |
 | Terraform provider | 0.4.0 | [Registry](https://registry.terraform.io/providers/clavex-eu/clavex/latest) · [source](https://github.com/clavex-eu/terraform-provider-clavex) |
-| Helm chart | 0.3.2-rc.325 | [Release candidate](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/clavex-0.3.2-rc.325.tgz) |
+| Helm chart | 0.3.3-rc.330 | [Release candidate](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/clavex-0.3.3-rc.330.tgz) |
 | Kubernetes Operator | 0.2.0 | [clavex-operator](https://github.com/clavex-eu/clavex-operator) |
 | Examples | Repository-specific | [clavex-examples](https://github.com/clavex-eu/clavex-examples); inspect each example's requirements and licence |
 
@@ -294,7 +298,7 @@ Use the official versioned backend and frontend images listed above with the doc
 
 A Helm chart is in `helm/clavex/`. For managed deployments contact [sales@clavex.eu](mailto:sales@clavex.eu).
 
-Use the [Helm image overlay](https://github.com/clavex-eu/clavex/releases/download/v3.2.6/helm-images-3.2.6.yaml) with the matching RC chart. Keep the console at 3.2.1 when enabling it. Check the release provenance for the build revision and its correspondence to the tagged source.
+Use the [Helm image overlay](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/helm-images-3.3.0.yaml) with the matching RC chart. For the AMD64 console, use the [separate console override](https://github.com/clavex-eu/clavex/releases/download/v3.3.0/COORDINATED-DEPLOYMENT.md). Check the release provenance for the build revision and its correspondence to the tagged source.
 
 The distroless backend has no in-container healthcheck executable. Probe `/healthz` (liveness) and `/readyz` (database readiness) from the host or monitoring system, for example `curl --fail http://127.0.0.1:8080/readyz` where the service is bound locally. Compose container state alone is not readiness. The installer retains its host-side liveness wait; Helm uses Kubernetes HTTP probes. No shell or HTTP client is added to the backend image.
 
