@@ -1,5 +1,5 @@
 import { confirmAction } from '@/components/ui/ConfirmationHost'
-import { Button, Input, Select , Card , TableContainer , Modal } from '@/components/ui'
+import { Button, Input, Select, Card, TableContainer, Modal, ErrorState } from '@/components/ui'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '@/stores/auth'
@@ -491,7 +491,7 @@ export default function EntityReviewPage() {
   const [creating, setCreating] = useState(false)
   const [filter, setFilter] = useState<CampaignStatus | 'all'>('all')
 
-  const { data: campaigns = [], isLoading } = useQuery<Campaign[]>({
+  const { data: campaigns = [], isLoading, isError, refetch } = useQuery<Campaign[]>({
     queryKey: ['entity-review-campaigns', orgId],
     queryFn: () =>
       api.get(`/organizations/${orgId}/entity-review-campaigns?includeCoverage=true`)
@@ -500,6 +500,11 @@ export default function EntityReviewPage() {
   })
 
   if (!orgId) return null
+
+  if (isLoading) return <p role="status">Loading campaigns…</p>
+  if (isError) {
+    return <ErrorState message="Campaigns unavailable. Check access or try again." retry={() => void refetch()} />
+  }
 
   const visible = filter === 'all' ? campaigns : campaigns.filter(c => c.status === filter)
   const counts = {
@@ -563,9 +568,7 @@ export default function EntityReviewPage() {
         ))}
       </div>
 
-      {isLoading && <p style={{ fontSize: 13, color: 'var(--clavex-ink-muted)' }}>Loading…</p>}
-
-      {!isLoading && visible.length === 0 && !creating && (
+      {visible.length === 0 && !creating && (
         <Card style={{ ...card, textAlign: 'center', padding: '48px 24px', borderStyle: 'dashed' }}>
           <ClipboardList size={36} style={{ color: 'var(--clavex-ink-muted)', margin: '0 auto 12px' }} />
           <p style={{ fontWeight: 600, color: 'var(--clavex-ink)', marginBottom: 8 }}>No campaigns</p>

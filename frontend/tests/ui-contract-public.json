@@ -682,7 +682,7 @@
         "api.post(`/organizations/${orgId}/entity-review-campaigns/${campaign.id}/activate`,{\n        reviewer_id: rid,\n      })",
         "api.delete(`/organizations/${orgId}/entity-review-campaigns/${campaign.id}`)",
         "api.post(`/organizations/${orgId}/entity-review-campaigns`,{\n        ...form,\n        name: form.name.trim(),\n        description: form.description.trim() || undefined,\n        starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : undefined,\n        ends_at: new Date(form.ends_at).toISOString(),\n      })",
-        "api.get(`/organizations/${orgId}/entity-review-campaigns`)"
+        "api.get(`/organizations/${orgId}/entity-review-campaigns?includeCoverage=true`)"
       ],
       "routes": []
     },
