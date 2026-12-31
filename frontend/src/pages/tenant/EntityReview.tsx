@@ -384,9 +384,7 @@ function CampaignCard({ campaign, orgId }: { campaign: Campaign; orgId: string }
 
 // ── Create form ───────────────────────────────────────────────────────────────
 
-function CreateForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
-  const qc = useQueryClient()
-  const [form, setForm] = useState({
+const initialDraft = {
     name: '',
     description: '',
     entity_type: 'client' as EntityType,
@@ -395,7 +393,15 @@ function CreateForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
     ends_at: '',
     reviewer_id: '',
     auto_disable: true,
-  })
+  }
+
+function CreateForm({ orgId, onDone, form, setForm }: {
+  orgId: string
+  onDone: () => void
+  form: typeof initialDraft
+  setForm: React.Dispatch<React.SetStateAction<typeof initialDraft>>
+}) {
+  const qc = useQueryClient()
   const [saving, setSaving] = useState(false)
 
   const set = (k: keyof typeof form, v: unknown) => setForm(f => ({ ...f, [k]: v }))
@@ -487,6 +493,13 @@ function CreateForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
 
 export default function EntityReviewPage() {
   const { orgId } = useAuthStore()
+  if (!orgId) return null
+  return <CampaignList key={orgId} orgId={orgId} />
+}
+
+function CampaignList({ orgId }: { orgId: string }) {
+  const [form, setForm] = useState(initialDraft)
+  const closeForm = () => { setForm(initialDraft); setCreating(false) }
   const qc = useQueryClient()
   const [creating, setCreating] = useState(false)
   const [filter, setFilter] = useState<CampaignStatus | 'all'>('all')
@@ -498,8 +511,6 @@ export default function EntityReviewPage() {
         .then(r => toArr<Campaign>(r.data)),
     enabled: !!orgId,
   })
-
-  if (!orgId) return null
 
   if (isLoading) return <p role="status">Loading campaigns…</p>
   if (isError) {
@@ -541,8 +552,8 @@ export default function EntityReviewPage() {
       </div>
 
       {creating && (
-        <Modal open={creating} title="Create review campaign" size="2xl" onClose={() => setCreating(false)}>
-          <CreateForm orgId={orgId} onDone={() => setCreating(false)} />
+        <Modal open={creating} title="Create review campaign" size="2xl" onClose={closeForm}>
+          <CreateForm orgId={orgId} form={form} setForm={setForm} onDone={closeForm} />
         </Modal>
       )}
 
